@@ -1839,3 +1839,52 @@ fn ollama_engine_swaps_models_without_changing_task_identity() {
     assert!(output.contains("denied"), "unexpected error: {output}");
     assert_eq!(json(&ok(&["verify", "--dir", dir.to_str().unwrap()]))["ok"], true);
 }
+
+// --- Real models propose plans; swapping the model keeps task identity ---
+
+#[test]
+fn ollama_plan_keeps_task_identity_across_models() {
+    use std::net::TcpStream;
+    if TcpStream::connect("127.0.0.1:11434").is_err() {
+        return;
+    }
+    let sandbox = Sandbox::new("ollama-plan");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    for (task, model) in [("plan-small", "qwen2.5:1.5b"), ("plan-large", "qwen2.5:3b")] {
+        ok(&[
+            "add-task", "--dir", dir.to_str().unwrap(), "--task-id", task,
+            "--goal", "plan a note workflow", "--capability", "engine.plan",
+            "--scope", &format!("ollama:{model}"), "--at", "1100",
+        ]);
+        ok(&[
+            "authorize", "--dir", dir.to_str().unwrap(), "--task", task,
+            "--capability", "engine.plan", "--scope", &format!("ollama:{model}"),
+            "--ttl-ms", "600000", "--at", "1200",
+        ]);
+    }
+    let small = json(&ok(&[
+        "plan-task", "--dir", dir.to_str().unwrap(), "--task", "plan-small",
+        "--goal", "plan a note workflow", "--model", "qwen2.5:1.5b", "--at", "1300",
+    ]));
+    let large = json(&ok(&[
+        "plan-task", "--dir", dir.to_str().unwrap(), "--task", "plan-large",
+        "--goal", "plan a note workflow", "--model", "qwen2.5:3b", "--at", "1400",
+    ]));
+    assert_eq!(small["goal"], "plan a note workflow");
+    assert_eq!(large["goal"], "plan a note workflow");
+    assert!(!small["steps"].as_array().unwrap().is_empty());
+    assert!(!large["steps"].as_array().unwrap().is_empty());
+    assert_eq!(small["status"], "waiting_for_user");
+    assert_eq!(small["needs_authorization"], true);
+    assert_ne!(small["plan_sha256"], large["plan_sha256"]);
+
+    // Plan authority is per model too.
+    let (success, output) = node(&[
+        "plan-task", "--dir", dir.to_str().unwrap(), "--task", "plan-small",
+        "--goal", "plan a note workflow", "--model", "qwen2.5:3b", "--at", "1500",
+    ]);
+    assert!(!success, "model swap must not reuse another model's plan grant: {output}");
+    assert!(output.contains("denied"), "unexpected error: {output}");
+    assert_eq!(json(&ok(&["verify", "--dir", dir.to_str().unwrap()]))["ok"], true);
+}

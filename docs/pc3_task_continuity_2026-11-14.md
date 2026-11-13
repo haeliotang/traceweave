@@ -219,3 +219,20 @@ Both tasks kept the goal `greet the user`; authority is per model (`ollama:MODEL
 when Ollama is not running.
 
 Receipt (local): `agent_os/build/pc3-llm2-20261114/receipt.json`.
+
+## Models propose plans (2026-11-14)
+
+`plan-task --model MODEL --goal GOAL` asks a local model for a JSON step list, validates it (1..=12
+steps), and stores it as a task checkpoint. The prompt lists the device's available capabilities.
+
+| Model | Task | Steps | Plan digest |
+| --- | --- | --- | --- |
+| `qwen2.5:1.5b` | plan-small | 8 | `b844c941…` |
+| `qwen2.5:3b` | plan-large | 8 | `578b4523…` |
+
+Both keep the goal `plan a note workflow` and start as `waiting_for_user` with
+`needs_authorization=true`; the plans differ, but task identity, evidence slots and authorization
+rules do not. Plan authority is per model (`ScopeMismatch` for a cross-model attempt). `verify`
+passed (`08996088…`).
+
+Receipt (local): `agent_os/build/pc3-llm-plan-20261114/receipt.json`.

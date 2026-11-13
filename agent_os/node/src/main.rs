@@ -1228,14 +1228,37 @@ fn command_effect_execute(args: &Args) -> NodeResult<String> {
 /// Model/engine adapter: run one task step on a chosen engine. The task identity, goal and
 /// evidence trail stay the same; only the executor changes, and each engine needs its own grant
 /// scope so an engine swap cannot silently reuse another engine's authority.
+fn decode_chunked(body: &str) -> String {
+    let mut out = String::new();
+    let mut rest = body;
+    loop {
+        let Some((size_line, tail)) = rest.split_once("\r\n") else { break };
+        let Ok(size) = usize::from_str_radix(size_line.trim(), 16) else { break };
+        if size == 0 {
+            break;
+        }
+        if tail.len() < size {
+            out.push_str(tail);
+            break;
+        }
+        out.push_str(&tail[..size]);
+        rest = tail[size..].strip_prefix("\r\n").unwrap_or(&tail[size..]);
+    }
+    out
+}
+
 fn ollama_generate(model: &str, prompt: &str) -> NodeResult<String> {
+    ollama_generate_with_limit(model, prompt, 64)
+}
+
+fn ollama_generate_with_limit(model: &str, prompt: &str, num_predict: u32) -> NodeResult<String> {
     use std::io::{Read, Write};
     use std::net::TcpStream;
     let body = serde_json::json!({
         "model": model,
         "prompt": prompt,
         "stream": false,
-        "options": {"num_predict": 64}
+        "options": {"num_predict": num_predict}
     })
     .to_string();
     let mut stream = TcpStream::connect("127.0.0.1:11434")
@@ -1252,14 +1275,89 @@ fn ollama_generate(model: &str, prompt: &str) -> NodeResult<String> {
     let mut response = Vec::new();
     stream.read_to_end(&mut response).map_err(|error| format!("ollama read: {error}"))?;
     let text = String::from_utf8_lossy(&response);
-    let body = text.split_once("\r\n\r\n").map(|(_, body)| body).unwrap_or("");
-    let value: serde_json::Value = serde_json::from_str(body)
+    let (headers, raw_body) = text.split_once("\r\n\r\n").unwrap_or(("", ""));
+    let body = if headers.to_ascii_lowercase().contains("transfer-encoding: chunked") {
+        decode_chunked(raw_body)
+    } else {
+        raw_body.to_string()
+    };
+    let value: serde_json::Value = serde_json::from_str(&body)
         .map_err(|error| format!("ollama response: {error}"))?;
     value
         .get("response")
         .and_then(serde_json::Value::as_str)
         .map(|value| value.trim().to_string())
         .ok_or_else(|| "ollama response has no text".to_string())
+}
+
+/// Ask a local model to propose plan steps, then store them as a task checkpoint.
+fn command_plan_task(args: &Args) -> NodeResult<String> {
+    let mut node = Node::open(Path::new(args.get("dir")?))?;
+    let at = now_millis(args)?;
+    let task_id = args.get("task")?.to_string();
+    let goal = args.get("goal")?.to_string();
+    let model = args.optional("model").unwrap_or("qwen2.5:1.5b").to_string();
+    let capability = "engine.plan".to_string();
+    let scope = format!("ollama:{model}");
+    let request = GrantRequest {
+        agent_id: args.optional("agent").unwrap_or("node-agent"),
+        task_id: &task_id,
+        capability: &capability,
+        scope: &scope,
+    };
+    match authorize(&node.state.grants, &request, at) {
+        Decision::Allowed => {}
+        other => return Err(format!("capability denied: {other:?}")),
+    }
+    let available: Vec<&str> = capability_specs().iter().filter(|spec| spec.available).map(|spec| spec.id).collect();
+    let prompt = format!(
+        "Return ONLY a JSON array (max 8 entries) of steps for this goal. Each entry: {{\"capability\":\"name\",\"scope\":\"scope\"}}. Use only these capabilities: {}. Goal: {goal}",
+        available.join(", ")
+    );
+    let response = ollama_generate_with_limit(&model, &prompt, 256)?;
+    let start = response.find('[').ok_or("model returned no JSON array")?;
+    let end = response.rfind(']').ok_or("model returned no JSON array")?;
+    let steps: Vec<serde_json::Value> = serde_json::from_str(&response[start..=end])
+        .map_err(|error| format!("model plan is not valid JSON: {error}"))?;
+    if steps.is_empty() || steps.len() > 12 {
+        return Err("model plan must contain 1..=12 steps".to_string());
+    }
+    let mut checkpoint_steps = Vec::new();
+    for (index, step) in steps.iter().enumerate() {
+        let capability = step.get("capability").and_then(serde_json::Value::as_str).unwrap_or("builtin.synthesis");
+        let scope = step.get("scope").and_then(serde_json::Value::as_str).unwrap_or("default");
+        checkpoint_steps.push(CheckpointStep {
+            index: index as u32,
+            capability: capability.to_string(),
+            scope: scope.to_string(),
+            status: StepStatus::Pending,
+            evidence: Vec::new(),
+        });
+    }
+    let plan_digest = hex_encode(&Sha256::digest(response.as_bytes()));
+    let checkpoint = TaskCheckpoint::new(task_id.clone(), goal, checkpoint_steps);
+    node.state.put_task(checkpoint).map_err(|error| format!("task: {error}"))?;
+    if let Some(task) = node.state.tasks.get_mut(&task_id) {
+        task.refresh_status();
+    }
+    node.state.audit.append(format!("planned:{model}:{plan_digest}").as_bytes());
+    node.save()?;
+    let task = node.state.tasks.get(&task_id).ok_or("task vanished")?;
+    Ok(serde_json::json!({
+        "task_id": task.task_id,
+        "goal": task.goal,
+        "model": model,
+        "plan_sha256": plan_digest,
+        "steps": task.steps.iter().map(|step| serde_json::json!({
+            "index": step.index,
+            "capability": step.capability,
+            "scope": step.scope,
+            "status": serde_json::to_value(step.status).unwrap_or(serde_json::Value::Null),
+        })).collect::<Vec<_>>(),
+        "status": serde_json::to_value(task.status).map_err(|error| format!("status: {error}"))?,
+        "needs_authorization": task.needs_authorization,
+    })
+    .to_string())
 }
 
 fn command_engine_run(args: &Args) -> NodeResult<String> {
@@ -2012,6 +2110,7 @@ fn run(args: Args) -> NodeResult<String> {
         "reminder-effect" => command_reminder_effect(&args),
         "calendar-effect" => command_calendar_effect(&args),
         "engine-run" => command_engine_run(&args),
+        "plan-task" => command_plan_task(&args),
         "resume" => command_resume(&args),
         "export" => command_export(&args),
         "from-archive" => command_from_archive(&args),
