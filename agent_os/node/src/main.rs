@@ -1354,6 +1354,183 @@ fn ollama_generate_with_limit(model: &str, prompt: &str, num_predict: u32) -> No
 }
 
 /// Ask a local model to propose plan steps, then store them as a task checkpoint.
+fn normalize_plan_step(capability: &str, scope: &str) -> (String, String) {
+    match capability {
+        "file.write" => {
+            let mut name: String = scope
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') { c } else { '_' })
+                .collect();
+            name = name.trim_matches('_').to_string();
+            if name.is_empty() || name == "." || name == ".." {
+                name = "note".to_string();
+            }
+            if !name.contains('.') {
+                name.push_str(".md");
+            }
+            ("file.write".to_string(), name)
+        }
+        other => (other.to_string(), scope.to_string()),
+    }
+}
+
+/// Execute the file.write steps of a model-generated plan. Other capabilities are reported as
+/// skipped instead of being silently treated as executed.
+fn command_run_plan(args: &Args) -> NodeResult<String> {
+    let mut node = Node::open(Path::new(args.get("dir")?))?;
+    let at = now_millis(args)?;
+    let task_id = args.get("task")?.to_string();
+    let content = args.optional("content").unwrap_or("").as_bytes().to_vec();
+    let indices: Vec<u32> = node
+        .state
+        .tasks
+        .get(&task_id)
+        .ok_or_else(|| format!("unknown task: {task_id}"))?
+        .steps
+        .iter()
+        .filter(|step| matches!(step.status, StepStatus::Pending | StepStatus::Ready))
+        .map(|step| step.index)
+        .collect();
+    let mut executed = Vec::new();
+    let mut skipped = Vec::new();
+    for index in indices {
+        let (capability, scope) = {
+            let step = &node.state.tasks[&task_id].steps[index as usize];
+            (step.capability.clone(), step.scope.clone())
+        };
+        if !capability_available(&capability) || capability == "http.post" {
+            skipped.push(serde_json::json!({"index": index, "capability": capability, "reason": "not executable by run-plan"}));
+            continue;
+        }
+        let request = GrantRequest {
+            agent_id: args.optional("agent").unwrap_or("node-agent"),
+            task_id: &task_id,
+            capability: &capability,
+            scope: &scope,
+        };
+        match authorize(&node.state.grants, &request, at) {
+            Decision::Allowed => {}
+            other => {
+                skipped.push(serde_json::json!({"index": index, "capability": capability, "reason": format!("{other:?}")}));
+                continue;
+            }
+        }
+        if matches!(capability.as_str(), "clipboard.write" | "reminders.create" | "calendar.create") && content.is_empty() {
+            skipped.push(serde_json::json!({"index": index, "capability": capability, "reason": "no --content for this step"}));
+            continue;
+        }
+        let file_path = if capability == "file.write" {
+            let effects = node.dir.join("effects");
+            fs::create_dir_all(&effects).map_err(|error| format!("create effects dir: {error}"))?;
+            let path = effects.join(&scope);
+            if path.exists() {
+                skipped.push(serde_json::json!({"index": index, "capability": capability, "reason": "effect file already exists"}));
+                continue;
+            }
+            Some(path)
+        } else {
+            None
+        };
+        let operation = format!("step-{index}");
+        {
+            let checkpoint = task_mut(&mut node, &task_id)?;
+            checkpoint
+                .begin_effect(&operation, &capability, &scope, at)
+                .map_err(|error| format!("begin effect: {error:?}"))?;
+        }
+        node.save()?;
+        let execution: NodeResult<(String, Option<String>)> = (|| match capability.as_str() {
+            "file.write" => {
+                fs::write(file_path.as_ref().ok_or("missing path")?, &content)
+                    .map_err(|error| format!("write effect: {error}"))?;
+                Ok((hex_encode(&Sha256::digest(&content)), None))
+            }
+            "clipboard.write" => {
+                use std::io::Write;
+                let mut child = std::process::Command::new("pbcopy")
+                    .stdin(std::process::Stdio::piped())
+                    .spawn()
+                    .map_err(|error| format!("pbcopy: {error}"))?;
+                child.stdin.as_mut().ok_or("pbcopy stdin")?.write_all(&content)
+                    .map_err(|error| format!("pbcopy: {error}"))?;
+                child.wait().map_err(|error| format!("pbcopy: {error}"))?;
+                Ok((hex_encode(&Sha256::digest(&content)), None))
+            }
+            "reminders.create" | "calendar.create" => {
+                let (app, body) = if capability == "reminders.create" {
+                    ("Reminders", "tell application \"Reminders\"\n    make new reminder with properties {name:item 1 of argv}\n  end tell")
+                } else {
+                    ("Calendar", "tell application \"Calendar\"\n    tell calendar 1\n      set startDate to current date\n      make new event with properties {summary:item 1 of argv, start date:startDate, end date:startDate + 3600}\n    end tell\n  end tell")
+                };
+                let _ = app;
+                let script = format!("on run argv\n  {}\nend run", body);
+                let output = std::process::Command::new("osascript")
+                    .args(["-e", &script, &String::from_utf8_lossy(&content)])
+                    .output()
+                    .map_err(|error| format!("osascript: {error}"))?;
+                if !output.status.success() {
+                    return Err(format!("osascript failed: {}", String::from_utf8_lossy(&output.stderr).trim()));
+                }
+                Ok((hex_encode(&Sha256::digest(&content)), None))
+            }
+            "engine.run" => {
+                if scope == "native" {
+                    Ok((hex_encode(&Sha256::digest(&content)), None))
+                } else if let Some(model) = scope.strip_prefix("ollama:") {
+                    let response = ollama_generate(model, &String::from_utf8_lossy(&content))?;
+                    Ok((hex_encode(&Sha256::digest(response.as_bytes())), Some(response)))
+                } else {
+                    Err(format!("unsupported engine scope in run-plan: {scope}"))
+                }
+            }
+            other => Err(format!("unsupported capability in run-plan: {other}")),
+        })();
+        match execution {
+            Ok((digest, evidence)) => {
+                {
+                    let checkpoint = task_mut(&mut node, &task_id)?;
+                    checkpoint
+                        .finish_effect(&operation, EffectOutcome::Succeeded, at)
+                        .map_err(|error| format!("finish effect: {error:?}"))?;
+                    if let Some(step) = checkpoint.steps.get_mut(index as usize) {
+                        if let Some(text) = evidence {
+                            step.evidence.push(format!("plan:{scope}:{digest}:{}", text.chars().take(120).collect::<String>()));
+                        }
+                    }
+                    checkpoint
+                        .mark_step(index, StepStatus::Completed, at)
+                        .map_err(|error| format!("complete step: {error:?}"))?;
+                }
+                node.state.audit.append(format!("plan-step:{index}:{digest}").as_bytes());
+                node.save()?;
+                executed.push(serde_json::json!({"index": index, "capability": capability, "scope": scope, "sha256": digest}));
+            }
+            Err(error) => {
+                {
+                    let checkpoint = task_mut(&mut node, &task_id)?;
+                    checkpoint
+                        .finish_effect(&operation, EffectOutcome::Failed, at)
+                        .map_err(|finish| format!("finish effect: {finish:?}"))?;
+                }
+                node.save()?;
+                skipped.push(serde_json::json!({"index": index, "capability": capability, "reason": error}));
+            }
+        }
+    }
+    if let Some(task) = node.state.tasks.get_mut(&task_id) {
+        task.refresh_status();
+    }
+    node.save()?;
+    let task = node.state.tasks.get(&task_id).ok_or("task vanished")?;
+    Ok(serde_json::json!({
+        "task_id": task_id,
+        "executed": executed,
+        "skipped": skipped,
+        "status": serde_json::to_value(task.status).unwrap_or(serde_json::Value::Null),
+    })
+    .to_string())
+}
+
 fn command_plan_task(args: &Args) -> NodeResult<String> {
     let mut node = Node::open(Path::new(args.get("dir")?))?;
     let at = now_millis(args)?;
@@ -1389,10 +1566,11 @@ fn command_plan_task(args: &Args) -> NodeResult<String> {
     for (index, step) in steps.iter().enumerate() {
         let capability = step.get("capability").and_then(serde_json::Value::as_str).unwrap_or("builtin.synthesis");
         let scope = step.get("scope").and_then(serde_json::Value::as_str).unwrap_or("default");
+        let (capability, scope) = normalize_plan_step(capability, scope);
         checkpoint_steps.push(CheckpointStep {
             index: index as u32,
-            capability: capability.to_string(),
-            scope: scope.to_string(),
+            capability,
+            scope,
             status: StepStatus::Pending,
             evidence: Vec::new(),
         });
@@ -2180,6 +2358,7 @@ fn run(args: Args) -> NodeResult<String> {
         "calendar-effect" => command_calendar_effect(&args),
         "engine-run" => command_engine_run(&args),
         "plan-task" => command_plan_task(&args),
+        "run-plan" => command_run_plan(&args),
         "resume" => command_resume(&args),
         "export" => command_export(&args),
         "from-archive" => command_from_archive(&args),

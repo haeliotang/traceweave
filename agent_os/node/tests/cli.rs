@@ -1940,3 +1940,35 @@ fn argon2_envelope_roundtrips_and_rejects_tampering() {
     ]);
     assert!(!success, "tampered envelope must fail: {output}");
 }
+
+// --- Executing the file.write steps of a plan, reporting the rest as skipped ---
+
+#[test]
+fn run_plan_executes_file_steps_and_reports_skips() {
+    let sandbox = Sandbox::new("run-plan");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    ok(&[
+        "add-task", "--dir", dir.to_str().unwrap(), "--task-id", "task-1",
+        "--goal", "write two notes", "--steps",
+        "file.write:report.md,clipboard.write:clipboard,file.write:summary.md", "--at", "1100",
+    ]);
+    for scope in ["report.md", "summary.md"] {
+        ok(&[
+            "authorize", "--dir", dir.to_str().unwrap(), "--task", "task-1",
+            "--capability", "file.write", "--scope", scope, "--ttl-ms", "600000", "--at", "1200",
+        ]);
+    }
+    let result = json(&ok(&[
+        "run-plan", "--dir", dir.to_str().unwrap(), "--task", "task-1",
+        "--content", "plan output", "--at", "1300",
+    ]));
+    assert_eq!(result["executed"].as_array().unwrap().len(), 2);
+    assert_eq!(result["skipped"].as_array().unwrap().len(), 1);
+    assert_eq!(result["skipped"][0]["capability"], "clipboard.write");
+    assert_eq!(std::fs::read_to_string(dir.join("effects/report.md")).unwrap(), "plan output");
+    assert_eq!(std::fs::read_to_string(dir.join("effects/summary.md")).unwrap(), "plan output");
+    let view = json(&ok(&["task", "--dir", dir.to_str().unwrap(), "--task", "task-1"]));
+    assert_eq!(view["open_steps"][0], 1);
+    assert_eq!(json(&ok(&["verify", "--dir", dir.to_str().unwrap()]))["ok"], true);
+}

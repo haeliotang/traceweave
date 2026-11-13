@@ -236,3 +236,26 @@ rules do not. Plan authority is per model (`ScopeMismatch` for a cross-model att
 passed (`08996088…`).
 
 Receipt (local): `agent_os/build/pc3-llm-plan-20261114/receipt.json`.
+
+## Executing a model-generated plan (2026-11-14)
+
+`run-plan` walks the pending steps, checks the capability registry and a grant per step, executes
+`file.write`, `clipboard.write`, `reminders.create`, `calendar.create` and `engine.run` (native or
+ollama), and reports everything else as skipped.
+
+A `qwen2.5:1.5b` plan for `summarize a note` had 6 steps; 4 executed:
+
+| Step | Capability | Result |
+| --- | --- | --- |
+| 2 | `calendar.create` | executed |
+| 3 | `reminders.create` | executed |
+| 4 | `clipboard.write` | executed |
+| 5 | `file.write` (`summary_file.md`) | executed |
+| 0 | `http.post` | skipped: not executable by run-plan |
+| 1 | `engine.run` (`note_summary_engine` scope) | skipped: NoGrant |
+
+The task stayed `active` with the two skipped steps still open; `verify` passed (`c83792de…`). The
+temporary reminder/calendar entry and clipboard were cleaned up afterwards. One `--content` value
+is used for every step in this run.
+
+Receipt (local): `agent_os/build/pc3-run-plan2-20261114/receipt.json`.
