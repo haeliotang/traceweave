@@ -171,3 +171,18 @@ The automated test restores the user's original clipboard afterwards. Linux has 
 this capability and would refuse it (see capability negotiation above).
 
 Receipt (local): `agent_os/build/pc3-clipboard-20261114/receipt.json`.
+
+## Application capability: macOS Reminders (2026-11-14)
+
+`reminder-effect` creates a real Reminders entry through `osascript`:
+
+| Step | Reminder count |
+| --- | --- |
+| A creates the reminder, then crashes | 1 |
+| B retries before reconcile | 1 (refused by `NeedsReconciliation`) |
+| B reconciles, retries | 1 (refused by `AlreadyPerformed`) |
+| Complete step + `verify` | `completed`; state `de4e8b9e…` verified |
+
+The demo reminder was deleted afterwards; the automated test does the same and is macOS-only.
+
+Receipt (local): `agent_os/build/pc3-reminders-20261114/receipt.json`.

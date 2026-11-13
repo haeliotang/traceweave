@@ -1125,7 +1125,8 @@ fn command_capabilities(args: &Args) -> NodeResult<String> {
             {"id": "file.write", "scopes": "plain file name under the node effects/ directory", "available": true},
             {"id": "http.post", "scopes": "loopback 127.0.0.1/localhost HTTP endpoints only", "available": true},
             {"id": "engine.run", "scopes": "native, openssl", "available": true},
-            {"id": "clipboard.write", "scopes": "clipboard (macOS pbcopy)", "available": true}
+            {"id": "clipboard.write", "scopes": "clipboard (macOS pbcopy)", "available": true},
+            {"id": "reminders.create", "scopes": "Reminders (macOS osascript)", "available": true}
         ],
         "refused_examples": ["calendar.write", "mail.send", "payment.charge"]
     })
@@ -1140,7 +1141,7 @@ fn command_effect_execute(args: &Args) -> NodeResult<String> {
     let capability = args.optional("capability").unwrap_or("file.write").to_string();
     if capability != "file.write" {
         return Err(format!(
-            "unsupported capability on this device: {capability} (available: file.write, http.post, engine.run, clipboard.write)"
+            "unsupported capability on this device: {capability} (available: file.write, http.post, engine.run, clipboard.write, reminders.create)"
         ));
     }
     let scope = args.get("scope")?.to_string();
@@ -1424,6 +1425,68 @@ fn command_clipboard_effect(args: &Args) -> NodeResult<String> {
         "operation": operation,
         "capability": capability,
         "bytes": text.len(),
+        "sha256": digest,
+    })
+    .to_string())
+}
+
+/// macOS Reminders capability: a real application-level side effect.
+fn command_reminder_effect(args: &Args) -> NodeResult<String> {
+    use std::process::Command;
+
+    const CREATE: &str = "on run argv\n  tell application \"Reminders\"\n    make new reminder with properties {name:item 1 of argv}\n  end tell\nend run";
+    let mut node = Node::open(Path::new(args.get("dir")?))?;
+    let at = now_millis(args)?;
+    let task_id = args.get("task")?.to_string();
+    let operation = args.get("operation")?.to_string();
+    let name = args.get("name")?.to_string();
+    let capability = "reminders.create".to_string();
+    let scope = "reminders".to_string();
+    let request = GrantRequest {
+        agent_id: args.optional("agent").unwrap_or("node-agent"),
+        task_id: &task_id,
+        capability: &capability,
+        scope: &scope,
+    };
+    match authorize(&node.state.grants, &request, at) {
+        Decision::Allowed => {}
+        other => return Err(format!("capability denied: {other:?}")),
+    }
+    {
+        let checkpoint = task_mut(&mut node, &task_id)?;
+        checkpoint
+            .begin_effect(&operation, &capability, &scope, at)
+            .map_err(|error| format!("begin effect: {error:?}"))?;
+    }
+    node.save()?;
+
+    let output = Command::new("osascript")
+        .args(["-e", CREATE, &name])
+        .output()
+        .map_err(|error| format!("osascript unavailable: {error}"))?;
+    if !output.status.success() {
+        return Err(format!("Reminders rejected the request: {}", String::from_utf8_lossy(&output.stderr).trim()));
+    }
+    let digest = hex_encode(&Sha256::digest(name.as_bytes()));
+
+    if args.optional("crash-after-send") == Some("true") {
+        node.state.audit.append(format!("reminder-created-unfinished:{operation}:{digest}").as_bytes());
+        node.save()?;
+        return Err(format!("simulated crash after reminder creation: {digest}"));
+    }
+    {
+        let checkpoint = task_mut(&mut node, &task_id)?;
+        checkpoint
+            .finish_effect(&operation, EffectOutcome::Succeeded, at)
+            .map_err(|error| format!("finish effect: {error:?}"))?;
+    }
+    node.state.audit.append(format!("reminder-completed:{operation}:{digest}").as_bytes());
+    node.save()?;
+    Ok(serde_json::json!({
+        "task": task_id,
+        "operation": operation,
+        "capability": capability,
+        "name": name,
         "sha256": digest,
     })
     .to_string())
@@ -1815,6 +1878,7 @@ fn run(args: Args) -> NodeResult<String> {
         "effect-execute" => command_effect_execute(&args),
         "http-effect" => command_http_effect(&args),
         "clipboard-effect" => command_clipboard_effect(&args),
+        "reminder-effect" => command_reminder_effect(&args),
         "engine-run" => command_engine_run(&args),
         "resume" => command_resume(&args),
         "export" => command_export(&args),

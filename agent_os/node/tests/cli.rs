@@ -1612,3 +1612,93 @@ fn clipboard_effect_is_written_once_across_nodes() {
     assert_eq!(json(&ok(&["verify", "--dir", b_dir.to_str().unwrap()]))["ok"], true);
     clipboard_write(&original);
 }
+
+// --- macOS Reminders capability: an application-level side effect ---
+
+const REMINDER_COUNT: &str = "on run argv\n  tell application \"Reminders\"\n    count (reminders whose name = item 1 of argv)\n  end tell\nend run";
+const REMINDER_DELETE: &str = "on run argv\n  tell application \"Reminders\"\n    delete (reminders whose name = item 1 of argv)\n  end tell\nend run";
+
+fn reminder_count(name: &str) -> i64 {
+    let output = Command::new("osascript").args(["-e", REMINDER_COUNT, name]).output().unwrap();
+    String::from_utf8_lossy(&output.stdout).trim().parse().unwrap_or(-1)
+}
+
+fn reminder_delete(name: &str) {
+    let _ = Command::new("osascript").args(["-e", REMINDER_DELETE, name]).output();
+}
+
+#[test]
+fn reminder_effect_is_created_once_across_nodes() {
+    if Command::new("osascript")
+        .args(["-e", "tell application \"Reminders\" to count lists"])
+        .output()
+        .map(|output| !output.status.success())
+        .unwrap_or(true)
+    {
+        return; // macOS with Reminders access only
+    }
+    let name = format!(
+        "traceweave pc3 {} {}",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    );
+    let sandbox = Sandbox::new("reminders");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&[
+        "add-task", "--dir", a_dir.to_str().unwrap(), "--task-id", "task-1",
+        "--goal", "create a reminder", "--steps", "reminders.create:reminders", "--at", "1200",
+    ]);
+    ok(&[
+        "authorize", "--dir", a_dir.to_str().unwrap(), "--task", "task-1",
+        "--capability", "reminders.create", "--scope", "reminders", "--ttl-ms", "600000", "--at", "1300",
+    ]);
+    let (success, output) = node(&[
+        "reminder-effect", "--dir", a_dir.to_str().unwrap(), "--task", "task-1",
+        "--operation", "create-reminder", "--name", &name, "--crash-after-send", "true", "--at", "1400",
+    ]);
+    assert!(!success, "crash path must fail: {output}");
+    assert_eq!(reminder_count(&name), 1, "exactly one reminder after A");
+
+    let a_key = key(&a_dir);
+    ok(&[
+        "trust", "--dir", b_dir.to_str().unwrap(),
+        "--device-id", a_key["device_id"].as_str().unwrap(),
+        "--device-pubkey", a_key["device_pubkey"].as_str().unwrap(), "--at", "1500",
+    ]);
+    let envelope = sandbox.file("a.twpn");
+    ok(&[
+        "export", "--dir", a_dir.to_str().unwrap(), "--out", envelope.to_str().unwrap(),
+        "--passphrase", "reminders",
+    ]);
+    ok(&[
+        "import", "--dir", b_dir.to_str().unwrap(), "--in", envelope.to_str().unwrap(),
+        "--passphrase", "reminders", "--from-device", a_key["device_id"].as_str().unwrap(),
+        "--signed-at", "1400",
+    ]);
+    ok(&[
+        "authorize", "--dir", b_dir.to_str().unwrap(), "--task", "task-1",
+        "--capability", "reminders.create", "--scope", "reminders", "--ttl-ms", "600000", "--at", "1600",
+    ]);
+    let (success, output) = node(&[
+        "reminder-effect", "--dir", b_dir.to_str().unwrap(), "--task", "task-1",
+        "--operation", "create-reminder", "--name", &name, "--at", "1700",
+    ]);
+    assert!(!success, "unknown outcome must block: {output}");
+    assert_eq!(reminder_count(&name), 1, "blocked retry must not create a second reminder");
+    ok(&[
+        "reconcile-effect", "--dir", b_dir.to_str().unwrap(), "--task", "task-1",
+        "--operation", "create-reminder", "--outcome", "succeeded", "--at", "1800",
+    ]);
+    let (success, output) = node(&[
+        "reminder-effect", "--dir", b_dir.to_str().unwrap(), "--task", "task-1",
+        "--operation", "create-reminder", "--name", &name, "--at", "1900",
+    ]);
+    assert!(!success, "succeeded effect must not replay: {output}");
+    assert_eq!(reminder_count(&name), 1, "replay must not create a second reminder");
+    ok(&["complete-step", "--dir", b_dir.to_str().unwrap(), "--task", "task-1", "--index", "0", "--at", "2000"]);
+    assert_eq!(json(&ok(&["verify", "--dir", b_dir.to_str().unwrap()]))["ok"], true);
+    reminder_delete(&name);
+}
