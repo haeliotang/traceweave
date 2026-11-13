@@ -1117,12 +1117,31 @@ fn command_complete_step(args: &Args) -> NodeResult<String> {
 /// Real capability adapter: writes a file exactly once under `D/effects/`. The substrate records
 /// the operation id before the write and only marks it succeeded after the write, so a crash
 /// between the two leaves an unknown/in-flight effect that must be reconciled, never re-run.
+fn command_capabilities(args: &Args) -> NodeResult<String> {
+    let _ = args;
+    Ok(serde_json::json!({
+        "device": "traceweave-node",
+        "capabilities": [
+            {"id": "file.write", "scopes": "plain file name under the node effects/ directory", "available": true},
+            {"id": "http.post", "scopes": "loopback 127.0.0.1/localhost HTTP endpoints only", "available": true},
+            {"id": "engine.run", "scopes": "native, openssl", "available": true}
+        ],
+        "refused_examples": ["calendar.write", "mail.send", "payment.charge"]
+    })
+    .to_string())
+}
+
 fn command_effect_execute(args: &Args) -> NodeResult<String> {
     let mut node = Node::open(Path::new(args.get("dir")?))?;
     let at = now_millis(args)?;
     let task_id = args.get("task")?.to_string();
     let operation = args.get("operation")?.to_string();
     let capability = args.optional("capability").unwrap_or("file.write").to_string();
+    if capability != "file.write" {
+        return Err(format!(
+            "unsupported capability on this device: {capability} (available: file.write, http.post, engine.run)"
+        ));
+    }
     let scope = args.get("scope")?.to_string();
     if scope.is_empty() || scope.contains('/') || scope.contains('\\') || scope == "." || scope == ".." {
         return Err("scope must be a plain file name inside the node effects directory".to_string());
@@ -1722,6 +1741,7 @@ fn run(args: Args) -> NodeResult<String> {
         "finish-effect" => command_finish_effect(&args),
         "reconcile-effect" => command_reconcile_effect(&args),
         "complete-step" => command_complete_step(&args),
+        "capabilities" => command_capabilities(&args),
         "effect-execute" => command_effect_execute(&args),
         "http-effect" => command_http_effect(&args),
         "engine-run" => command_engine_run(&args),

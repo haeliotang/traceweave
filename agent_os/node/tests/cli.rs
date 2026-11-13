@@ -1494,3 +1494,38 @@ fn http_effect_is_sent_once_across_nodes() {
     ok(&["complete-step", "--dir", b_dir.to_str().unwrap(), "--task", "task-1", "--index", "0", "--at", "2000"]);
     assert_eq!(json(&ok(&["verify", "--dir", b_dir.to_str().unwrap()]))["ok"], true);
 }
+
+// --- Capability replaceability: a missing adapter is refused, never bypassed ---
+
+#[test]
+fn unsupported_capability_is_refused_before_any_effect() {
+    let sandbox = Sandbox::new("capability");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    let caps = json(&ok(&["capabilities", "--dir", dir.to_str().unwrap()]));
+    let ids: Vec<&str> = caps["capabilities"].as_array().unwrap().iter()
+        .map(|entry| entry["id"].as_str().unwrap()).collect();
+    assert!(ids.contains(&"file.write"));
+    assert_eq!(caps["refused_examples"][0], "calendar.write");
+
+    ok(&[
+        "add-task", "--dir", dir.to_str().unwrap(), "--task-id", "task-1",
+        "--goal", "add a calendar event", "--steps", "calendar.write:user_calendar", "--at", "1100",
+    ]);
+    ok(&[
+        "authorize", "--dir", dir.to_str().unwrap(), "--task", "task-1",
+        "--capability", "calendar.write", "--scope", "user_calendar",
+        "--ttl-ms", "600000", "--at", "1200",
+    ]);
+    let (success, output) = node(&[
+        "effect-execute", "--dir", dir.to_str().unwrap(), "--task", "task-1",
+        "--operation", "calendar-write", "--capability", "calendar.write",
+        "--scope", "user_calendar", "--content", "never", "--at", "1300",
+    ]);
+    assert!(!success, "unsupported capability must fail: {output}");
+    assert!(output.contains("unsupported capability"), "unexpected error: {output}");
+    let view = json(&ok(&["task", "--dir", dir.to_str().unwrap(), "--task", "task-1"]));
+    assert!(view["effects_needing_reconciliation"].as_array().unwrap().is_empty());
+    assert!(!dir.join("effects").exists(), "a refused capability must not touch the effects dir");
+    assert_eq!(json(&ok(&["verify", "--dir", dir.to_str().unwrap()]))["ok"], true);
+}

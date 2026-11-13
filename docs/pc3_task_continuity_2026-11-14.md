@@ -135,3 +135,22 @@ in-flight effect still reads `active` until it is recorded as unknown or reconci
 view already lists it for reconciliation.
 
 Receipt (local): `agent_os/build/pc3-status2-20261114/receipt.json`.
+
+## Capability negotiation: refuse instead of bypass (2026-11-14)
+
+`traceweave-node capabilities` lists the adapters this device actually has (`file.write`,
+`http.post`, `engine.run`). `effect-execute` now rejects any other capability **before** recording
+an attempt or touching the outside world:
+
+| Check | Result |
+| --- | --- |
+| task step `calendar.write:user_calendar`, grant authorized | grant exists, but the adapter does not |
+| `effect-execute ... --capability calendar.write` | REFUSED: `unsupported capability on this device` (lists available ones) |
+| effects directory | not created |
+| task view | no `effects_needing_reconciliation`; open step remains |
+| `verify` | ok (`e943fa61…`) |
+
+This is the "phones may decline what they cannot do" rule: authorization never upgrades into an
+unavailable capability.
+
+Receipt (local): `agent_os/build/pc3-capability-20261114/receipt.json`.
