@@ -73,6 +73,11 @@ the identity book.
 
 ## Signed handoffs
 
+The Track B Android exporter now writes task checkpoints with their plan steps (index, capability,
+scope, mapped status, observation as evidence) into both `TWPH1` and `TWPH2`, so a resumed task
+shows its open steps on the receiving node. `import-signed`/`import-sealed` merge them; they are
+covered by `sealed_handoff_carries_resumable_task_steps`.
+
 `import-signed` verifies a `TWPH1` handoff: a device-signed canonical state resolved by
 SHA-256(SPKI). `import-sealed` handles `TWPH2`: the same signature over the plaintext state, but
 the state is encrypted with PBKDF2-HMAC-SHA256 (600k) + AES-256-GCM and the header is the AAD, so

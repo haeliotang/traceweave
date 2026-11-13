@@ -1287,3 +1287,29 @@ fn sealed_handoff_is_encrypted_and_verified() {
     assert!(!success, "tampered signature must fail: {output}");
     assert!(output.contains("signature") || output.contains("corrupted"), "unexpected error: {output}");
 }
+
+#[test]
+fn sealed_handoff_carries_resumable_task_steps() {
+    let sandbox = Sandbox::new("sealed-task");
+    let node_dir = sandbox.dir("node");
+    init(&node_dir, "1000");
+    ok(&[
+        "trust", "--dir", node_dir.to_str().unwrap(),
+        "--device-id", "android-1", "--device-pubkey", &hex(&fake_device_spki(9)), "--at", "2000",
+    ]);
+    // Exactly the shape the Track B exporter emits for a real task with one plan step.
+    let state = br#"{"version":2,"memories":{},"tasks":{"task-1":{"task_id":"task-1","goal":"finish the file task","status":"waiting_for_user","steps":[{"index":0,"capability":"system.document.write_verified","scope":"user_selected_document","status":"awaiting_approval","evidence":["draft ready"]}],"effects":{},"updated_at":42,"needs_authorization":true}},"grants":[],"audit":{"entries":[]}}"#;
+    let sealed = sandbox.file("sealed-task.twph");
+    std::fs::write(&sealed, make_sealed_handoff(9, "task-pass", 4000, state)).unwrap();
+    let imported = json(&ok(&[
+        "import-sealed", "--dir", node_dir.to_str().unwrap(), "--in", sealed.to_str().unwrap(),
+        "--passphrase", "task-pass",
+    ]));
+    assert_eq!(imported["tasks_added"], 1);
+    let view = json(&ok(&["task", "--dir", node_dir.to_str().unwrap(), "--task", "task-1"]));
+    assert_eq!(view["task_id"], "task-1");
+    assert_eq!(view["open_steps"][0], 0);
+    assert_eq!(view["needs_authorization"], true);
+    assert_eq!(view["status"], "waiting_for_user");
+    assert_eq!(json(&ok(&["verify", "--dir", node_dir.to_str().unwrap()]))["ok"], true);
+}

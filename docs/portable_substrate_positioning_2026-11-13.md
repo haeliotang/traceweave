@@ -228,6 +228,10 @@ is signed by the production key and then encrypted with PBKDF2 + AES-256-GCM (`T
 decrypts, verifies and imports it, and wrong passphrases or tampered bodies are refused. The
 official 0.1.5 APK was restored afterwards. The passphrase was an adb intent extra in this run.
 
+Task plan steps are now serialized by the same exporter and verified on the host (canonical JSON +
+resumable open steps), but the real-device task run is blocked: the Pixel 6a is locked with a PIN
+and needs an unlock before the exporter can run again.
+
 **PC-2 hardware-backed device identity (macOS side):** `traceweave-node init --key-agent-tag TAG`
 creates P-256 keys with `kSecAttrIsExtractable=false` through a Security.framework helper; the
 node holds only a tag and the public SPKI, and every signature goes through the helper. A true

@@ -197,3 +197,20 @@ fn android_java_canonical_handoff_json_stays_canonical() {
     let digest: String = Sha256::digest(json.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
     assert_eq!(digest, "3ffaed9d91a7a33276077c67ee5d5b2ee7d9055bdd1bac3d3d3a94475ed82e47");
 }
+
+#[test]
+fn android_task_step_export_is_canonical_and_resumable() {
+    // Literal emitted by the Track B exporter (PortableExportActivity): a real plan step with an
+    // awaiting-approval status and an observation used as evidence.
+    let json = r#"{"version":2,"memories":{},"tasks":{"task-1":{"task_id":"task-1","goal":"finish the file task","status":"waiting_for_user","steps":[{"index":0,"capability":"system.document.write_verified","scope":"user_selected_document","status":"awaiting_approval","evidence":["draft ready"]}],"effects":{},"updated_at":42,"needs_authorization":true}},"grants":[],"audit":{"entries":[]}}"#;
+    let state = SubstrateState::from_canonical_bytes(json.as_bytes()).expect("exporter JSON is canonical");
+    let checkpoint = &state.tasks["task-1"];
+    assert_eq!(checkpoint.steps.len(), 1);
+    assert_eq!(checkpoint.steps[0].evidence, vec!["draft ready".to_string()]);
+    let view = checkpoint.resume_view();
+    assert_eq!(view.open_steps, vec![0]);
+    assert!(view.needs_authorization);
+    use sha2::{Digest, Sha256};
+    let digest: String = Sha256::digest(json.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+    assert_eq!(digest.len(), 64);
+}

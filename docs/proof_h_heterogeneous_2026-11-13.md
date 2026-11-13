@@ -135,3 +135,19 @@ Format: `TWPH2 | signed_at | SPKI | DER sig | salt | nonce | ct`; the signature 
 extra in this run; a real flow must prompt in-app.
 
 Receipt (local): `agent_os/build/proofh-v5-20261114/receipt.json`.
+
+## Task steps in the handoff (host-verified 2026-11-14)
+
+The Track B exporter (local branch commit `b041b68`) now serializes a task's plan steps:
+`index`, `capability`, `scope`, the mapped status (`awaiting_approval`, `pending`, `ready`,
+`completed`, `failed`, `skipped`), and the step observation as evidence. On the host this is
+pinned by:
+
+- `android_task_step_export_is_canonical_and_resumable` (portable): the literal exporter JSON is
+  accepted as canonical and its resume view shows `open_steps=[0]`.
+- `sealed_handoff_carries_resumable_task_steps` (node): a sealed handoff with that task imports,
+  and `task` shows the open step and `needs_authorization=true`.
+
+**The real-device run is blocked:** the Pixel 6a is now locked with a numeric PIN. Without an
+unlock (or the PIN) the exporter cannot be installed/run, so no v6 receipt exists yet. The phone
+and its data are untouched; the official 0.1.5 build is installed.
