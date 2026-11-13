@@ -41,6 +41,7 @@ fn golden_state() -> SubstrateState {
             scope: "write".into(),
             status: StepStatus::Pending,
             evidence: vec!["sha256:abc".into()],
+            payload: None,
         }],
     );
     checkpoint.begin_effect("op-1", "calendar", "write", 10).unwrap();
@@ -83,7 +84,7 @@ fn golden_canonical_bytes_are_stable() {
     let digest = sha256_hex(&bytes);
     assert_eq!(
         digest,
-        "ccc7c0b39ed2712a3f7edcdf111ba5c38a6bd95fee93bdb93c32c45766afae2d",
+        "2cbdeea07e7a3b2c2cffbc1919f42dfd1549a006380714f18582117b383c4e1b",
         "canonical state format changed; bump STATE_FORMAT_VERSION and document the migration"
     );
 

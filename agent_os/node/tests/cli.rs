@@ -2000,3 +2000,48 @@ fn run_plan_uses_per_step_payloads() {
     assert_eq!(std::fs::read_to_string(dir.join("effects/second.md")).unwrap(), "second payload");
     assert_eq!(json(&ok(&["task", "--dir", dir.to_str().unwrap(), "--task", "task-1"]))["status"], "completed");
 }
+
+// --- Step payloads persist in the checkpoint (state format v3) ---
+
+#[test]
+fn step_payload_travels_with_the_checkpoint() {
+    let sandbox = Sandbox::new("payload-migration");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&[
+        "add-task", "--dir", a_dir.to_str().unwrap(), "--task-id", "task-1",
+        "--goal", "write the report", "--steps", "file.write:report.md", "--at", "1200",
+    ]);
+    ok(&[
+        "set-payload", "--dir", a_dir.to_str().unwrap(), "--task", "task-1",
+        "--index", "0", "--text", "payload from A", "--at", "1250",
+    ]);
+    let a_key = key(&a_dir);
+    ok(&[
+        "trust", "--dir", b_dir.to_str().unwrap(),
+        "--device-id", a_key["device_id"].as_str().unwrap(),
+        "--device-pubkey", a_key["device_pubkey"].as_str().unwrap(), "--at", "1300",
+    ]);
+    let envelope = sandbox.file("a.twpn");
+    ok(&[
+        "export", "--dir", a_dir.to_str().unwrap(), "--out", envelope.to_str().unwrap(),
+        "--passphrase", "payload", "--kdf", "argon2",
+    ]);
+    ok(&[
+        "import", "--dir", b_dir.to_str().unwrap(), "--in", envelope.to_str().unwrap(),
+        "--passphrase", "payload", "--from-device", a_key["device_id"].as_str().unwrap(),
+        "--signed-at", "1200",
+    ]);
+    ok(&[
+        "authorize", "--dir", b_dir.to_str().unwrap(), "--task", "task-1",
+        "--capability", "file.write", "--scope", "report.md", "--ttl-ms", "600000", "--at", "1400",
+    ]);
+    // No --content: the checkpoint's stored payload is used.
+    ok(&["run-plan", "--dir", b_dir.to_str().unwrap(), "--task", "task-1", "--at", "1500"]);
+    assert_eq!(std::fs::read_to_string(b_dir.join("effects/report.md")).unwrap(), "payload from A");
+    let view = json(&ok(&["task", "--dir", b_dir.to_str().unwrap(), "--task", "task-1"]));
+    assert_eq!(view["status"], "completed");
+    assert_eq!(std::fs::read_to_string(b_dir.join("state.bin")).unwrap().contains("payload from A"), true);
+}

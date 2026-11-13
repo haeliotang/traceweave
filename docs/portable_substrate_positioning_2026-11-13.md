@@ -136,6 +136,8 @@ post-restart `verify`. Key material can live in the macOS **login Keychain** ins
 files (`init --keychain-service`); the node directory then holds only a service marker and
 `state.bin`. State envelopes are versioned: `TWPN1` (PBKDF2) stays readable, and `TWPN2` adds Argon2id for
 node-to-node backups; imports auto-detect the magic and reject a wrong passphrase or tampering.
+The canonical state itself is version 3: it carries optional per-step payloads so a resumed plan
+can continue with the same inputs, while v1/v2 states migrate in memory.
 
 A third backend targets Linux Secret Service through `secret-tool`
 (`init --secret-service`). It is verified on a real Linux runtime (x86_64 container with

@@ -77,6 +77,7 @@ fn sample_state(grants: &[Grant]) -> SubstrateState {
             scope: "write".into(),
             status: StepStatus::Pending,
             evidence: vec!["sha256:abc".into()],
+            payload: None,
         }],
     );
     checkpoint.begin_effect("op-1", "calendar", "write", 10).unwrap();

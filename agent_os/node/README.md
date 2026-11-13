@@ -28,6 +28,7 @@ traceweave-node merge-state  --dir D --in STATE.bin --from-device ID --signed-at
 traceweave-node import-signed --dir D --in HANDOFF.twph
 traceweave-node import-sealed  --dir D --in HANDOFF.twph --passphrase TEXT
 traceweave-node task     --dir D --task ID
+traceweave-node set-payload --dir D --task ID --index N --text TEXT
 traceweave-node authorize --dir D --task ID --capability C --scope S [--agent A] [--ttl-ms N]
 traceweave-node begin-effect     --dir D --task ID --operation OP --capability C --scope S
 traceweave-node finish-effect    --dir D --task ID --operation OP --outcome succeeded|failed|unknown
@@ -40,7 +41,9 @@ traceweave-node resume   --dir D --task ID
 traceweave-node verify  --dir D
 ```
 
-State lives in `state.bin` as the canonical version-2 envelope. By default keys are raw 32-byte
+State lives in `state.bin` as the canonical version-3 envelope. Version 3 adds an optional
+per-step `payload` (omitted when absent); v1/v2 envelopes are migrated in memory and canonical-only
+readers require v3. By default keys are raw 32-byte
 P-256 seeds in `identity.key` (personal identity signing root) and `device.key` (device identity),
 both 0600. With `--keychain-service SERVICE` both seeds are stored as macOS Keychain
 generic-password items instead; the state directory keeps only `.keychain` (the service name) and

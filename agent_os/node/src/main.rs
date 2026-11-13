@@ -934,7 +934,7 @@ fn command_import_sealed(args: &Args) -> NodeResult<String> {
         .and_then(|book| book.device_for_fingerprint(&device_fingerprint))
         .map(|entry| entry.device_id.clone())
         .ok_or_else(|| format!("handoff device is not enrolled: {}", hex_encode(&device_fingerprint)))?;
-    let incoming = SubstrateState::from_canonical_bytes(&state)
+    let incoming = SubstrateState::from_bytes(&state)
         .map_err(|error| format!("incoming state: {error}"))?;
     let (memories, tasks, dropped) = merge_incoming(&mut node, &incoming, &device_id, signed_at)?;
     node.save()?;
@@ -1376,6 +1376,24 @@ fn normalize_plan_step(capability: &str, scope: &str) -> (String, String) {
 
 /// Execute the file.write steps of a model-generated plan. Other capabilities are reported as
 /// skipped instead of being silently treated as executed.
+fn command_set_payload(args: &Args) -> NodeResult<String> {
+    let mut node = Node::open(Path::new(args.get("dir")?))?;
+    let task_id = args.get("task")?.to_string();
+    let index: u32 = args.get("index")?.parse().map_err(|_| "--index must be a step index".to_string())?;
+    let text = args.get("text")?.to_string();
+    {
+        let checkpoint = task_mut(&mut node, &task_id)?;
+        let step = checkpoint
+            .steps
+            .get_mut(index as usize)
+            .ok_or_else(|| format!("unknown step: {index}"))?;
+        step.payload = Some(text.clone());
+    }
+    node.state.audit.append(format!("payload:{task_id}:{index}").as_bytes());
+    node.save()?;
+    Ok(serde_json::json!({"task": task_id, "index": index, "bytes": text.len()}).to_string())
+}
+
 fn command_run_plan(args: &Args) -> NodeResult<String> {
     let mut node = Node::open(Path::new(args.get("dir")?))?;
     let at = now_millis(args)?;
@@ -1415,10 +1433,15 @@ fn command_run_plan(args: &Args) -> NodeResult<String> {
                 continue;
             }
         }
-        let step_content: Vec<u8> = args
+        let stored_payload = node.state.tasks[&task_id].steps[index as usize]
+            .payload
+            .clone();
+        let step_text: String = args
             .optional(&format!("content-{index}"))
-            .map(|value| value.as_bytes().to_vec())
-            .unwrap_or_else(|| content.clone());
+            .map(|value| value.to_string())
+            .or(stored_payload)
+            .unwrap_or_else(|| String::from_utf8_lossy(&content).to_string());
+        let step_content: Vec<u8> = step_text.as_bytes().to_vec();
         if matches!(capability.as_str(), "clipboard.write" | "reminders.create" | "calendar.create")
             && step_content.is_empty()
         {
@@ -1503,6 +1526,11 @@ fn command_run_plan(args: &Args) -> NodeResult<String> {
                             step.evidence.push(format!("plan:{scope}:{digest}:{}", text.chars().take(120).collect::<String>()));
                         }
                     }
+                    if !step_text.is_empty() {
+                        if let Some(step) = checkpoint.steps.get_mut(index as usize) {
+                            step.payload = Some(step_text.clone());
+                        }
+                    }
                     checkpoint
                         .mark_step(index, StepStatus::Completed, at)
                         .map_err(|error| format!("complete step: {error:?}"))?;
@@ -1579,6 +1607,7 @@ fn command_plan_task(args: &Args) -> NodeResult<String> {
             scope,
             status: StepStatus::Pending,
             evidence: Vec::new(),
+            payload: None,
         });
     }
     let plan_digest = hex_encode(&Sha256::digest(response.as_bytes()));
@@ -2156,7 +2185,7 @@ fn command_import_signed(args: &Args) -> NodeResult<String> {
         .map(|entry| entry.device_id.clone())
         .ok_or_else(|| format!("handoff device is not enrolled: {}", hex_encode(&device_fingerprint)))?;
 
-    let incoming = SubstrateState::from_canonical_bytes(&state_bytes)
+    let incoming = SubstrateState::from_bytes(&state_bytes)
         .map_err(|error| format!("incoming state: {error}"))?;
     let (memories, tasks, dropped) = merge_incoming(&mut node, &incoming, &device_id, signed_at)?;
     node.save()?;
@@ -2268,6 +2297,7 @@ fn command_add_task(args: &Args) -> NodeResult<String> {
             scope,
             status: StepStatus::Pending,
             evidence: Vec::new(),
+            payload: None,
         })
         .collect();
     let checkpoint = TaskCheckpoint::new(task_id.clone(), goal, steps);
@@ -2365,6 +2395,7 @@ fn run(args: Args) -> NodeResult<String> {
         "engine-run" => command_engine_run(&args),
         "plan-task" => command_plan_task(&args),
         "run-plan" => command_run_plan(&args),
+        "set-payload" => command_set_payload(&args),
         "resume" => command_resume(&args),
         "export" => command_export(&args),
         "from-archive" => command_from_archive(&args),

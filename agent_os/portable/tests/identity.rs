@@ -83,6 +83,7 @@ fn sample_state() -> SubstrateState {
             scope: "write".into(),
             status: StepStatus::Pending,
             evidence: Vec::new(),
+            payload: None,
         }],
     );
     checkpoint.begin_effect("op-1", "calendar", "write", 10).unwrap();

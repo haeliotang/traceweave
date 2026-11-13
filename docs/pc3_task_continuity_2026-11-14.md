@@ -271,3 +271,22 @@ recover the original payloads from the task alone. Persisting them would change 
 format.
 
 Receipt (local): `agent_os/build/pc3-payload-20261114/receipt.json`.
+
+## State format v3: payloads travel with the task (2026-11-14)
+
+`CheckpointStep.payload` is now part of the canonical state (omitted when absent). `set-payload`
+stores a step input; `run-plan` uses the stored payload when no `--content-<index>` is given and
+persists the payload it executed.
+
+| Step | Result |
+| --- | --- |
+| A stores `payload from A` on a pending step | state file is version 3 with the payload |
+| Argon2 export → B import | task arrives with the payload |
+| B `run-plan` without content | writes `payload from A` to `report.md`; task `completed` |
+| `verify` | ok (`81168805…`) |
+
+Version 2 envelopes still import: they are upgraded in memory (v2 bytes must equal v3 bytes with
+only the version bumped). Android `TWPH1/TWPH2` exporters still emit v2 and therefore migrate on
+import without payloads.
+
+Receipt (local): `agent_os/build/state-v3-20261114/receipt.json`.

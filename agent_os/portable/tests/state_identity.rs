@@ -189,7 +189,8 @@ fn android_java_canonical_handoff_json_stays_canonical() {
     // Literal produced by agent_os/tests/android/SignedHandoffActivity: the Java-side encoder must
     // stay byte-identical to the Rust canonical layout, or the macOS node would reject it.
     let json = r#"{"version":2,"memories":{"mem-1":[{"clock":{"android":1},"value":"synthetic handoff memory"}]},"tasks":{"task-1":{"task_id":"task-1","goal":"continue on the mac","status":"waiting_for_user","steps":[{"index":0,"capability":"calendar","scope":"write","status":"pending","evidence":[]}],"effects":{},"updated_at":0,"needs_authorization":true}},"grants":[],"audit":{"entries":[]}}"#;
-    let state = SubstrateState::from_canonical_bytes(json.as_bytes()).expect("Java canonical JSON is canonical");
+    // The Java exporter still emits v2; the migration path accepts it and upgrades in memory.
+    let state = SubstrateState::from_bytes(json.as_bytes()).expect("v2 exporter JSON migrates");
     assert_eq!(state.live_memory_count(), 1);
     assert_eq!(state.tasks.len(), 1);
     // sha256 observed on the device for the same bytes.
@@ -203,7 +204,7 @@ fn android_task_step_export_is_canonical_and_resumable() {
     // Literal emitted by the Track B exporter (PortableExportActivity): a real plan step with an
     // awaiting-approval status and an observation used as evidence.
     let json = r#"{"version":2,"memories":{},"tasks":{"task-1":{"task_id":"task-1","goal":"finish the file task","status":"waiting_for_user","steps":[{"index":0,"capability":"system.document.write_verified","scope":"user_selected_document","status":"awaiting_approval","evidence":["draft ready"]}],"effects":{},"updated_at":42,"needs_authorization":true}},"grants":[],"audit":{"entries":[]}}"#;
-    let state = SubstrateState::from_canonical_bytes(json.as_bytes()).expect("exporter JSON is canonical");
+    let state = SubstrateState::from_bytes(json.as_bytes()).expect("v2 exporter JSON migrates");
     let checkpoint = &state.tasks["task-1"];
     assert_eq!(checkpoint.steps.len(), 1);
     assert_eq!(checkpoint.steps[0].evidence, vec!["draft ready".to_string()]);
@@ -227,6 +228,7 @@ fn task_status_follows_steps_and_effects() {
             scope: "note.txt".to_string(),
             status: StepStatus::Pending,
             evidence: Vec::new(),
+            payload: None,
         }],
     );
     task.needs_authorization = false;
@@ -242,4 +244,18 @@ fn task_status_follows_steps_and_effects() {
     task.mark_step(0, StepStatus::Completed, 13).unwrap();
     assert_eq!(task.status, traceweave_portable::TaskStatus::Completed);
     assert!(!task.needs_authorization);
+}
+
+#[test]
+fn version_two_envelopes_migrate_and_version_three_is_required_canonical() {
+    // A minimal v2 envelope (no step payload field) as the previous release wrote it.
+    let v2 = r#"{"version":2,"memories":{},"tasks":{},"grants":[],"audit":{"entries":[]}}"#;
+    let state = SubstrateState::from_bytes(v2.as_bytes()).expect("v2 migrates");
+    assert_eq!(state.version, traceweave_portable::STATE_FORMAT_VERSION);
+    assert!(SubstrateState::from_canonical_bytes(v2.as_bytes()).is_err());
+    let v3 = state.canonical_bytes().unwrap();
+    assert_eq!(SubstrateState::from_canonical_bytes(&v3).unwrap().version, 3);
+    // Reordered or spaced v2 bytes are not canonical and must not migrate silently.
+    let padded = r#"{ "version":2, "memories":{}, "tasks":{},"grants":[],"audit":{"entries":[]}}"#;
+    assert!(SubstrateState::from_bytes(padded.as_bytes()).is_err());
 }

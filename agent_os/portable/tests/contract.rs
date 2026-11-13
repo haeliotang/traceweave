@@ -38,6 +38,7 @@ fn task_with_effect() -> (TaskCheckpoint, SubstrateState) {
         scope: "write".into(),
         status: StepStatus::Pending,
         evidence: Vec::new(),
+        payload: None,
     }];
     let checkpoint = TaskCheckpoint::new("task-1", "research deadline", steps);
     let mut state = SubstrateState::new();

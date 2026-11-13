@@ -20,9 +20,10 @@ use crate::record::{merge, MergeResult, Version};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub const STATE_FORMAT_VERSION: u16 = 2;
-/// The only older format this module upgrades. Anything else is rejected.
+pub const STATE_FORMAT_VERSION: u16 = 3;
+/// Older formats this module upgrades: v1 (no identity) and v2 (no step payloads).
 pub const LEGACY_STATE_FORMAT_VERSION: u16 = 1;
+pub const V2_STATE_FORMAT_VERSION: u16 = 2;
 const MAX_STATE_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -244,8 +245,8 @@ impl SubstrateState {
         Ok(bytes)
     }
 
-    /// Decode any supported envelope. Version 1 is migrated to version 2 in memory; version 2
-    /// must already be canonical. Unknown versions are rejected.
+    /// Decode any supported envelope. Version 1 and version 2 are migrated to version 3 in memory;
+    /// version 3 must already be canonical. Unknown versions are rejected.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, StateError> {
         if bytes.len() > MAX_STATE_BYTES {
             return Err(StateError::TooLarge);
@@ -264,6 +265,25 @@ impl SubstrateState {
                     .map_err(|error| StateError::Encoding(error.to_string()))?;
                 state.validate()?;
                 if state.canonical_bytes()? != bytes {
+                    return Err(StateError::NonCanonical);
+                }
+                let mut normalized = state;
+                normalized.normalize();
+                Ok(normalized)
+            }
+            V2_STATE_FORMAT_VERSION => {
+                let mut state: SubstrateState = serde_json::from_slice(bytes)
+                    .map_err(|error| StateError::Encoding(error.to_string()))?;
+                if state.version != V2_STATE_FORMAT_VERSION {
+                    return Err(StateError::UnsupportedVersion(state.version));
+                }
+                state.version = STATE_FORMAT_VERSION;
+                state.validate()?;
+                // The v2 bytes must be exactly the v3 bytes with the version bumped; that keeps
+                // the migration from accepting hand-written or reordered JSON.
+                let expected = String::from_utf8_lossy(bytes)
+                    .replacen("\"version\":2", "\"version\":3", 1);
+                if state.canonical_bytes()? != expected.as_bytes() {
                     return Err(StateError::NonCanonical);
                 }
                 let mut normalized = state;
@@ -293,8 +313,8 @@ impl SubstrateState {
         }
     }
 
-    /// Decode a canonical version-2 envelope. Version 1 is rejected here on purpose: callers
-    /// that accept old bytes must use [`Self::from_bytes`] and acknowledge the migration.
+    /// Decode a canonical version-3 envelope. Older versions are rejected here on purpose:
+    /// callers that accept old bytes must use [`Self::from_bytes`] and acknowledge the migration.
     pub fn from_canonical_bytes(bytes: &[u8]) -> Result<Self, StateError> {
         let version = serde_json::from_slice::<serde_json::Value>(bytes)
             .map_err(|error| StateError::Encoding(error.to_string()))?

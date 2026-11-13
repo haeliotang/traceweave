@@ -58,6 +58,10 @@ pub struct CheckpointStep {
     pub status: StepStatus,
     /// Opaque references (hash, receipt id, evidence path); the substrate never interprets them.
     pub evidence: Vec<String>,
+    /// Optional step input carried with the checkpoint so a resumed plan can replay the same
+    /// work on another device. Version 3+ only; older envelopes migrate with `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
