@@ -194,3 +194,21 @@ The local rule planner needed the `libtraceweave_local_model.so` runtime; withou
 screen offered no local plan. No model inference itself ran, and the steps stayed pending.
 
 Receipt (local): `agent_os/build/proofh-v7-20261114/receipt.json`.
+
+## Proof H v8 — passphrase entered in the app (2026-11-14)
+
+v5/v7 passed the passphrase as an adb intent extra. v8 replaces that with an in-app field: the
+exporter shows a password `EditText` and an **Export sealed handoff** button, and the sealed
+`TWPH2` handoff is produced from the typed value.
+
+| Step | Result |
+| --- | --- |
+| App UI | passphrase typed in-app, then export | 1351 B, state sha256 `f135bc52…`, production fingerprint `544a9e2e…` |
+| macOS `import-sealed` with the same passphrase | 2 memories + 2 tasks merged; resume view `open_steps=[0,1]` |
+| `verify` | ok (state `34d593ff…`) |
+| Restore | official 0.1.5 APK reinstalled; exporter gone; device file removed |
+
+The passphrase is still a plain field in a dev build (no keychain-backed secret, no rate limit),
+and the KDF remains PBKDF2, not Argon2.
+
+Receipt (local): `agent_os/build/proofh-v8-ui-pass-20261114/receipt.json`.

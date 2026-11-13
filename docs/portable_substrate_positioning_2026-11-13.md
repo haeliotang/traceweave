@@ -226,7 +226,8 @@ reinstalled afterwards and the exporter stayed out of the release branch. The ha
 **Proof H v5 (2026-11-14):** the same Track B exporter gained a sealed mode: the canonical state
 is signed by the production key and then encrypted with PBKDF2 + AES-256-GCM (`TWPH2`); macOS
 decrypts, verifies and imports it, and wrong passphrases or tampered bodies are refused. The
-official 0.1.5 APK was restored afterwards. The passphrase was an adb intent extra in this run.
+official 0.1.5 APK was restored afterwards. The passphrase was an adb intent extra in this run; v8 moved it into an in-app passphrase field and
+repeated the sealed export successfully.
 
 Task plan steps are now serialized by the exporter and were exercised on the device with the
 validation package: a task with two pending document steps crossed to macOS, its resume view kept
