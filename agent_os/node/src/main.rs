@@ -1124,7 +1124,8 @@ fn command_capabilities(args: &Args) -> NodeResult<String> {
         "capabilities": [
             {"id": "file.write", "scopes": "plain file name under the node effects/ directory", "available": true},
             {"id": "http.post", "scopes": "loopback 127.0.0.1/localhost HTTP endpoints only", "available": true},
-            {"id": "engine.run", "scopes": "native, openssl", "available": true}
+            {"id": "engine.run", "scopes": "native, openssl", "available": true},
+            {"id": "clipboard.write", "scopes": "clipboard (macOS pbcopy)", "available": true}
         ],
         "refused_examples": ["calendar.write", "mail.send", "payment.charge"]
     })
@@ -1139,7 +1140,7 @@ fn command_effect_execute(args: &Args) -> NodeResult<String> {
     let capability = args.optional("capability").unwrap_or("file.write").to_string();
     if capability != "file.write" {
         return Err(format!(
-            "unsupported capability on this device: {capability} (available: file.write, http.post, engine.run)"
+            "unsupported capability on this device: {capability} (available: file.write, http.post, engine.run, clipboard.write)"
         ));
     }
     let scope = args.get("scope")?.to_string();
@@ -1354,6 +1355,75 @@ fn command_http_effect(args: &Args) -> NodeResult<String> {
         "url": url,
         "status": status,
         "bytes": body.len(),
+        "sha256": digest,
+    })
+    .to_string())
+}
+
+/// macOS clipboard capability: a real OS side effect outside the filesystem.
+fn command_clipboard_effect(args: &Args) -> NodeResult<String> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let mut node = Node::open(Path::new(args.get("dir")?))?;
+    let at = now_millis(args)?;
+    let task_id = args.get("task")?.to_string();
+    let operation = args.get("operation")?.to_string();
+    let text = args.get("text")?.to_string();
+    let capability = "clipboard.write".to_string();
+    let scope = "clipboard".to_string();
+    let request = GrantRequest {
+        agent_id: args.optional("agent").unwrap_or("node-agent"),
+        task_id: &task_id,
+        capability: &capability,
+        scope: &scope,
+    };
+    match authorize(&node.state.grants, &request, at) {
+        Decision::Allowed => {}
+        other => return Err(format!("capability denied: {other:?}")),
+    }
+    {
+        let checkpoint = task_mut(&mut node, &task_id)?;
+        checkpoint
+            .begin_effect(&operation, &capability, &scope, at)
+            .map_err(|error| format!("begin effect: {error:?}"))?;
+    }
+    node.save()?;
+
+    let mut child = Command::new("pbcopy")
+        .stdin(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("pbcopy unavailable: {error}"))?;
+    child
+        .stdin
+        .as_mut()
+        .ok_or("pbcopy stdin")?
+        .write_all(text.as_bytes())
+        .map_err(|error| format!("pbcopy stdin: {error}"))?;
+    let status = child.wait().map_err(|error| format!("pbcopy: {error}"))?;
+    if !status.success() {
+        return Err("pbcopy failed".to_string());
+    }
+    let digest = hex_encode(&Sha256::digest(text.as_bytes()));
+
+    if args.optional("crash-after-send") == Some("true") {
+        node.state.audit.append(format!("clipboard-written-unfinished:{operation}:{digest}").as_bytes());
+        node.save()?;
+        return Err(format!("simulated crash after clipboard write: {digest}"));
+    }
+    {
+        let checkpoint = task_mut(&mut node, &task_id)?;
+        checkpoint
+            .finish_effect(&operation, EffectOutcome::Succeeded, at)
+            .map_err(|error| format!("finish effect: {error:?}"))?;
+    }
+    node.state.audit.append(format!("clipboard-completed:{operation}:{digest}").as_bytes());
+    node.save()?;
+    Ok(serde_json::json!({
+        "task": task_id,
+        "operation": operation,
+        "capability": capability,
+        "bytes": text.len(),
         "sha256": digest,
     })
     .to_string())
@@ -1744,6 +1814,7 @@ fn run(args: Args) -> NodeResult<String> {
         "capabilities" => command_capabilities(&args),
         "effect-execute" => command_effect_execute(&args),
         "http-effect" => command_http_effect(&args),
+        "clipboard-effect" => command_clipboard_effect(&args),
         "engine-run" => command_engine_run(&args),
         "resume" => command_resume(&args),
         "export" => command_export(&args),

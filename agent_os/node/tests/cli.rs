@@ -1529,3 +1529,86 @@ fn unsupported_capability_is_refused_before_any_effect() {
     assert!(!dir.join("effects").exists(), "a refused capability must not touch the effects dir");
     assert_eq!(json(&ok(&["verify", "--dir", dir.to_str().unwrap()]))["ok"], true);
 }
+
+// --- macOS clipboard capability: a real OS side effect outside the filesystem ---
+
+fn clipboard_write(text: &str) {
+    use std::io::Write;
+    let mut child = Command::new("pbcopy").stdin(std::process::Stdio::piped()).spawn().unwrap();
+    child.stdin.as_mut().unwrap().write_all(text.as_bytes()).unwrap();
+    child.wait().unwrap();
+}
+
+fn clipboard_read() -> String {
+    let output = Command::new("pbpaste").output().unwrap();
+    String::from_utf8_lossy(&output.stdout).to_string()
+}
+
+#[test]
+fn clipboard_effect_is_written_once_across_nodes() {
+    if Command::new("pbcopy").arg("--help").output().is_err() {
+        return; // macOS-only; Linux CI skips
+    }
+    let sandbox = Sandbox::new("clipboard");
+    let original = clipboard_read();
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&[
+        "add-task", "--dir", a_dir.to_str().unwrap(), "--task-id", "task-1",
+        "--goal", "copy the receipt", "--steps", "clipboard.write:clipboard", "--at", "1200",
+    ]);
+    ok(&[
+        "authorize", "--dir", a_dir.to_str().unwrap(), "--task", "task-1",
+        "--capability", "clipboard.write", "--scope", "clipboard", "--ttl-ms", "600000", "--at", "1300",
+    ]);
+    clipboard_write("sentinel-before");
+    let (success, output) = node(&[
+        "clipboard-effect", "--dir", a_dir.to_str().unwrap(), "--task", "task-1",
+        "--operation", "copy", "--text", "one clipboard write", "--crash-after-send", "true", "--at", "1400",
+    ]);
+    assert!(!success, "crash path must fail: {output}");
+    assert_eq!(clipboard_read(), "one clipboard write");
+
+    let a_key = key(&a_dir);
+    ok(&[
+        "trust", "--dir", b_dir.to_str().unwrap(),
+        "--device-id", a_key["device_id"].as_str().unwrap(),
+        "--device-pubkey", a_key["device_pubkey"].as_str().unwrap(), "--at", "1500",
+    ]);
+    let envelope = sandbox.file("a.twpn");
+    ok(&[
+        "export", "--dir", a_dir.to_str().unwrap(), "--out", envelope.to_str().unwrap(),
+        "--passphrase", "clipboard",
+    ]);
+    ok(&[
+        "import", "--dir", b_dir.to_str().unwrap(), "--in", envelope.to_str().unwrap(),
+        "--passphrase", "clipboard", "--from-device", a_key["device_id"].as_str().unwrap(),
+        "--signed-at", "1400",
+    ]);
+    ok(&[
+        "authorize", "--dir", b_dir.to_str().unwrap(), "--task", "task-1",
+        "--capability", "clipboard.write", "--scope", "clipboard", "--ttl-ms", "600000", "--at", "1600",
+    ]);
+    clipboard_write("sentinel-during-retry");
+    let (success, output) = node(&[
+        "clipboard-effect", "--dir", b_dir.to_str().unwrap(), "--task", "task-1",
+        "--operation", "copy", "--text", "duplicate", "--at", "1700",
+    ]);
+    assert!(!success, "unknown outcome must block: {output}");
+    assert_eq!(clipboard_read(), "sentinel-during-retry", "blocked retry must not write");
+    ok(&[
+        "reconcile-effect", "--dir", b_dir.to_str().unwrap(), "--task", "task-1",
+        "--operation", "copy", "--outcome", "succeeded", "--at", "1800",
+    ]);
+    let (success, output) = node(&[
+        "clipboard-effect", "--dir", b_dir.to_str().unwrap(), "--task", "task-1",
+        "--operation", "copy", "--text", "duplicate", "--at", "1900",
+    ]);
+    assert!(!success, "succeeded effect must not replay: {output}");
+    assert_eq!(clipboard_read(), "sentinel-during-retry", "replay must not write");
+    ok(&["complete-step", "--dir", b_dir.to_str().unwrap(), "--task", "task-1", "--index", "0", "--at", "2000"]);
+    assert_eq!(json(&ok(&["verify", "--dir", b_dir.to_str().unwrap()]))["ok"], true);
+    clipboard_write(&original);
+}

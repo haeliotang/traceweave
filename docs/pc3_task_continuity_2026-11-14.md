@@ -154,3 +154,20 @@ This is the "phones may decline what they cannot do" rule: authorization never u
 unavailable capability.
 
 Receipt (local): `agent_os/build/pc3-capability-20261114/receipt.json`.
+
+## OS capability: the macOS clipboard (2026-11-14)
+
+`clipboard-effect` writes through `pbcopy`, a real OS service outside the filesystem:
+
+| Step | Result |
+| --- | --- |
+| A writes `one clipboard write`, then crashes | clipboard holds the text |
+| Import to B | `effects_needing_reconciliation=["copy"]` |
+| B sets a sentinel, retries before reconcile | REFUSED: `NeedsReconciliation`; clipboard stays sentinel |
+| B reconciles, retries | REFUSED: `AlreadyPerformed`; clipboard stays sentinel |
+| Complete step + `verify` | `completed`; state `65f4f429…` verified |
+
+The automated test restores the user's original clipboard afterwards. Linux has no adapter for
+this capability and would refuse it (see capability negotiation above).
+
+Receipt (local): `agent_os/build/pc3-clipboard-20261114/receipt.json`.
