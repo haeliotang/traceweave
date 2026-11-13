@@ -93,3 +93,25 @@ was passed as an adb intent extra (research tooling). A real production-key expo
 Track B step and must be a deliberate app build, not a 0.1.5 change.
 
 Receipt (local): `agent_os/build/proofh-20261113/receipt-v3.json`.
+
+## Proof H v4 — production device key signs real data (2026-11-14)
+
+v3 signed real data with the debug validation package. v4 removed that caveat: a Track B
+development build of the **production app** (same package, same versionCode 6, same signing key,
+no schema or wire changes) gained a read-only exporter that reads the production database, builds
+canonical v2 state and signs a `TWPH1` handoff with the app's hardware-backed Keystore key.
+
+| Step | Result |
+| --- | --- |
+| Track B build `trackb/production-export` (local branch, commit `f6dd457`) | installed with `adb install -r` over 0.1.5 |
+| Exporter activity | 2 real memories, state sha256 `55d7f442…`, file 450 B |
+| Production device key fingerprint | `544a9e2e…` |
+| macOS `import-signed` | 2 memories merged, verify ok (state `08edd5de…`) |
+| Tampered handoff | REFUSED |
+| Restore | official 0.1.5 APK reinstalled; exporter activity gone; app opens; data preserved |
+
+**The exporter is not part of 0.1.5**: it lives only on the local Track B branch, was installed for
+this run, and the official 0.1.5 APK was restored afterwards. The handoff is plaintext (signed, not
+encrypted), and task step detail is still not exported.
+
+Receipt (local): `agent_os/build/proofh-v4-20261114/receipt.json`.

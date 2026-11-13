@@ -217,6 +217,12 @@ Keystore key, then verified and merged on macOS; tampered signatures were reject
 revocation timing was enforced. The signer is still the debug validation package, not the
 production app, so a production-key exporter remains the next Track B step.
 
+**Proof H v4 (2026-11-14):** a local Track B build of the production app (same package/versionCode,
+no schema or wire change) exported the two real memories and signed them with the app's production
+Keystore device key; macOS verified the signature and imported them. The official 0.1.5 APK was
+reinstalled afterwards and the exporter stayed out of the release branch. The handoff is plaintext
+(signed, not encrypted), and task step detail is still not exported.
+
 **PC-2 hardware-backed device identity (macOS side):** `traceweave-node init --key-agent-tag TAG`
 creates P-256 keys with `kSecAttrIsExtractable=false` through a Security.framework helper; the
 node holds only a tag and the public SPKI, and every signature goes through the helper. A true
