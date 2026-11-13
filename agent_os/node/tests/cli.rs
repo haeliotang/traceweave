@@ -1313,3 +1313,92 @@ fn sealed_handoff_carries_resumable_task_steps() {
     assert_eq!(view["status"], "waiting_for_user");
     assert_eq!(json(&ok(&["verify", "--dir", node_dir.to_str().unwrap()]))["ok"], true);
 }
+
+// --- PC-3 end-to-end: task steps + a real file effect across nodes ---
+
+#[test]
+fn task_with_real_effect_resumes_across_nodes_without_replay() {
+    let sandbox = Sandbox::new("pc3-e2e");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&[
+        "add-task", "--dir", a_dir.to_str().unwrap(), "--task-id", "task-1",
+        "--goal", "write the report", "--capability", "file.write", "--scope", "report.md",
+        "--at", "1200",
+    ]);
+    ok(&[
+        "authorize", "--dir", a_dir.to_str().unwrap(), "--task", "task-1",
+        "--capability", "file.write", "--scope", "report.md", "--ttl-ms", "600000", "--at", "1300",
+    ]);
+    // Step 0 writes a real file and then "crashes" before recording the outcome.
+    let (success, output) = node(&[
+        "effect-execute", "--dir", a_dir.to_str().unwrap(), "--task", "task-1",
+        "--operation", "write-report", "--capability", "file.write", "--scope", "report.md",
+        "--content", "one real write", "--crash-after-write", "true", "--at", "1400",
+    ]);
+    assert!(!success, "crash path must fail: {output}");
+    assert_eq!(std::fs::read_to_string(a_dir.join("effects/report.md")).unwrap(), "one real write");
+
+    // Move the task to B: the grant and the effect outcome are not inherited.
+    let a_key = key(&a_dir);
+    ok(&[
+        "trust", "--dir", b_dir.to_str().unwrap(),
+        "--device-id", a_key["device_id"].as_str().unwrap(),
+        "--device-pubkey", a_key["device_pubkey"].as_str().unwrap(), "--at", "1500",
+    ]);
+    let envelope = sandbox.file("a.twpn");
+    ok(&[
+        "export", "--dir", a_dir.to_str().unwrap(), "--out", envelope.to_str().unwrap(),
+        "--passphrase", "pc3-e2e",
+    ]);
+    ok(&[
+        "import", "--dir", b_dir.to_str().unwrap(), "--in", envelope.to_str().unwrap(),
+        "--passphrase", "pc3-e2e", "--from-device", a_key["device_id"].as_str().unwrap(),
+        "--signed-at", "1400",
+    ]);
+    let view = json(&ok(&["task", "--dir", b_dir.to_str().unwrap(), "--task", "task-1"]));
+    assert_eq!(view["open_steps"][0], 0);
+    assert_eq!(view["effects_needing_reconciliation"][0], "write-report");
+
+    // Fresh authorization, reconciliation, then no replay of the finished effect.
+    ok(&[
+        "authorize", "--dir", b_dir.to_str().unwrap(), "--task", "task-1",
+        "--capability", "file.write", "--scope", "report.md", "--ttl-ms", "600000", "--at", "1600",
+    ]);
+    let (success, output) = node(&[
+        "effect-execute", "--dir", b_dir.to_str().unwrap(), "--task", "task-1",
+        "--operation", "write-report", "--capability", "file.write", "--scope", "report.md",
+        "--content", "duplicate", "--at", "1700",
+    ]);
+    assert!(!success, "unknown outcome must block: {output}");
+    assert!(!b_dir.join("effects/report.md").exists());
+    ok(&[
+        "reconcile-effect", "--dir", b_dir.to_str().unwrap(), "--task", "task-1",
+        "--operation", "write-report", "--outcome", "succeeded", "--at", "1800",
+    ]);
+    let (success, output) = node(&[
+        "effect-execute", "--dir", b_dir.to_str().unwrap(), "--task", "task-1",
+        "--operation", "write-report", "--capability", "file.write", "--scope", "report.md",
+        "--content", "duplicate", "--at", "1900",
+    ]);
+    assert!(!success, "succeeded effect must not replay: {output}");
+    assert!(!b_dir.join("effects/report.md").exists());
+
+    // Finish step 0 and run a second, new effect as a successful write.
+    ok(&["complete-step", "--dir", b_dir.to_str().unwrap(), "--task", "task-1", "--index", "0", "--at", "2000"]);
+    ok(&[
+        "authorize", "--dir", b_dir.to_str().unwrap(), "--task", "task-1",
+        "--capability", "file.write", "--scope", "summary.md", "--ttl-ms", "600000", "--at", "2050",
+    ]);
+    ok(&[
+        "effect-execute", "--dir", b_dir.to_str().unwrap(), "--task", "task-1",
+        "--operation", "write-summary", "--capability", "file.write", "--scope", "summary.md",
+        "--content", "summary", "--at", "2100",
+    ]);
+    let view = json(&ok(&["task", "--dir", b_dir.to_str().unwrap(), "--task", "task-1"]));
+    assert_eq!(view["open_steps"].as_array().unwrap().len(), 0);
+    assert_eq!(view["effects_needing_reconciliation"].as_array().unwrap().len(), 0);
+    assert_eq!(json(&ok(&["verify", "--dir", b_dir.to_str().unwrap()]))["ok"], true);
+}

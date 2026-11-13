@@ -79,3 +79,22 @@ So swapping the executor does not change the task's identity, its recorded evide
 permission rules; it also cannot silently reuse another engine's authority.
 
 Receipt (local): `agent_os/build/pc3-engine-20261114/receipt.json`.
+
+## End-to-end: one task, two nodes, a real effect (2026-11-14)
+
+A single run combined task steps, a real filesystem effect and cross-node resume:
+
+| Step | Result |
+| --- | --- |
+| Node A: real `file.write` of `report.md`, then simulated crash | file written (sha256 `0c7e7f04…`), effect left unknown |
+| Import to node B | task added, grant dropped; view `open_steps=[0]`, `effects_needing_reconciliation=["write-report"]` |
+| B retry before reconcile | REFUSED: `NeedsReconciliation`; B wrote no file |
+| B reconcile as succeeded, retry | REFUSED: `AlreadyPerformed`; B wrote no file |
+| B complete step 0, authorize new scope, write `summary.md` | new file written (sha256 `761b7ad8…`) |
+| Final view + `verify` | no open steps, no pending reconciliation; state `1ac21ba8…` verified |
+
+This is the smallest honest end-to-end PC-3 story: the task moved, the effect happened exactly
+once, and finishing the task did not replay it. The second write is an extra effect, not a second
+plan step, and no model inference ran.
+
+Receipt (local): `agent_os/build/pc3-e2e-20261114/receipt.json`.
