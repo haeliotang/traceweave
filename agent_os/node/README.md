@@ -26,6 +26,7 @@ traceweave-node import  --dir D --in FILE --passphrase TEXT --from-device ID --s
 traceweave-node from-archive --archive PHONE.taos --passphrase TEXT --from-device ID --out STATE.bin
 traceweave-node merge-state  --dir D --in STATE.bin --from-device ID --signed-at MS
 traceweave-node import-signed --dir D --in HANDOFF.twph
+traceweave-node import-sealed  --dir D --in HANDOFF.twph --passphrase TEXT
 traceweave-node task     --dir D --task ID
 traceweave-node authorize --dir D --task ID --capability C --scope S [--agent A] [--ttl-ms N]
 traceweave-node begin-effect     --dir D --task ID --operation OP --capability C --scope S
@@ -69,6 +70,13 @@ task, and keeps **zero grants** (history migrates, authority does not). A revoke
 post-revocation records are refused while pre-revocation history is accepted; wrong passphrases
 and tampered envelopes are rejected; `verify` checks the canonical round-trip, the audit chain and
 the identity book.
+
+## Signed handoffs
+
+`import-signed` verifies a `TWPH1` handoff: a device-signed canonical state resolved by
+SHA-256(SPKI). `import-sealed` handles `TWPH2`: the same signature over the plaintext state, but
+the state is encrypted with PBKDF2-HMAC-SHA256 (600k) + AES-256-GCM and the header is the AAD, so
+a wrong passphrase or any header/ciphertext tampering fails before the merge.
 
 ## Android archive extraction (Proof H path)
 

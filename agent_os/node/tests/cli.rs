@@ -1190,3 +1190,100 @@ impl Drop for SecretServiceCleanup {
         }
     }
 }
+
+// --- Proof H v5: encrypted, device-signed handoff ---
+
+fn make_sealed_handoff(seed: u8, passphrase: &str, signed_at: i64, state: &[u8]) -> Vec<u8> {
+    use aes_gcm::aead::{Aead, KeyInit, Payload};
+    use aes_gcm::{Aes256Gcm, Nonce};
+    use p256::ecdsa::signature::Signer;
+    use sha2::Sha256;
+
+    let key_signing = fake_device_signing_key(seed);
+    let mut message = b"traceweave-portable-handoff-v1".to_vec();
+    message.extend_from_slice(&signed_at.to_be_bytes());
+    message.extend_from_slice(state);
+    let signature: p256::ecdsa::Signature = key_signing.sign(&message);
+    let signature = signature.to_der().as_bytes().to_vec();
+    let spki = fake_device_spki(seed);
+
+    let salt = [3u8; 16];
+    let nonce = [5u8; 12];
+    let mut header = Vec::new();
+    header.extend_from_slice(b"TWPH2");
+    header.extend_from_slice(&signed_at.to_be_bytes());
+    header.extend_from_slice(&(spki.len() as u32).to_be_bytes());
+    header.extend_from_slice(&spki);
+    header.extend_from_slice(&(signature.len() as u32).to_be_bytes());
+    header.extend_from_slice(&signature);
+    header.extend_from_slice(&16u16.to_be_bytes());
+    header.extend_from_slice(&salt);
+    header.extend_from_slice(&12u16.to_be_bytes());
+    header.extend_from_slice(&nonce);
+
+    let mut key = [0u8; 32];
+    pbkdf2::pbkdf2_hmac::<Sha256>(passphrase.as_bytes(), &salt, 600_000, &mut key);
+    let cipher = Aes256Gcm::new_from_slice(&key).unwrap();
+    let ciphertext = cipher
+        .encrypt(Nonce::from_slice(&nonce), Payload { msg: state, aad: &header })
+        .unwrap();
+    let mut envelope = header;
+    envelope.extend_from_slice(&(ciphertext.len() as u32).to_be_bytes());
+    envelope.extend_from_slice(&ciphertext);
+    envelope
+}
+
+#[test]
+fn sealed_handoff_is_encrypted_and_verified() {
+    let sandbox = Sandbox::new("sealed");
+    let node_dir = sandbox.dir("node");
+    init(&node_dir, "1000");
+    ok(&[
+        "trust", "--dir", node_dir.to_str().unwrap(),
+        "--device-id", "android-1", "--device-pubkey", &hex(&fake_device_spki(9)), "--at", "2000",
+    ]);
+    let state = portable_state_with_memory("mem-1", "sealed from the phone");
+    let sealed = sandbox.file("sealed.twph");
+    std::fs::write(&sealed, make_sealed_handoff(9, "sealed-pass", 4000, &state)).unwrap();
+    let imported = json(&ok(&[
+        "import-sealed", "--dir", node_dir.to_str().unwrap(), "--in", sealed.to_str().unwrap(),
+        "--passphrase", "sealed-pass",
+    ]));
+    assert_eq!(imported["device_id"], "android-1");
+    assert_eq!(imported["memories_merged"], 1);
+
+    // Wrong passphrase fails at decryption.
+    let (success, output) = node(&[
+        "import-sealed", "--dir", node_dir.to_str().unwrap(), "--in", sealed.to_str().unwrap(),
+        "--passphrase", "wrong",
+    ]);
+    assert!(!success, "wrong passphrase must fail: {output}");
+    assert!(output.contains("wrong passphrase"), "unexpected error: {output}");
+
+    // A flipped ciphertext byte fails authentication.
+    let mut tampered = make_sealed_handoff(9, "sealed-pass", 4000, &state);
+    let last = tampered.len() - 1;
+    tampered[last] ^= 1;
+    let tampered_file = sandbox.file("sealed-tampered.twph");
+    std::fs::write(&tampered_file, tampered).unwrap();
+    let (success, output) = node(&[
+        "import-sealed", "--dir", node_dir.to_str().unwrap(), "--in", tampered_file.to_str().unwrap(),
+        "--passphrase", "sealed-pass",
+    ]);
+    assert!(!success, "tampered ciphertext must fail: {output}");
+
+    // A signature over the plaintext cannot be forged even with the right passphrase.
+    let mut unsigned = make_sealed_handoff(9, "sealed-pass", 4000, &state);
+    let sig_offset = 5 + 8 + 4 + 91 + 4;
+    unsigned[sig_offset] ^= 1;
+    let unsigned_file = sandbox.file("sealed-unsigned.twph");
+    std::fs::write(&unsigned_file, unsigned).unwrap();
+    let (success, output) = node(&[
+        "import-sealed", "--dir", node_dir.to_str().unwrap(), "--in", unsigned_file.to_str().unwrap(),
+        "--passphrase", "sealed-pass",
+    ]);
+    // The header (including the signature) is the AES-GCM AAD, so tampering is caught by
+    // authenticated decryption before the ECDSA check ever runs.
+    assert!(!success, "tampered signature must fail: {output}");
+    assert!(output.contains("signature") || output.contains("corrupted"), "unexpected error: {output}");
+}

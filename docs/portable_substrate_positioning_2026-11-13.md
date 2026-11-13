@@ -223,6 +223,11 @@ Keystore device key; macOS verified the signature and imported them. The officia
 reinstalled afterwards and the exporter stayed out of the release branch. The handoff is plaintext
 (signed, not encrypted), and task step detail is still not exported.
 
+**Proof H v5 (2026-11-14):** the same Track B exporter gained a sealed mode: the canonical state
+is signed by the production key and then encrypted with PBKDF2 + AES-256-GCM (`TWPH2`); macOS
+decrypts, verifies and imports it, and wrong passphrases or tampered bodies are refused. The
+official 0.1.5 APK was restored afterwards. The passphrase was an adb intent extra in this run.
+
 **PC-2 hardware-backed device identity (macOS side):** `traceweave-node init --key-agent-tag TAG`
 creates P-256 keys with `kSecAttrIsExtractable=false` through a Security.framework helper; the
 node holds only a tag and the public SPKI, and every signature goes through the helper. A true

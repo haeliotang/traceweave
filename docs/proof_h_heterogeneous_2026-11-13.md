@@ -115,3 +115,23 @@ this run, and the official 0.1.5 APK was restored afterwards. The handoff is pla
 encrypted), and task step detail is still not exported.
 
 Receipt (local): `agent_os/build/proofh-v4-20261114/receipt.json`.
+
+## Proof H v5 — encrypted production-signed handoff (2026-11-14)
+
+v4's handoff was signed but plaintext. v5 adds a sealed mode on the same Track B branch:
+
+| Step | Result |
+| --- | --- |
+| Track B build `trackb/production-export` (commit `dd2ba95`, local) | installed over 0.1.5 |
+| Sealed export (`TWPH2`) | 2 real memories, 498 B, signature over the plaintext state, AES-256-GCM body |
+| Plaintext leak check | no memory content readable in the file |
+| macOS `import-sealed` | decrypts, verifies the production key and merges 2 memories; `verify` ok |
+| Wrong passphrase / tampered ciphertext | REFUSED (`wrong passphrase or corrupted sealed handoff`) |
+| Restore | official 0.1.5 APK reinstalled; exporter gone; device handoff file removed |
+
+Format: `TWPH2 | signed_at | SPKI | DER sig | salt | nonce | ct`; the signature covers
+`domain || signed_at || canonical_state`, and the body is
+`AES-256-GCM(PBKDF2-HMAC-SHA256 600k, AAD = header)`. The passphrase was passed as an adb intent
+extra in this run; a real flow must prompt in-app.
+
+Receipt (local): `agent_os/build/proofh-v5-20261114/receipt.json`.

@@ -295,6 +295,7 @@ const KEYCHAIN_IDENTITY: &str = "traceweave-identity";
 const KEYCHAIN_DEVICE: &str = "traceweave-device";
 
 const HANDOFF_MAGIC: &[u8; 5] = b"TWPH1";
+const SEALED_HANDOFF_MAGIC: &[u8; 5] = b"TWPH2";
 const HANDOFF_DOMAIN: &[u8] = b"traceweave-portable-handoff-v1";
 
 const ARCHIVE_MAGIC: &[u8; 4] = b"TAOS";
@@ -802,6 +803,80 @@ fn command_recover(args: &Args) -> NodeResult<String> {
         "tasks": tasks,
         "devices_revoked": revoked,
         "grants": node.state.grants.len(),
+    })
+    .to_string())
+}
+
+/// Encrypted, device-signed handoff: `TWPH2 | signed_at | spki | sig | salt | nonce | ct`.
+/// The DER signature covers `domain || signed_at || state`; the state itself is encrypted with
+/// PBKDF2-HMAC-SHA256 (600k, the archive KDF) + AES-256-GCM, and the header is the AAD.
+fn command_import_sealed(args: &Args) -> NodeResult<String> {
+    let mut node = Node::open(Path::new(args.get("dir")?))?;
+    let bytes = fs::read(args.get("in")?).map_err(|error| format!("read sealed handoff: {error}"))?;
+    if bytes.len() < 5 + 8 + 4 + 4 + 2 + 2 + 4 || &bytes[..5] != SEALED_HANDOFF_MAGIC {
+        return Err("not a TWPH2 sealed handoff".to_string());
+    }
+    let mut cursor = 5;
+    let signed_at = i64::from_be_bytes(
+        bytes.get(cursor..cursor + 8).ok_or("truncated signed_at")?.try_into().map_err(|_| "truncated")?,
+    );
+    cursor += 8;
+    let spki_len = read_u32(&bytes, &mut cursor)?;
+    let spki = bytes.get(cursor..cursor + spki_len).ok_or("truncated spki")?.to_vec();
+    cursor += spki_len;
+    let sig_len = read_u32(&bytes, &mut cursor)?;
+    let signature = bytes.get(cursor..cursor + sig_len).ok_or("truncated signature")?.to_vec();
+    cursor += sig_len;
+    let salt_len = read_u16(&bytes, &mut cursor)? as usize;
+    let salt = bytes.get(cursor..cursor + salt_len).ok_or("truncated salt")?.to_vec();
+    cursor += salt_len;
+    let nonce_len = read_u16(&bytes, &mut cursor)? as usize;
+    let nonce = bytes.get(cursor..cursor + nonce_len).ok_or("truncated nonce")?.to_vec();
+    cursor += nonce_len;
+    let header = bytes[..cursor].to_vec();
+    let ct_len = read_u32(&bytes, &mut cursor)? as usize;
+    let ciphertext = bytes.get(cursor..cursor + ct_len).ok_or("truncated ciphertext")?;
+    cursor += ct_len;
+    if cursor != bytes.len() {
+        return Err("trailing bytes in sealed handoff".to_string());
+    }
+    if salt_len != 16 || nonce_len != 12 {
+        return Err("unexpected sealed handoff parameters".to_string());
+    }
+
+    let mut key = [0u8; 32];
+    pbkdf2::pbkdf2_hmac::<Sha256>(args.get("passphrase")?.as_bytes(), &salt, ARCHIVE_ITERATIONS, &mut key);
+    let cipher = Aes256Gcm::new_from_slice(&key).map_err(|_| "cipher init".to_string())?;
+    let state = cipher
+        .decrypt(Nonce::from_slice(&nonce), Payload { msg: ciphertext, aad: &header })
+        .map_err(|_| "wrong passphrase or corrupted sealed handoff".to_string())?;
+
+    let mut message = Vec::with_capacity(HANDOFF_DOMAIN.len() + 8 + state.len());
+    message.extend_from_slice(HANDOFF_DOMAIN);
+    message.extend_from_slice(&signed_at.to_be_bytes());
+    message.extend_from_slice(&state);
+    if !verify_der(&spki, &message, &signature) {
+        return Err("sealed handoff signature does not verify".to_string());
+    }
+
+    let device_fingerprint = fingerprint(&spki);
+    let identity_book = node.state.identity.clone();
+    let device_id = identity_book
+        .as_ref()
+        .and_then(|book| book.device_for_fingerprint(&device_fingerprint))
+        .map(|entry| entry.device_id.clone())
+        .ok_or_else(|| format!("handoff device is not enrolled: {}", hex_encode(&device_fingerprint)))?;
+    let incoming = SubstrateState::from_canonical_bytes(&state)
+        .map_err(|error| format!("incoming state: {error}"))?;
+    let (memories, tasks, dropped) = merge_incoming(&mut node, &incoming, &device_id, signed_at)?;
+    node.save()?;
+    Ok(serde_json::json!({
+        "device_id": device_id,
+        "device_fingerprint": hex_encode(&device_fingerprint),
+        "signed_at": signed_at,
+        "memories_merged": memories,
+        "tasks_added": tasks,
+        "grants_not_imported": dropped,
     })
     .to_string())
 }
@@ -1551,6 +1626,7 @@ fn run(args: Args) -> NodeResult<String> {
         "from-archive" => command_from_archive(&args),
         "merge-state" => command_merge_state(&args),
         "import-signed" => command_import_signed(&args),
+        "import-sealed" => command_import_sealed(&args),
         "import" => command_import(&args),
         "verify" => command_verify(&args),
         other => Err(format!("unknown command: {other}")),
