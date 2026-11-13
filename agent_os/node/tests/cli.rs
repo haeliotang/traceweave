@@ -1506,7 +1506,8 @@ fn unsupported_capability_is_refused_before_any_effect() {
     let ids: Vec<&str> = caps["capabilities"].as_array().unwrap().iter()
         .map(|entry| entry["id"].as_str().unwrap()).collect();
     assert!(ids.contains(&"file.write"));
-    assert_eq!(caps["refused_examples"][0], "calendar.write");
+    assert!(!ids.contains(&"calendar.write"), "generic calendar.write has no adapter");
+    assert_eq!(caps["refused_examples"][0], "mail.send");
 
     ok(&[
         "add-task", "--dir", dir.to_str().unwrap(), "--task-id", "task-1",
@@ -1701,4 +1702,94 @@ fn reminder_effect_is_created_once_across_nodes() {
     ok(&["complete-step", "--dir", b_dir.to_str().unwrap(), "--task", "task-1", "--index", "0", "--at", "2000"]);
     assert_eq!(json(&ok(&["verify", "--dir", b_dir.to_str().unwrap()]))["ok"], true);
     reminder_delete(&name);
+}
+
+// --- macOS Calendar capability: an application-level side effect ---
+
+const CALENDAR_COUNT: &str = "on run argv\n  tell application \"Calendar\"\n    tell calendar 1\n      count (every event whose summary = item 1 of argv)\n    end tell\n  end tell\nend run";
+const CALENDAR_DELETE: &str = "on run argv\n  tell application \"Calendar\"\n    tell calendar 1\n      delete (every event whose summary = item 1 of argv)\n    end tell\n  end tell\nend run";
+
+fn calendar_count(name: &str) -> i64 {
+    let output = Command::new("osascript").args(["-e", CALENDAR_COUNT, name]).output().unwrap();
+    String::from_utf8_lossy(&output.stdout).trim().parse().unwrap_or(-1)
+}
+
+fn calendar_delete(name: &str) {
+    let _ = Command::new("osascript").args(["-e", CALENDAR_DELETE, name]).output();
+}
+
+#[test]
+fn calendar_effect_is_created_once_across_nodes() {
+    if Command::new("osascript")
+        .args(["-e", "tell application \"Calendar\" to count calendars"])
+        .output()
+        .map(|output| !output.status.success())
+        .unwrap_or(true)
+    {
+        return; // macOS with Calendar access only
+    }
+    let name = format!(
+        "traceweave calendar {} {}",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    );
+    let sandbox = Sandbox::new("calendar");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&[
+        "add-task", "--dir", a_dir.to_str().unwrap(), "--task-id", "task-1",
+        "--goal", "create an event", "--steps", "calendar.create:calendar", "--at", "1200",
+    ]);
+    ok(&[
+        "authorize", "--dir", a_dir.to_str().unwrap(), "--task", "task-1",
+        "--capability", "calendar.create", "--scope", "calendar", "--ttl-ms", "600000", "--at", "1300",
+    ]);
+    let (success, output) = node(&[
+        "calendar-effect", "--dir", a_dir.to_str().unwrap(), "--task", "task-1",
+        "--operation", "create-event", "--name", &name, "--crash-after-send", "true", "--at", "1400",
+    ]);
+    assert!(!success, "crash path must fail: {output}");
+    assert_eq!(calendar_count(&name), 1, "exactly one event after A");
+
+    let a_key = key(&a_dir);
+    ok(&[
+        "trust", "--dir", b_dir.to_str().unwrap(),
+        "--device-id", a_key["device_id"].as_str().unwrap(),
+        "--device-pubkey", a_key["device_pubkey"].as_str().unwrap(), "--at", "1500",
+    ]);
+    let envelope = sandbox.file("a.twpn");
+    ok(&[
+        "export", "--dir", a_dir.to_str().unwrap(), "--out", envelope.to_str().unwrap(),
+        "--passphrase", "calendar",
+    ]);
+    ok(&[
+        "import", "--dir", b_dir.to_str().unwrap(), "--in", envelope.to_str().unwrap(),
+        "--passphrase", "calendar", "--from-device", a_key["device_id"].as_str().unwrap(),
+        "--signed-at", "1400",
+    ]);
+    ok(&[
+        "authorize", "--dir", b_dir.to_str().unwrap(), "--task", "task-1",
+        "--capability", "calendar.create", "--scope", "calendar", "--ttl-ms", "600000", "--at", "1600",
+    ]);
+    let (success, output) = node(&[
+        "calendar-effect", "--dir", b_dir.to_str().unwrap(), "--task", "task-1",
+        "--operation", "create-event", "--name", &name, "--at", "1700",
+    ]);
+    assert!(!success, "unknown outcome must block: {output}");
+    assert_eq!(calendar_count(&name), 1, "blocked retry must not create a second event");
+    ok(&[
+        "reconcile-effect", "--dir", b_dir.to_str().unwrap(), "--task", "task-1",
+        "--operation", "create-event", "--outcome", "succeeded", "--at", "1800",
+    ]);
+    let (success, output) = node(&[
+        "calendar-effect", "--dir", b_dir.to_str().unwrap(), "--task", "task-1",
+        "--operation", "create-event", "--name", &name, "--at", "1900",
+    ]);
+    assert!(!success, "succeeded effect must not replay: {output}");
+    assert_eq!(calendar_count(&name), 1, "replay must not create a second event");
+    ok(&["complete-step", "--dir", b_dir.to_str().unwrap(), "--task", "task-1", "--index", "0", "--at", "2000"]);
+    assert_eq!(json(&ok(&["verify", "--dir", b_dir.to_str().unwrap()]))["ok"], true);
+    calendar_delete(&name);
 }

@@ -1117,18 +1117,40 @@ fn command_complete_step(args: &Args) -> NodeResult<String> {
 /// Real capability adapter: writes a file exactly once under `D/effects/`. The substrate records
 /// the operation id before the write and only marks it succeeded after the write, so a crash
 /// between the two leaves an unknown/in-flight effect that must be reconciled, never re-run.
+struct CapabilitySpec {
+    id: &'static str,
+    scopes: &'static str,
+    available: bool,
+}
+
+fn capability_specs() -> Vec<CapabilitySpec> {
+    let macos = cfg!(target_os = "macos");
+    vec![
+        CapabilitySpec { id: "file.write", scopes: "plain file name under the node effects/ directory", available: true },
+        CapabilitySpec { id: "http.post", scopes: "loopback 127.0.0.1/localhost HTTP endpoints only", available: true },
+        CapabilitySpec { id: "engine.run", scopes: "native, openssl", available: true },
+        CapabilitySpec { id: "clipboard.write", scopes: "clipboard (macOS pbcopy)", available: macos },
+        CapabilitySpec { id: "reminders.create", scopes: "Reminders (macOS osascript)", available: macos },
+        CapabilitySpec { id: "calendar.create", scopes: "Calendar (macOS osascript)", available: macos },
+    ]
+}
+
+fn capability_available(id: &str) -> bool {
+    capability_specs().iter().any(|spec| spec.id == id && spec.available)
+}
+
 fn command_capabilities(args: &Args) -> NodeResult<String> {
     let _ = args;
+    let capabilities: Vec<serde_json::Value> = capability_specs()
+        .into_iter()
+        .map(|spec| {
+            serde_json::json!({"id": spec.id, "scopes": spec.scopes, "available": spec.available})
+        })
+        .collect();
     Ok(serde_json::json!({
         "device": "traceweave-node",
-        "capabilities": [
-            {"id": "file.write", "scopes": "plain file name under the node effects/ directory", "available": true},
-            {"id": "http.post", "scopes": "loopback 127.0.0.1/localhost HTTP endpoints only", "available": true},
-            {"id": "engine.run", "scopes": "native, openssl", "available": true},
-            {"id": "clipboard.write", "scopes": "clipboard (macOS pbcopy)", "available": true},
-            {"id": "reminders.create", "scopes": "Reminders (macOS osascript)", "available": true}
-        ],
-        "refused_examples": ["calendar.write", "mail.send", "payment.charge"]
+        "capabilities": capabilities,
+        "refused_examples": ["mail.send", "payment.charge"]
     })
     .to_string())
 }
@@ -1139,10 +1161,8 @@ fn command_effect_execute(args: &Args) -> NodeResult<String> {
     let task_id = args.get("task")?.to_string();
     let operation = args.get("operation")?.to_string();
     let capability = args.optional("capability").unwrap_or("file.write").to_string();
-    if capability != "file.write" {
-        return Err(format!(
-            "unsupported capability on this device: {capability} (available: file.write, http.post, engine.run, clipboard.write, reminders.create)"
-        ));
+    if !capability_available(&capability) {
+        return Err(format!("unsupported capability on this device: {capability}"));
     }
     let scope = args.get("scope")?.to_string();
     if scope.is_empty() || scope.contains('/') || scope.contains('\\') || scope == "." || scope == ".." {
@@ -1481,6 +1501,70 @@ fn command_reminder_effect(args: &Args) -> NodeResult<String> {
             .map_err(|error| format!("finish effect: {error:?}"))?;
     }
     node.state.audit.append(format!("reminder-completed:{operation}:{digest}").as_bytes());
+    node.save()?;
+    Ok(serde_json::json!({
+        "task": task_id,
+        "operation": operation,
+        "capability": capability,
+        "name": name,
+        "sha256": digest,
+    })
+    .to_string())
+}
+
+/// macOS Calendar capability: creates one event on the first calendar.
+fn command_calendar_effect(args: &Args) -> NodeResult<String> {
+    use std::process::Command;
+
+    const CREATE: &str = "on run argv\n  tell application \"Calendar\"\n    tell calendar 1\n      set startDate to current date\n      make new event with properties {summary:item 1 of argv, start date:startDate, end date:startDate + 3600}\n    end tell\n  end tell\nend run";
+    if !capability_available("calendar.create") {
+        return Err("unsupported capability on this device: calendar.create".to_string());
+    }
+    let mut node = Node::open(Path::new(args.get("dir")?))?;
+    let at = now_millis(args)?;
+    let task_id = args.get("task")?.to_string();
+    let operation = args.get("operation")?.to_string();
+    let name = args.get("name")?.to_string();
+    let capability = "calendar.create".to_string();
+    let scope = "calendar".to_string();
+    let request = GrantRequest {
+        agent_id: args.optional("agent").unwrap_or("node-agent"),
+        task_id: &task_id,
+        capability: &capability,
+        scope: &scope,
+    };
+    match authorize(&node.state.grants, &request, at) {
+        Decision::Allowed => {}
+        other => return Err(format!("capability denied: {other:?}")),
+    }
+    {
+        let checkpoint = task_mut(&mut node, &task_id)?;
+        checkpoint
+            .begin_effect(&operation, &capability, &scope, at)
+            .map_err(|error| format!("begin effect: {error:?}"))?;
+    }
+    node.save()?;
+
+    let output = Command::new("osascript")
+        .args(["-e", CREATE, &name])
+        .output()
+        .map_err(|error| format!("osascript unavailable: {error}"))?;
+    if !output.status.success() {
+        return Err(format!("Calendar rejected the request: {}", String::from_utf8_lossy(&output.stderr).trim()));
+    }
+    let digest = hex_encode(&Sha256::digest(name.as_bytes()));
+    if args.optional("crash-after-send") == Some("true") {
+        node.state.audit.append(format!("calendar-created-unfinished:{operation}:{digest}").as_bytes());
+        node.save()?;
+        return Err(format!("simulated crash after calendar creation: {digest}"));
+    }
+    {
+        let checkpoint = task_mut(&mut node, &task_id)?;
+        checkpoint
+            .finish_effect(&operation, EffectOutcome::Succeeded, at)
+            .map_err(|error| format!("finish effect: {error:?}"))?;
+    }
+    node.state.audit.append(format!("calendar-completed:{operation}:{digest}").as_bytes());
     node.save()?;
     Ok(serde_json::json!({
         "task": task_id,
@@ -1879,6 +1963,7 @@ fn run(args: Args) -> NodeResult<String> {
         "http-effect" => command_http_effect(&args),
         "clipboard-effect" => command_clipboard_effect(&args),
         "reminder-effect" => command_reminder_effect(&args),
+        "calendar-effect" => command_calendar_effect(&args),
         "engine-run" => command_engine_run(&args),
         "resume" => command_resume(&args),
         "export" => command_export(&args),

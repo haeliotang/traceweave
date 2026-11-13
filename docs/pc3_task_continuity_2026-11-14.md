@@ -186,3 +186,20 @@ Receipt (local): `agent_os/build/pc3-clipboard-20261114/receipt.json`.
 The demo reminder was deleted afterwards; the automated test does the same and is macOS-only.
 
 Receipt (local): `agent_os/build/pc3-reminders-20261114/receipt.json`.
+
+## Application capability: macOS Calendar, and a table-driven registry (2026-11-14)
+
+`calendar-effect` creates a real Calendar event through `osascript`. `capabilities` is now generated
+from the `CapabilitySpec` table, and every effect command checks that table before recording an
+attempt.
+
+| Step | Event count |
+| --- | --- |
+| A creates the event, then crashes | 1 |
+| B retries before reconcile | 1 (refused by `NeedsReconciliation`) |
+| B reconciles, retries | 1 (refused by `AlreadyPerformed`) |
+| Complete step + `verify` | `completed`; state `4e2ba19f…` verified |
+
+The demo event was deleted afterwards; the automated test does the same.
+
+Receipt (local): `agent_os/build/pc3-calendar-20261114/receipt.json`.
