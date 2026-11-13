@@ -1415,8 +1415,14 @@ fn command_run_plan(args: &Args) -> NodeResult<String> {
                 continue;
             }
         }
-        if matches!(capability.as_str(), "clipboard.write" | "reminders.create" | "calendar.create") && content.is_empty() {
-            skipped.push(serde_json::json!({"index": index, "capability": capability, "reason": "no --content for this step"}));
+        let step_content: Vec<u8> = args
+            .optional(&format!("content-{index}"))
+            .map(|value| value.as_bytes().to_vec())
+            .unwrap_or_else(|| content.clone());
+        if matches!(capability.as_str(), "clipboard.write" | "reminders.create" | "calendar.create")
+            && step_content.is_empty()
+        {
+            skipped.push(serde_json::json!({"index": index, "capability": capability, "reason": "no content for this step"}));
             continue;
         }
         let file_path = if capability == "file.write" {
@@ -1441,9 +1447,9 @@ fn command_run_plan(args: &Args) -> NodeResult<String> {
         node.save()?;
         let execution: NodeResult<(String, Option<String>)> = (|| match capability.as_str() {
             "file.write" => {
-                fs::write(file_path.as_ref().ok_or("missing path")?, &content)
+                fs::write(file_path.as_ref().ok_or("missing path")?, &step_content)
                     .map_err(|error| format!("write effect: {error}"))?;
-                Ok((hex_encode(&Sha256::digest(&content)), None))
+                Ok((hex_encode(&Sha256::digest(&step_content)), None))
             }
             "clipboard.write" => {
                 use std::io::Write;
@@ -1451,10 +1457,10 @@ fn command_run_plan(args: &Args) -> NodeResult<String> {
                     .stdin(std::process::Stdio::piped())
                     .spawn()
                     .map_err(|error| format!("pbcopy: {error}"))?;
-                child.stdin.as_mut().ok_or("pbcopy stdin")?.write_all(&content)
+                child.stdin.as_mut().ok_or("pbcopy stdin")?.write_all(&step_content)
                     .map_err(|error| format!("pbcopy: {error}"))?;
                 child.wait().map_err(|error| format!("pbcopy: {error}"))?;
-                Ok((hex_encode(&Sha256::digest(&content)), None))
+                Ok((hex_encode(&Sha256::digest(&step_content)), None))
             }
             "reminders.create" | "calendar.create" => {
                 let (app, body) = if capability == "reminders.create" {
@@ -1465,19 +1471,19 @@ fn command_run_plan(args: &Args) -> NodeResult<String> {
                 let _ = app;
                 let script = format!("on run argv\n  {}\nend run", body);
                 let output = std::process::Command::new("osascript")
-                    .args(["-e", &script, &String::from_utf8_lossy(&content)])
+                    .args(["-e", &script, &String::from_utf8_lossy(&step_content)])
                     .output()
                     .map_err(|error| format!("osascript: {error}"))?;
                 if !output.status.success() {
                     return Err(format!("osascript failed: {}", String::from_utf8_lossy(&output.stderr).trim()));
                 }
-                Ok((hex_encode(&Sha256::digest(&content)), None))
+                Ok((hex_encode(&Sha256::digest(&step_content)), None))
             }
             "engine.run" => {
                 if scope == "native" {
-                    Ok((hex_encode(&Sha256::digest(&content)), None))
+                    Ok((hex_encode(&Sha256::digest(&step_content)), None))
                 } else if let Some(model) = scope.strip_prefix("ollama:") {
-                    let response = ollama_generate(model, &String::from_utf8_lossy(&content))?;
+                    let response = ollama_generate(model, &String::from_utf8_lossy(&step_content))?;
                     Ok((hex_encode(&Sha256::digest(response.as_bytes())), Some(response)))
                 } else {
                     Err(format!("unsupported engine scope in run-plan: {scope}"))

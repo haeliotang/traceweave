@@ -1972,3 +1972,31 @@ fn run_plan_executes_file_steps_and_reports_skips() {
     assert_eq!(view["open_steps"][0], 1);
     assert_eq!(json(&ok(&["verify", "--dir", dir.to_str().unwrap()]))["ok"], true);
 }
+
+// --- Per-step payloads for plan execution ---
+
+#[test]
+fn run_plan_uses_per_step_payloads() {
+    let sandbox = Sandbox::new("run-plan-payload");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    ok(&[
+        "add-task", "--dir", dir.to_str().unwrap(), "--task-id", "task-1",
+        "--goal", "write two different notes", "--steps", "file.write:first.md,file.write:second.md",
+        "--at", "1100",
+    ]);
+    for scope in ["first.md", "second.md"] {
+        ok(&[
+            "authorize", "--dir", dir.to_str().unwrap(), "--task", "task-1",
+            "--capability", "file.write", "--scope", scope, "--ttl-ms", "600000", "--at", "1200",
+        ]);
+    }
+    let result = json(&ok(&[
+        "run-plan", "--dir", dir.to_str().unwrap(), "--task", "task-1",
+        "--content-0", "first payload", "--content-1", "second payload", "--at", "1300",
+    ]));
+    assert_eq!(result["executed"].as_array().unwrap().len(), 2);
+    assert_eq!(std::fs::read_to_string(dir.join("effects/first.md")).unwrap(), "first payload");
+    assert_eq!(std::fs::read_to_string(dir.join("effects/second.md")).unwrap(), "second payload");
+    assert_eq!(json(&ok(&["task", "--dir", dir.to_str().unwrap(), "--task", "task-1"]))["status"], "completed");
+}

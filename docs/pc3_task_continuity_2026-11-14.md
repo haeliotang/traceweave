@@ -259,3 +259,15 @@ temporary reminder/calendar entry and clipboard were cleaned up afterwards. One 
 is used for every step in this run.
 
 Receipt (local): `agent_os/build/pc3-run-plan2-20261114/receipt.json`.
+
+## Per-step payloads (2026-11-14)
+
+`run-plan --content-<index>` overrides the shared `--content` for one step. A two-step file task
+wrote `first payload` and `second payload` into `first.md` and `second.md`; both steps executed,
+the task became `completed`, and `verify` passed (`a9e62de5…`).
+
+**Payloads are CLI arguments, not checkpoint data**: a resumed plan on another device cannot
+recover the original payloads from the task alone. Persisting them would change the canonical state
+format.
+
+Receipt (local): `agent_os/build/pc3-payload-20261114/receipt.json`.
