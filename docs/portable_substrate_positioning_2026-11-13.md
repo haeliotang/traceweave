@@ -230,9 +230,10 @@ official 0.1.5 APK was restored afterwards. The passphrase was an adb intent ext
 
 Task plan steps are now serialized by the exporter and were exercised on the device with the
 validation package: a task with two pending document steps crossed to macOS, its resume view kept
-`open_steps=[0,1]`, and one step could be completed there. The task was synthetic test data (the
-production UI could not create a task without a model); a production-task variant still needs a
-model install or a user-created task.
+`open_steps=[0,1]`, and one step could be completed there. A follow-up run then created two real tasks through the production UI
+(local rule planner with the model runtime) and moved them in a production-key sealed `TWPH2`
+handoff: both tasks kept their two pending steps, and a step could be completed on macOS. Model
+inference itself did not run.
 
 **PC-2 hardware-backed device identity (macOS side):** `traceweave-node init --key-agent-tag TAG`
 creates P-256 keys with `kSecAttrIsExtractable=false` through a Security.framework helper; the

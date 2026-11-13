@@ -173,3 +173,24 @@ document flow did not create one. No production task was fabricated. The signer 
 package key, not the production app key.
 
 Receipt (local): `agent_os/build/proofh-v6-20261114/receipt.json`.
+
+## Proof H v7 — real production tasks cross to macOS (2026-11-14)
+
+v6 used a synthetic task. v7 created tasks through the **production UI** in the Track B dev build
+(goal `trip checklist` → review → local plan), then exported them with the production Keystore key
+in sealed `TWPH2` form.
+
+| Step | Result |
+| --- | --- |
+| Tasks created | 2 real tasks in the production database, each with 2 pending steps (`demo.note.read`, `builtin.synthesis`) |
+| Sealed handoff | 1351 B, state sha256 `f135bc52…`, device fingerprint `544a9e2e…` |
+| macOS `import-sealed` | 2 memories + **2 tasks** merged |
+| Resume view | `open_steps=[0,1]`, `needs_authorization=true` |
+| Complete step 0 on macOS | accepted; view becomes `open_steps=[1]` |
+| `verify` | ok (state `85e65934…`) |
+| Restore | official 0.1.5 APK reinstalled; exporter gone; the 2 tasks remain in the app database |
+
+The local rule planner needed the `libtraceweave_local_model.so` runtime; without it the review
+screen offered no local plan. No model inference itself ran, and the steps stayed pending.
+
+Receipt (local): `agent_os/build/proofh-v7-20261114/receipt.json`.
