@@ -214,3 +214,32 @@ fn android_task_step_export_is_canonical_and_resumable() {
     let digest: String = Sha256::digest(json.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
     assert_eq!(digest.len(), 64);
 }
+
+#[test]
+fn task_status_follows_steps_and_effects() {
+    use traceweave_portable::{EffectOutcome, StepStatus, TaskCheckpoint};
+    let mut task = TaskCheckpoint::new(
+        "task-1",
+        "finish",
+        vec![traceweave_portable::CheckpointStep {
+            index: 0,
+            capability: "file.write".to_string(),
+            scope: "note.txt".to_string(),
+            status: StepStatus::Pending,
+            evidence: Vec::new(),
+        }],
+    );
+    task.needs_authorization = false;
+    task.refresh_status();
+    assert_eq!(task.status, traceweave_portable::TaskStatus::Active);
+
+    task.begin_effect("op-1", "file.write", "note.txt", 10).unwrap();
+    assert_eq!(task.status, traceweave_portable::TaskStatus::Active);
+    task.finish_effect("op-1", EffectOutcome::Unknown, 11).unwrap();
+    assert_eq!(task.status, traceweave_portable::TaskStatus::WaitingForUser);
+
+    task.reconcile_effect("op-1", EffectOutcome::Succeeded, 12).unwrap();
+    task.mark_step(0, StepStatus::Completed, 13).unwrap();
+    assert_eq!(task.status, traceweave_portable::TaskStatus::Completed);
+    assert!(!task.needs_authorization);
+}

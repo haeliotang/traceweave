@@ -113,3 +113,25 @@ depend on the filesystem:
 | Complete step + `verify` | no open work; state `a034a6ef…` verified |
 
 Receipt (local): `agent_os/build/pc3-http-20261114/receipt.json`.
+
+## Task status follows real state (2026-11-14)
+
+`TaskCheckpoint::refresh_status` now derives the task status: all steps finished and every effect
+resolved -> `completed` (authorization cleared); an unknown/failed effect or a pending
+re-authorization -> `waiting_for_user`; open work with authority -> `active`. Imports force
+`needs_authorization=true`, and `authorize` clears it.
+
+| Step | Status | Notes |
+| --- | --- | --- |
+| after authorize | `active` | open steps 0,1 |
+| effect in flight | `active` | resume view lists `write-report` for reconciliation |
+| outcome unknown | `waiting_for_user` | reconciliation required |
+| after import | `waiting_for_user` | `needs_authorization=true` (authority does not migrate) |
+| after re-authorize | `waiting_for_user` | unknown effect still blocks |
+| reconcile + complete both steps | `completed` | no open work, authorization cleared, `verify` ok (`a9f18251…`) |
+
+The golden canonical digest changed to `ccc7c0b3…` because statuses are now derived. A crashed
+in-flight effect still reads `active` until it is recorded as unknown or reconciled; the resume
+view already lists it for reconciliation.
+
+Receipt (local): `agent_os/build/pc3-status2-20261114/receipt.json`.

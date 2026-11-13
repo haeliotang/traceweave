@@ -440,7 +440,12 @@ fn merge_incoming(
     let mut tasks = 0usize;
     for (task_id, checkpoint) in &incoming.tasks {
         if !node.state.tasks.contains_key(task_id) {
-            node.state.put_task(checkpoint.clone()).map_err(|error| format!("task {task_id}: {error}"))?;
+            // Authority never travels with the checkpoint: the receiving device must authorize
+            // again, even if the sender had already done so.
+            let mut local = checkpoint.clone();
+            local.needs_authorization = true;
+            local.refresh_status();
+            node.state.put_task(local).map_err(|error| format!("task {task_id}: {error}"))?;
             tasks += 1;
         }
     }
@@ -1014,6 +1019,10 @@ fn command_authorize(args: &Args) -> NodeResult<String> {
     let scope = grant.scope.clone();
     let expires_at = grant.expires_at;
     node.state.add_grant(grant);
+    if let Some(checkpoint) = node.state.tasks.get_mut(&task_id) {
+        checkpoint.needs_authorization = false;
+        checkpoint.refresh_status();
+    }
     node.state.audit.append(format!("authorized:{task_id}:{capability}:{scope}").as_bytes());
     node.save()?;
     Ok(serde_json::json!({"task": task_id, "capability": capability, "scope": scope, "expires_at": expires_at}).to_string())

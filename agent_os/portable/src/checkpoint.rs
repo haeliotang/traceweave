@@ -140,6 +140,7 @@ impl TaskCheckpoint {
         effect.attempts = effect.attempts.saturating_add(1);
         effect.last_attempt_at = now;
         self.updated_at = now;
+        self.refresh_status();
         Ok(())
     }
 
@@ -167,6 +168,7 @@ impl TaskCheckpoint {
             EffectOutcome::Unknown => EffectStatus::Unknown,
         };
         self.updated_at = now;
+        self.refresh_status();
         Ok(())
     }
 
@@ -199,6 +201,7 @@ impl TaskCheckpoint {
             }
         };
         self.updated_at = now;
+        self.refresh_status();
         Ok(())
     }
 
@@ -217,7 +220,39 @@ impl TaskCheckpoint {
         }
         step.status = status;
         self.updated_at = now;
+        self.refresh_status();
         Ok(())
+    }
+
+    /// Derive the task status from the step and effect state.
+    ///
+    /// - all steps finished and every effect resolved -> `Completed` (authorization is no longer
+    ///   pending);
+    /// - an effect is in flight/unknown/failed, or the task still needs authorization ->
+    ///   `WaitingForUser`;
+    /// - otherwise open work with authority -> `Active`.
+    pub fn refresh_status(&mut self) {
+        let open_steps = self.steps.iter().any(|step| {
+            matches!(step.status, StepStatus::Pending | StepStatus::Ready | StepStatus::AwaitingApproval)
+        });
+        let unresolved = self.effects.values().any(|effect| {
+            matches!(
+                effect.status,
+                EffectStatus::Pending | EffectStatus::InFlight | EffectStatus::Failed | EffectStatus::Unknown
+            )
+        });
+        self.status = if !open_steps && !unresolved {
+            self.needs_authorization = false;
+            TaskStatus::Completed
+        } else if self.needs_authorization
+            || self.effects.values().any(|effect| {
+                matches!(effect.status, EffectStatus::Unknown | EffectStatus::Failed)
+            })
+        {
+            TaskStatus::WaitingForUser
+        } else {
+            TaskStatus::Active
+        };
     }
 
     /// Deterministic resume view: open work and unresolved side effects, sorted.
