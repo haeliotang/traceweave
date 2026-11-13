@@ -98,3 +98,18 @@ This is the honest end-to-end PC-3 story: a two-step task moved, the first effec
 once and was never replayed, and the second step ran as a new real effect. No model inference ran.
 
 Receipt (local): `agent_os/build/pc3-e2e2-20261114/receipt.json`.
+
+## Network capability: one loopback HTTP request (2026-11-14)
+
+A second real capability was added (`http-effect`, loopback-only `POST`) so exactly-once does not
+depend on the filesystem:
+
+| Step | Result |
+| --- | --- |
+| A sends `POST /inbox` to `127.0.0.1:8765`, then crashes | fixture received **1** request |
+| Import to B | `effects_needing_reconciliation=["notify"]` |
+| B retry before reconcile | REFUSED: `NeedsReconciliation`; fixture still **1** request |
+| B reconcile, retry | REFUSED: `AlreadyPerformed`; fixture still **1** request |
+| Complete step + `verify` | no open work; state `a034a6ef…` verified |
+
+Receipt (local): `agent_os/build/pc3-http-20261114/receipt.json`.

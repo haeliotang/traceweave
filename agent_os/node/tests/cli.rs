@@ -1404,3 +1404,93 @@ fn task_with_real_effect_resumes_across_nodes_without_replay() {
     assert_eq!(view["effects_needing_reconciliation"].as_array().unwrap().len(), 0);
     assert_eq!(json(&ok(&["verify", "--dir", b_dir.to_str().unwrap()]))["ok"], true);
 }
+
+// --- PC-3: a loopback HTTP side effect also happens exactly once across a resume ---
+
+#[test]
+fn http_effect_is_sent_once_across_nodes() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let authority = listener.local_addr().unwrap().to_string();
+    let requests = Arc::new(AtomicUsize::new(0));
+    let counter = requests.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut buffer = [0u8; 4096];
+            let _ = stream.read(&mut buffer);
+            counter.fetch_add(1, Ordering::SeqCst);
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+        }
+    });
+
+    let sandbox = Sandbox::new("http-effect");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&[
+        "add-task", "--dir", a_dir.to_str().unwrap(), "--task-id", "task-1",
+        "--goal", "notify the fixture", "--steps", &format!("http.post:{authority}"), "--at", "1200",
+    ]);
+    ok(&[
+        "authorize", "--dir", a_dir.to_str().unwrap(), "--task", "task-1",
+        "--capability", "http.post", "--scope", &authority, "--ttl-ms", "600000", "--at", "1300",
+    ]);
+    let (success, output) = node(&[
+        "http-effect", "--dir", a_dir.to_str().unwrap(), "--task", "task-1",
+        "--operation", "notify", "--url", &format!("http://{authority}/inbox"),
+        "--body", "hello once", "--crash-after-send", "true", "--at", "1400",
+    ]);
+    assert!(!success, "crash path must fail: {output}");
+    assert_eq!(requests.load(Ordering::SeqCst), 1, "one request must have reached the fixture");
+
+    let a_key = key(&a_dir);
+    ok(&[
+        "trust", "--dir", b_dir.to_str().unwrap(),
+        "--device-id", a_key["device_id"].as_str().unwrap(),
+        "--device-pubkey", a_key["device_pubkey"].as_str().unwrap(), "--at", "1500",
+    ]);
+    let envelope = sandbox.file("a.twpn");
+    ok(&[
+        "export", "--dir", a_dir.to_str().unwrap(), "--out", envelope.to_str().unwrap(),
+        "--passphrase", "http-effect",
+    ]);
+    ok(&[
+        "import", "--dir", b_dir.to_str().unwrap(), "--in", envelope.to_str().unwrap(),
+        "--passphrase", "http-effect", "--from-device", a_key["device_id"].as_str().unwrap(),
+        "--signed-at", "1400",
+    ]);
+    let view = json(&ok(&["task", "--dir", b_dir.to_str().unwrap(), "--task", "task-1"]));
+    assert_eq!(view["effects_needing_reconciliation"][0], "notify");
+
+    ok(&[
+        "authorize", "--dir", b_dir.to_str().unwrap(), "--task", "task-1",
+        "--capability", "http.post", "--scope", &authority, "--ttl-ms", "600000", "--at", "1600",
+    ]);
+    let (success, output) = node(&[
+        "http-effect", "--dir", b_dir.to_str().unwrap(), "--task", "task-1",
+        "--operation", "notify", "--url", &format!("http://{authority}/inbox"),
+        "--body", "duplicate", "--at", "1700",
+    ]);
+    assert!(!success, "unknown outcome must block: {output}");
+    assert_eq!(requests.load(Ordering::SeqCst), 1, "blocked retry must not reach the fixture");
+    ok(&[
+        "reconcile-effect", "--dir", b_dir.to_str().unwrap(), "--task", "task-1",
+        "--operation", "notify", "--outcome", "succeeded", "--at", "1800",
+    ]);
+    let (success, output) = node(&[
+        "http-effect", "--dir", b_dir.to_str().unwrap(), "--task", "task-1",
+        "--operation", "notify", "--url", &format!("http://{authority}/inbox"),
+        "--body", "duplicate", "--at", "1900",
+    ]);
+    assert!(!success, "succeeded effect must not replay: {output}");
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(requests.load(Ordering::SeqCst), 1, "the fixture must have seen exactly one request");
+    ok(&["complete-step", "--dir", b_dir.to_str().unwrap(), "--task", "task-1", "--index", "0", "--at", "2000"]);
+    assert_eq!(json(&ok(&["verify", "--dir", b_dir.to_str().unwrap()]))["ok"], true);
+}

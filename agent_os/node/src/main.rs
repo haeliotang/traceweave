@@ -1253,6 +1253,84 @@ fn command_engine_run(args: &Args) -> NodeResult<String> {
     .to_string())
 }
 
+/// Real network capability for local fixtures: POST to a loopback HTTP endpoint. Used to prove
+/// that a non-filesystem side effect also happens exactly once across a resume.
+fn command_http_effect(args: &Args) -> NodeResult<String> {
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+
+    let mut node = Node::open(Path::new(args.get("dir")?))?;
+    let at = now_millis(args)?;
+    let task_id = args.get("task")?.to_string();
+    let operation = args.get("operation")?.to_string();
+    let url = args.get("url")?.to_string();
+    let body = args.get("body")?.as_bytes().to_vec();
+    let rest = url.strip_prefix("http://").ok_or("only http:// loopback URLs are allowed")?;
+    let (authority, path) = match rest.split_once('/') {
+        Some((authority, path)) => (authority.to_string(), format!("/{path}")),
+        None => (rest.to_string(), "/".to_string()),
+    };
+    if !(authority.starts_with("127.0.0.1:") || authority.starts_with("localhost:")) {
+        return Err("only 127.0.0.1/localhost endpoints are allowed".to_string());
+    }
+    let capability = "http.post".to_string();
+    let request = GrantRequest {
+        agent_id: args.optional("agent").unwrap_or("node-agent"),
+        task_id: &task_id,
+        capability: &capability,
+        scope: &authority,
+    };
+    match authorize(&node.state.grants, &request, at) {
+        Decision::Allowed => {}
+        other => return Err(format!("capability denied: {other:?}")),
+    }
+    {
+        let checkpoint = task_mut(&mut node, &task_id)?;
+        checkpoint
+            .begin_effect(&operation, &capability, &authority, at)
+            .map_err(|error| format!("begin effect: {error:?}"))?;
+    }
+    node.save()?;
+
+    let mut stream = TcpStream::connect(&authority).map_err(|error| format!("connect {authority}: {error}"))?;
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+        .map_err(|error| format!("timeout: {error}"))?;
+    let request_text = format!(
+        "POST {path} HTTP/1.1\r\nHost: {authority}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    stream.write_all(request_text.as_bytes()).map_err(|error| format!("send headers: {error}"))?;
+    stream.write_all(&body).map_err(|error| format!("send body: {error}"))?;
+    let mut response = Vec::new();
+    let _ = stream.read_to_end(&mut response);
+    let status = String::from_utf8_lossy(&response).lines().next().unwrap_or("").to_string();
+    let digest = hex_encode(&Sha256::digest(&body));
+
+    if args.optional("crash-after-send") == Some("true") {
+        node.state.audit.append(format!("http-sent-unfinished:{operation}:{digest}").as_bytes());
+        node.save()?;
+        return Err(format!("simulated crash after HTTP send: {status}"));
+    }
+    {
+        let checkpoint = task_mut(&mut node, &task_id)?;
+        checkpoint
+            .finish_effect(&operation, EffectOutcome::Succeeded, at)
+            .map_err(|error| format!("finish effect: {error:?}"))?;
+    }
+    node.state.audit.append(format!("http-completed:{operation}:{digest}").as_bytes());
+    node.save()?;
+    Ok(serde_json::json!({
+        "task": task_id,
+        "operation": operation,
+        "url": url,
+        "status": status,
+        "bytes": body.len(),
+        "sha256": digest,
+    })
+    .to_string())
+}
+
 fn command_resume(args: &Args) -> NodeResult<String> {
     let mut node = Node::open(Path::new(args.get("dir")?))?;
     let task_id = args.get("task")?.to_string();
@@ -1636,6 +1714,7 @@ fn run(args: Args) -> NodeResult<String> {
         "reconcile-effect" => command_reconcile_effect(&args),
         "complete-step" => command_complete_step(&args),
         "effect-execute" => command_effect_execute(&args),
+        "http-effect" => command_http_effect(&args),
         "engine-run" => command_engine_run(&args),
         "resume" => command_resume(&args),
         "export" => command_export(&args),
