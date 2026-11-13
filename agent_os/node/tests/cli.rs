@@ -1888,3 +1888,55 @@ fn ollama_plan_keeps_task_identity_across_models() {
     assert!(output.contains("denied"), "unexpected error: {output}");
     assert_eq!(json(&ok(&["verify", "--dir", dir.to_str().unwrap()]))["ok"], true);
 }
+
+// --- Versioned envelopes: Argon2id (TWPN2) alongside PBKDF2 (TWPN1) ---
+
+#[test]
+fn argon2_envelope_roundtrips_and_rejects_tampering() {
+    let sandbox = Sandbox::new("argon2");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&["add-memory", "--dir", a_dir.to_str().unwrap(), "--content", "argon2 memory", "--at", "1200"]);
+    let a_key = key(&a_dir);
+    ok(&[
+        "trust", "--dir", b_dir.to_str().unwrap(),
+        "--device-id", a_key["device_id"].as_str().unwrap(),
+        "--device-pubkey", a_key["device_pubkey"].as_str().unwrap(), "--at", "1300",
+    ]);
+    let envelope = sandbox.file("a-argon2.twpn");
+    let exported = json(&ok(&[
+        "export", "--dir", a_dir.to_str().unwrap(), "--out", envelope.to_str().unwrap(),
+        "--passphrase", "argon2-pass", "--kdf", "argon2",
+    ]));
+    assert_eq!(exported["kdf"], "argon2");
+    let bytes = std::fs::read(&envelope).unwrap();
+    assert_eq!(&bytes[..5], b"TWPN2");
+
+    ok(&[
+        "import", "--dir", b_dir.to_str().unwrap(), "--in", envelope.to_str().unwrap(),
+        "--passphrase", "argon2-pass", "--from-device", a_key["device_id"].as_str().unwrap(),
+        "--signed-at", "1200",
+    ]);
+    assert_eq!(json(&ok(&["show", "--dir", b_dir.to_str().unwrap()]))["memories"], 1);
+
+    let (success, output) = node(&[
+        "import", "--dir", b_dir.to_str().unwrap(), "--in", envelope.to_str().unwrap(),
+        "--passphrase", "wrong", "--from-device", a_key["device_id"].as_str().unwrap(),
+        "--signed-at", "1200",
+    ]);
+    assert!(!success, "wrong passphrase must fail: {output}");
+
+    let mut tampered = bytes.clone();
+    let last = tampered.len() - 1;
+    tampered[last] ^= 1;
+    let tampered_file = sandbox.file("tampered.twpn");
+    std::fs::write(&tampered_file, tampered).unwrap();
+    let (success, output) = node(&[
+        "import", "--dir", b_dir.to_str().unwrap(), "--in", tampered_file.to_str().unwrap(),
+        "--passphrase", "argon2-pass", "--from-device", a_key["device_id"].as_str().unwrap(),
+        "--signed-at", "1200",
+    ]);
+    assert!(!success, "tampered envelope must fail: {output}");
+}

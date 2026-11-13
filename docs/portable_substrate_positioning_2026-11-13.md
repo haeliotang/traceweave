@@ -134,7 +134,10 @@ one-shot host: P-256 device identity, personal-identity enrollment/revocation, c
 persisted as `state.bin`, signed memory merges, PBKDF2 + AES-256-GCM encrypted export/import and
 post-restart `verify`. Key material can live in the macOS **login Keychain** instead of state
 files (`init --keychain-service`); the node directory then holds only a service marker and
-`state.bin`. A third backend targets Linux Secret Service through `secret-tool`
+`state.bin`. State envelopes are versioned: `TWPN1` (PBKDF2) stays readable, and `TWPN2` adds Argon2id for
+node-to-node backups; imports auto-detect the magic and reject a wrong passphrase or tampering.
+
+A third backend targets Linux Secret Service through `secret-tool`
 (`init --secret-service`). It is verified on a real Linux runtime (x86_64 container with
 libsecret + gnome-keyring: the full 16-test node suite and 31-test portable suite pass), and a CI
 job `portable-linux-secret-service` keeps that path covered. The key is still a software seed protected by the Keychain, not a Secure Enclave key;

@@ -21,7 +21,7 @@ traceweave-node trust   --dir D --device-id ID --device-pubkey SPKI_HEX [--at MS
 traceweave-node revoke  --dir D --device-id ID --reason TEXT [--at MS]
 traceweave-node add-memory --dir D --content TEXT [--memory-id ID] [--at MS]
 traceweave-node add-task   --dir D --goal TEXT [--capability C] [--scope S] [--steps "C:S,C:S"] [--at MS]
-traceweave-node export  --dir D --out FILE --passphrase TEXT
+traceweave-node export  --dir D --out FILE --passphrase TEXT [--kdf pbkdf2|argon2]
 traceweave-node import  --dir D --in FILE --passphrase TEXT --from-device ID --signed-at MS
 traceweave-node from-archive --archive PHONE.taos --passphrase TEXT --from-device ID --out STATE.bin
 traceweave-node merge-state  --dir D --in STATE.bin --from-device ID --signed-at MS
@@ -78,6 +78,10 @@ The Track B Android exporter now writes task checkpoints with their plan steps (
 scope, mapped status, observation as evidence) into both `TWPH1` and `TWPH2`, so a resumed task
 shows its open steps on the receiving node. `import-signed`/`import-sealed` merge them; they are
 covered by `sealed_handoff_carries_resumable_task_steps`.
+
+State envelopes are versioned by magic: `TWPN1` uses PBKDF2-HMAC-SHA256 (100k), `TWPN2` uses
+Argon2id (m=19456 KiB, t=2, p=1). `export --kdf argon2` writes TWPN2 and `import` auto-detects
+either; Android `TWPH2` handoffs still use PBKDF2.
 
 `import-signed` verifies a `TWPH1` handoff: a device-signed canonical state resolved by
 SHA-256(SPKI). `import-sealed` handles `TWPH2`: the same signature over the plaintext state, but

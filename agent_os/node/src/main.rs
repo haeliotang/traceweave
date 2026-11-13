@@ -694,6 +694,69 @@ fn decrypt(passphrase: &str, envelope: &[u8]) -> NodeResult<Vec<u8>> {
         .map_err(|_| "wrong passphrase or corrupted envelope".to_string())
 }
 
+const ARGON2_MAGIC: &[u8; 5] = b"TWPN2";
+
+fn argon2_key(passphrase: &str, salt: &[u8]) -> NodeResult<[u8; 32]> {
+    use argon2::{Algorithm, Argon2, Params, Version};
+    let params = Params::new(19_456, 2, 1, Some(32))
+        .map_err(|error| format!("argon2 params: {error}"))?;
+    let argon = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
+    let mut key = [0u8; 32];
+    argon
+        .hash_password_into(passphrase.as_bytes(), salt, &mut key)
+        .map_err(|error| format!("argon2: {error}"))?;
+    Ok(key)
+}
+
+fn encrypt_argon2(passphrase: &str, plaintext: &[u8]) -> NodeResult<Vec<u8>> {
+    let salt = random_bytes::<SALT_LEN>()?;
+    let nonce_bytes = random_bytes::<NONCE_LEN>()?;
+    let key = argon2_key(passphrase, &salt)?;
+    let cipher = Aes256Gcm::new_from_slice(&key).map_err(|_| "cipher init".to_string())?;
+    let mut header = Vec::with_capacity(5 + 2 + SALT_LEN + 2 + NONCE_LEN);
+    header.extend_from_slice(ARGON2_MAGIC);
+    header.extend_from_slice(&(SALT_LEN as u16).to_be_bytes());
+    header.extend_from_slice(&salt);
+    header.extend_from_slice(&(NONCE_LEN as u16).to_be_bytes());
+    header.extend_from_slice(&nonce_bytes);
+    let ciphertext = cipher
+        .encrypt(Nonce::from_slice(&nonce_bytes), Payload { msg: plaintext, aad: &header })
+        .map_err(|_| "encryption failed".to_string())?;
+    let mut out = header;
+    out.extend_from_slice(&(ciphertext.len() as u32).to_be_bytes());
+    out.extend_from_slice(&ciphertext);
+    Ok(out)
+}
+
+fn decrypt_argon2(passphrase: &str, envelope: &[u8]) -> NodeResult<Vec<u8>> {
+    if envelope.len() < 5 + 2 + SALT_LEN + 2 + NONCE_LEN + 4 || &envelope[..5] != ARGON2_MAGIC {
+        return Err("not a TWPN2 envelope".to_string());
+    }
+    let mut cursor = 5;
+    let salt_len = read_u16(envelope, &mut cursor)?;
+    let salt = envelope.get(cursor..cursor + salt_len).ok_or("truncated salt")?.to_vec();
+    cursor += salt_len;
+    let nonce_len = read_u16(envelope, &mut cursor)?;
+    let nonce = envelope.get(cursor..cursor + nonce_len).ok_or("truncated nonce")?.to_vec();
+    cursor += nonce_len;
+    let header = envelope[..cursor].to_vec();
+    let cipher_len = read_u32(envelope, &mut cursor)?;
+    let ciphertext = envelope.get(cursor..cursor + cipher_len).ok_or("truncated ciphertext")?;
+    let key = argon2_key(passphrase, &salt)?;
+    let cipher = Aes256Gcm::new_from_slice(&key).map_err(|_| "cipher init".to_string())?;
+    cipher
+        .decrypt(Nonce::from_slice(&nonce), Payload { msg: ciphertext, aad: &header })
+        .map_err(|_| "wrong passphrase or corrupted envelope".to_string())
+}
+
+fn decrypt_any(passphrase: &str, envelope: &[u8]) -> NodeResult<Vec<u8>> {
+    if envelope.starts_with(ARGON2_MAGIC) {
+        decrypt_argon2(passphrase, envelope)
+    } else {
+        decrypt(passphrase, envelope)
+    }
+}
+
 fn enrollment(
     identity: &NodeKey,
     device_pubkey: Vec<u8>,
@@ -797,7 +860,7 @@ fn command_recover(args: &Args) -> NodeResult<String> {
     let mut node = Node::open(Path::new(args.get("dir")?))?;
     let at = now_millis(args)?;
     let bytes = fs::read(args.get("in")?).map_err(|error| format!("read backup: {error}"))?;
-    let plaintext = decrypt(args.get("passphrase")?, &bytes)?;
+    let plaintext = decrypt_any(args.get("passphrase")?, &bytes)?;
     let incoming = SubstrateState::from_bytes(&plaintext).map_err(|error| format!("backup state: {error}"))?;
     let revoke_others = args.optional("revoke-others") == Some("true");
     let (memories, tasks, revoked) = adopt_recovered_state(&mut node, incoming, revoke_others, at)?;
@@ -2035,12 +2098,18 @@ fn command_export(args: &Args) -> NodeResult<String> {
     let out = PathBuf::from(args.get("out")?);
     let passphrase = args.get("passphrase")?.to_string();
     let plaintext = node.state.canonical_bytes().map_err(|error| format!("encode: {error}"))?;
-    let envelope = encrypt(&passphrase, &plaintext)?;
+    let kdf = args.optional("kdf").unwrap_or("pbkdf2");
+    let envelope = match kdf {
+        "pbkdf2" => encrypt(&passphrase, &plaintext)?,
+        "argon2" => encrypt_argon2(&passphrase, &plaintext)?,
+        other => return Err(format!("unknown --kdf {other} (pbkdf2 or argon2)")),
+    };
     fs::write(&out, &envelope).map_err(|error| format!("write {}: {error}", out.display()))?;
     Ok(serde_json::json!({
         "exported": out.display().to_string(),
         "bytes": envelope.len(),
         "plaintext_sha256": hex_encode(&Sha256::digest(&plaintext)),
+        "kdf": kdf,
     })
     .to_string())
 }
@@ -2053,7 +2122,7 @@ fn command_import(args: &Args) -> NodeResult<String> {
     let signed_at: i64 = args.get("signed-at")?.parse().map_err(|_| "--signed-at must be unix milliseconds".to_string())?;
 
     let envelope = fs::read(&input).map_err(|error| format!("read {}: {error}", input.display()))?;
-    let plaintext = decrypt(&passphrase, &envelope)?;
+    let plaintext = decrypt_any(&passphrase, &envelope)?;
     let incoming = SubstrateState::from_bytes(&plaintext).map_err(|error| format!("incoming state: {error}"))?;
     let (memories, tasks, dropped_grants) = merge_incoming(&mut node, &incoming, &from_device, signed_at)?;
     node.save()?;
