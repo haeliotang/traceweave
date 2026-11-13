@@ -228,9 +228,11 @@ is signed by the production key and then encrypted with PBKDF2 + AES-256-GCM (`T
 decrypts, verifies and imports it, and wrong passphrases or tampered bodies are refused. The
 official 0.1.5 APK was restored afterwards. The passphrase was an adb intent extra in this run.
 
-Task plan steps are now serialized by the same exporter and verified on the host (canonical JSON +
-resumable open steps), but the real-device task run is blocked: the Pixel 6a is locked with a PIN
-and needs an unlock before the exporter can run again.
+Task plan steps are now serialized by the exporter and were exercised on the device with the
+validation package: a task with two pending document steps crossed to macOS, its resume view kept
+`open_steps=[0,1]`, and one step could be completed there. The task was synthetic test data (the
+production UI could not create a task without a model); a production-task variant still needs a
+model install or a user-created task.
 
 **PC-2 hardware-backed device identity (macOS side):** `traceweave-node init --key-agent-tag TAG`
 creates P-256 keys with `kSecAttrIsExtractable=false` through a Security.framework helper; the

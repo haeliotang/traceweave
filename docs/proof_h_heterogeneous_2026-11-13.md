@@ -151,3 +151,25 @@ pinned by:
 **The real-device run is blocked:** the Pixel 6a is now locked with a numeric PIN. Without an
 unlock (or the PIN) the exporter cannot be installed/run, so no v6 receipt exists yet. The phone
 and its data are untouched; the official 0.1.5 build is installed.
+
+## Proof H v6 — a task checkpoint keeps its open steps (2026-11-14)
+
+v1–v5 moved memories. v6 moved a **task**: the validation package created a task through
+`AgentStore.createTask` + `savePlan` (two pending document steps), read it back through
+`exportData()`, and signed a `TWPH1` handoff with its Keystore key.
+
+| Step | Result |
+| --- | --- |
+| Android task | `finish the trip checklist`, 2 pending steps (`system.document.write_verified`, `system.document.read`) |
+| Handoff | 727 B, state sha256 `0a10c831…` |
+| macOS `import-signed` | task merged; resume view `open_steps=[0,1]`, `needs_authorization=true` |
+| Complete step 0 on macOS | accepted; resume view `open_steps=[1]` |
+| `verify` | ok (state `78f68421…`) |
+
+**Honest scope:** the task is synthetic test data created through the validation package, not
+something typed into the production UI. Attempts to create a production task failed: the agent
+planner needs a model that is not installed, the schedule draft did not persist a task, and the
+document flow did not create one. No production task was fabricated. The signer is the validation
+package key, not the production app key.
+
+Receipt (local): `agent_os/build/proofh-v6-20261114/receipt.json`.
