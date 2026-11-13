@@ -82,19 +82,19 @@ Receipt (local): `agent_os/build/pc3-engine-20261114/receipt.json`.
 
 ## End-to-end: one task, two nodes, a real effect (2026-11-14)
 
-A single run combined task steps, a real filesystem effect and cross-node resume:
+A multi-step task run combined plan steps, two real filesystem effects and cross-node resume
+(`add-task --steps "file.write:report.md,file.write:summary.md"`):
 
 | Step | Result |
 | --- | --- |
-| Node A: real `file.write` of `report.md`, then simulated crash | file written (sha256 `0c7e7f04…`), effect left unknown |
-| Import to node B | task added, grant dropped; view `open_steps=[0]`, `effects_needing_reconciliation=["write-report"]` |
+| Node A: two-step task; real `file.write` of `report.md`, then simulated crash | file written (sha256 `0c7e7f04…`), effect left unknown |
+| Import to node B | task added, grant dropped; view `open_steps=[0,1]`, `effects_needing_reconciliation=["write-report"]` |
 | B retry before reconcile | REFUSED: `NeedsReconciliation`; B wrote no file |
 | B reconcile as succeeded, retry | REFUSED: `AlreadyPerformed`; B wrote no file |
-| B complete step 0, authorize new scope, write `summary.md` | new file written (sha256 `761b7ad8…`) |
-| Final view + `verify` | no open steps, no pending reconciliation; state `1ac21ba8…` verified |
+| B complete step 0, authorize new scope, write `summary.md`, complete step 1 | second file written (sha256 `761b7ad8…`) |
+| Final view + `verify` | no open steps, no pending reconciliation; state `84817c35…` verified |
 
-This is the smallest honest end-to-end PC-3 story: the task moved, the effect happened exactly
-once, and finishing the task did not replay it. The second write is an extra effect, not a second
-plan step, and no model inference ran.
+This is the honest end-to-end PC-3 story: a two-step task moved, the first effect happened exactly
+once and was never replayed, and the second step ran as a new real effect. No model inference ran.
 
-Receipt (local): `agent_os/build/pc3-e2e-20261114/receipt.json`.
+Receipt (local): `agent_os/build/pc3-e2e2-20261114/receipt.json`.

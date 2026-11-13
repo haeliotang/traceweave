@@ -1529,17 +1529,33 @@ fn command_add_task(args: &Args) -> NodeResult<String> {
     let goal = args.get("goal")?.to_string();
     let capability = args.optional("capability").unwrap_or("calendar").to_string();
     let scope = args.optional("scope").unwrap_or("write").to_string();
-    let checkpoint = TaskCheckpoint::new(
-        task_id.clone(),
-        goal,
-        vec![CheckpointStep {
-            index: 0,
+    // `--steps "capability:scope,capability:scope"` creates a multi-step task; the default is one
+    // step built from --capability/--scope.
+    let specs: Vec<(String, String)> = match args.optional("steps") {
+        Some(steps) => steps
+            .split(',')
+            .map(|entry| {
+                let (cap, scope) = entry.split_once(':').ok_or("--steps entries must be capability:scope")?;
+                Ok((cap.trim().to_string(), scope.trim().to_string()))
+            })
+            .collect::<NodeResult<Vec<_>>>()?,
+        None => vec![(capability, scope)],
+    };
+    if specs.is_empty() || specs.len() > 32 {
+        return Err("--steps must list 1..=32 capability:scope entries".to_string());
+    }
+    let steps: Vec<CheckpointStep> = specs
+        .into_iter()
+        .enumerate()
+        .map(|(index, (capability, scope))| CheckpointStep {
+            index: index as u32,
             capability,
             scope,
             status: StepStatus::Pending,
             evidence: Vec::new(),
-        }],
-    );
+        })
+        .collect();
+    let checkpoint = TaskCheckpoint::new(task_id.clone(), goal, steps);
     node.state.put_task(checkpoint).map_err(|error| format!("task: {error}"))?;
     node.state.audit.append(format!("task:{task_id}").as_bytes());
     node.save()?;

@@ -20,7 +20,7 @@ traceweave-node show    --dir D
 traceweave-node trust   --dir D --device-id ID --device-pubkey SPKI_HEX [--at MS]
 traceweave-node revoke  --dir D --device-id ID --reason TEXT [--at MS]
 traceweave-node add-memory --dir D --content TEXT [--memory-id ID] [--at MS]
-traceweave-node add-task   --dir D --goal TEXT [--capability C] [--scope S] [--at MS]
+traceweave-node add-task   --dir D --goal TEXT [--capability C] [--scope S] [--steps "C:S,C:S"] [--at MS]
 traceweave-node export  --dir D --out FILE --passphrase TEXT
 traceweave-node import  --dir D --in FILE --passphrase TEXT --from-device ID --signed-at MS
 traceweave-node from-archive --archive PHONE.taos --passphrase TEXT --from-device ID --out STATE.bin

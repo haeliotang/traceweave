@@ -1325,7 +1325,7 @@ fn task_with_real_effect_resumes_across_nodes_without_replay() {
     init(&b_dir, "1100");
     ok(&[
         "add-task", "--dir", a_dir.to_str().unwrap(), "--task-id", "task-1",
-        "--goal", "write the report", "--capability", "file.write", "--scope", "report.md",
+        "--goal", "write the report", "--steps", "file.write:report.md,file.write:summary.md",
         "--at", "1200",
     ]);
     ok(&[
@@ -1360,6 +1360,7 @@ fn task_with_real_effect_resumes_across_nodes_without_replay() {
     ]);
     let view = json(&ok(&["task", "--dir", b_dir.to_str().unwrap(), "--task", "task-1"]));
     assert_eq!(view["open_steps"][0], 0);
+    assert_eq!(view["open_steps"][1], 1);
     assert_eq!(view["effects_needing_reconciliation"][0], "write-report");
 
     // Fresh authorization, reconciliation, then no replay of the finished effect.
@@ -1397,6 +1398,7 @@ fn task_with_real_effect_resumes_across_nodes_without_replay() {
         "--operation", "write-summary", "--capability", "file.write", "--scope", "summary.md",
         "--content", "summary", "--at", "2100",
     ]);
+    ok(&["complete-step", "--dir", b_dir.to_str().unwrap(), "--task", "task-1", "--index", "1", "--at", "2200"]); // complete step 1
     let view = json(&ok(&["task", "--dir", b_dir.to_str().unwrap(), "--task", "task-1"]));
     assert_eq!(view["open_steps"].as_array().unwrap().len(), 0);
     assert_eq!(view["effects_needing_reconciliation"].as_array().unwrap().len(), 0);
