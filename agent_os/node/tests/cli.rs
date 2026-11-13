@@ -1793,3 +1793,49 @@ fn calendar_effect_is_created_once_across_nodes() {
     assert_eq!(json(&ok(&["verify", "--dir", b_dir.to_str().unwrap()]))["ok"], true);
     calendar_delete(&name);
 }
+
+// --- Real local model: Ollama engine, model swap keeps task identity and per-model authority ---
+
+#[test]
+fn ollama_engine_swaps_models_without_changing_task_identity() {
+    use std::net::TcpStream;
+    if TcpStream::connect("127.0.0.1:11434").is_err() {
+        return; // Ollama not running; CI without it skips
+    }
+    let sandbox = Sandbox::new("ollama");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    for (task, model) in [("task-small", "qwen2.5:1.5b"), ("task-large", "qwen2.5:3b")] {
+        ok(&[
+            "add-task", "--dir", dir.to_str().unwrap(), "--task-id", task,
+            "--goal", "greet the user", "--capability", "engine.run",
+            "--scope", &format!("ollama:{model}"), "--at", "1100",
+        ]);
+        ok(&[
+            "authorize", "--dir", dir.to_str().unwrap(), "--task", task,
+            "--capability", "engine.run", "--scope", &format!("ollama:{model}"),
+            "--ttl-ms", "600000", "--at", "1200",
+        ]);
+    }
+    let small = json(&ok(&[
+        "engine-run", "--dir", dir.to_str().unwrap(), "--task", "task-small",
+        "--engine", "ollama", "--model", "qwen2.5:1.5b", "--input", "Say hello in one word.", "--at", "1300",
+    ]));
+    let large = json(&ok(&[
+        "engine-run", "--dir", dir.to_str().unwrap(), "--task", "task-large",
+        "--engine", "ollama", "--model", "qwen2.5:3b", "--input", "Say hello in one word.", "--at", "1400",
+    ]));
+    assert_eq!(small["goal"], "greet the user");
+    assert_eq!(large["goal"], "greet the user");
+    assert!(small["evidence"][0].as_str().unwrap().contains("qwen2.5:1.5b"));
+    assert!(large["evidence"][0].as_str().unwrap().contains("qwen2.5:3b"));
+
+    // Model authority is per model: the 1.5b grant cannot run 3b on the same task.
+    let (success, output) = node(&[
+        "engine-run", "--dir", dir.to_str().unwrap(), "--task", "task-small",
+        "--engine", "ollama", "--model", "qwen2.5:3b", "--input", "hi", "--at", "1500",
+    ]);
+    assert!(!success, "model swap must not reuse another model's grant: {output}");
+    assert!(output.contains("denied"), "unexpected error: {output}");
+    assert_eq!(json(&ok(&["verify", "--dir", dir.to_str().unwrap()]))["ok"], true);
+}

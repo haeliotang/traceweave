@@ -1228,27 +1228,64 @@ fn command_effect_execute(args: &Args) -> NodeResult<String> {
 /// Model/engine adapter: run one task step on a chosen engine. The task identity, goal and
 /// evidence trail stay the same; only the executor changes, and each engine needs its own grant
 /// scope so an engine swap cannot silently reuse another engine's authority.
+fn ollama_generate(model: &str, prompt: &str) -> NodeResult<String> {
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+    let body = serde_json::json!({
+        "model": model,
+        "prompt": prompt,
+        "stream": false,
+        "options": {"num_predict": 64}
+    })
+    .to_string();
+    let mut stream = TcpStream::connect("127.0.0.1:11434")
+        .map_err(|error| format!("ollama is not running: {error}"))?;
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(120)))
+        .map_err(|error| format!("timeout: {error}"))?;
+    let request = format!(
+        "POST /api/generate HTTP/1.1\r\nHost: 127.0.0.1:11434\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        body.len(),
+        body
+    );
+    stream.write_all(request.as_bytes()).map_err(|error| format!("ollama send: {error}"))?;
+    let mut response = Vec::new();
+    stream.read_to_end(&mut response).map_err(|error| format!("ollama read: {error}"))?;
+    let text = String::from_utf8_lossy(&response);
+    let body = text.split_once("\r\n\r\n").map(|(_, body)| body).unwrap_or("");
+    let value: serde_json::Value = serde_json::from_str(body)
+        .map_err(|error| format!("ollama response: {error}"))?;
+    value
+        .get("response")
+        .and_then(serde_json::Value::as_str)
+        .map(|value| value.trim().to_string())
+        .ok_or_else(|| "ollama response has no text".to_string())
+}
+
 fn command_engine_run(args: &Args) -> NodeResult<String> {
     let mut node = Node::open(Path::new(args.get("dir")?))?;
     let at = now_millis(args)?;
     let task_id = args.get("task")?.to_string();
     let engine = args.get("engine")?.to_string();
-    if engine != "native" && engine != "openssl" {
-        return Err("engine must be native or openssl".to_string());
+    if engine != "native" && engine != "openssl" && engine != "ollama" {
+        return Err("engine must be native, openssl or ollama".to_string());
     }
+    let model = args.optional("model").unwrap_or("qwen2.5:1.5b").to_string();
     let input = args.get("input")?.as_bytes().to_vec();
     let capability = "engine.run".to_string();
+    let scope = if engine == "ollama" { format!("ollama:{model}") } else { engine.clone() };
     let request = GrantRequest {
         agent_id: args.optional("agent").unwrap_or("node-agent"),
         task_id: &task_id,
         capability: &capability,
-        scope: &engine,
+        scope: &scope,
     };
     match authorize(&node.state.grants, &request, at) {
         Decision::Allowed => {}
         other => return Err(format!("capability denied: {other:?}")),
     }
 
+    let mut evidence_value = String::new();
     let digest = match engine.as_str() {
         "native" => hex_encode(&Sha256::digest(&input)),
         "openssl" => {
@@ -1277,6 +1314,11 @@ fn command_engine_run(args: &Args) -> NodeResult<String> {
                 .trim()
                 .to_string()
         }
+        "ollama" => {
+            let response = ollama_generate(&model, &String::from_utf8_lossy(&input))?;
+            evidence_value = response.clone();
+            hex_encode(&Sha256::digest(response.as_bytes()))
+        }
         _ => unreachable!(),
     };
 
@@ -1286,9 +1328,14 @@ fn command_engine_run(args: &Args) -> NodeResult<String> {
         if step.evidence.len() >= 16 {
             return Err("too many evidence entries on step 0".to_string());
         }
-        step.evidence.push(format!("engine:{engine}:sha256:{digest}"));
+        if evidence_value.is_empty() {
+            step.evidence.push(format!("engine:{engine}:sha256:{digest}"));
+        } else {
+            step.evidence.push(format!("engine:ollama:{model}:sha256:{digest}:{}", &evidence_value.chars().take(120).collect::<String>()));
+        }
         step.status = StepStatus::Completed;
         checkpoint.updated_at = at;
+        checkpoint.refresh_status();
     }
     node.state.audit.append(format!("engine-run:{engine}:{digest}").as_bytes());
     node.save()?;

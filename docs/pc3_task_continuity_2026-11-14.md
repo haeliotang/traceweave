@@ -203,3 +203,19 @@ attempt.
 The demo event was deleted afterwards; the automated test does the same.
 
 Receipt (local): `agent_os/build/pc3-calendar-20261114/receipt.json`.
+
+## Real models: two local LLMs, one task identity (2026-11-14)
+
+`engine-run --engine ollama --model MODEL` calls the local Ollama API and stores a short response
+prefix plus its SHA-256 as evidence. Two real models ran the same goal:
+
+| Model | Task | Response | Task status |
+| --- | --- | --- | --- |
+| `qwen2.5:1.5b` | task-small | `Hello.` | `completed` |
+| `qwen2.5:3b` | task-large | `Hi.` | `completed` |
+
+Both tasks kept the goal `greet the user`; authority is per model (`ollama:MODEL` scope), so the
+1.5b grant cannot run 3b (`ScopeMismatch`). `verify` passed (`88b51887…`). The automated test skips
+when Ollama is not running.
+
+Receipt (local): `agent_os/build/pc3-llm2-20261114/receipt.json`.
