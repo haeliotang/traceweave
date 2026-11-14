@@ -92,19 +92,21 @@ Track B, host-side research.
 
 ## Known gaps
 
-1. Android `TWPH3`; Argon2id is not implemented in the Android exporter.
-2. Android does not emit canonical conflict records or adapter/model allowlists.
-3. No TLS or remote transport design; HTTP is loopback research code.
-4. Cross-process locking is advisory `flock` and Unix-only; `--max-connections` (default 32) bounds
-   serving threads but each connection is still blocking.
-5. Secure Enclave keys remain blocked by entitlement, so the host uses software or non-exportable
-   Keychain key agents.
-6. Proof 1 still requires two physical Android devices.
-7. `/handoff` audit events are recorded after the handoff is built, so the served head reflects the
-   pre-request chain.
-8. `--check-protocol` is opt-in; there is no automatic fallback for peers that predate it.
-9. Pin files are unsigned JSON; validation checks shape, not authenticity.
-10. `policies_sha256` covers the boolean policy map only, not allowlists stored elsewhere.
+Each gap has a stable id for cross-references.
+
+- **G1** Android `TWPH3`; Argon2id is not implemented in the Android exporter.
+- **G2** Android does not emit canonical conflict records or adapter/model allowlists.
+- **G3** No TLS or remote transport design; HTTP is loopback research code.
+- **G4** Cross-process locking is advisory `flock` and Unix-only; `--max-connections` (default 32)
+  bounds serving threads but each connection is still blocking.
+- **G5** Secure Enclave keys remain blocked by entitlement, so the host uses software or
+  non-exportable Keychain key agents.
+- **G6** Proof 1 still requires two physical Android devices.
+- **G7** `/handoff` audit events are recorded after the handoff is built, so the served head
+  reflects the pre-request chain.
+- **G8** `--check-protocol` is opt-in; there is no automatic fallback for peers that predate it.
+- **G9** Pin files are unsigned JSON; validation checks shape, not authenticity.
+- **G10** `policies_sha256` covers the boolean policy map only, not allowlists stored elsewhere.
 
 ## Reproduce
 

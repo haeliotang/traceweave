@@ -422,6 +422,7 @@
 - 2026-10-31：内容质量实验（严格提示 vs 修复回路）——同一 10 例、grammar + 512 token：基线内容 **5/10**，加“不要复述示例/用真实日期/类型匹配”的严格提示升到 **6/10**，再加一轮“把失败项写回提示重生成”的修复后升到 **10/10**（4 例被修复）。结论：**校验 + 定向重生成**比单纯加强提示有效得多。数据 [json7_strict_prompt](../artifacts/agent_os/next_stage/json7_strict_prompt_20261031.json)、[json8_repair](../artifacts/agent_os/next_stage/json8_repair_20261031.json)。
 - 2026-10-31：**Edge 应用同步改名**——`android/` 的 Traceform 应用改为 `com.inceptless.traceweave.edge`：97 个 Java 源文件迁移、清单与签名权限、`knownCerts` 引用、跨应用调用方白名单（`com.inceptless.traceweave` / `.actionsvalidation`）、JNI 符号（11 处）、security probe 包名、以及 `scripts/` 与 `tests/` 中 62 个文件。验证：agent_os 宿主测试 58 项通过；根 pytest **597 passed / 1 failed（既有问题，见下）/ 11 skipped**。
 - 2026-11-14：**第四次全量 sweep**——策略摘要固定之后运行 `portable_verify_all.sh`：portable 38、node 109、三个演练全 PASS。状态矩阵更新；收据 `agent_os/build/verify-sweep4-20261114/receipt.json`（本地）。
+- 2026-11-14：**缺口稳定 ID**——已知缺口加上 G1…G10，便于在里程碑与问题中引用；不改语义。收据 `agent_os/build/gap-ids-20261114/receipt.json`（本地）。
 - 2026-11-14：**已知缺口清单校正**——去掉重复的「无 TLS」条目，更新连接上限、`--check-protocol` 可选、pin 文件无签名、策略摘要仅布尔等限制，共 10 条。收据 `agent_os/build/known-gaps-20261114/receipt.json`（本地）。
 - 2026-11-14：**第五次全量 sweep**——策略摘要导入校验与演练负例之后：portable 38、node 110、三个演练全 PASS。状态矩阵更新；收据 `agent_os/build/verify-sweep5-20261114/receipt.json`（本地）。
 - 2026-11-14：**演练拒绝错误策略摘要**——HTTP 演练再篡改 `expected_policies_sha256`，必须失败；加上此前的身份/链头/设备，共四类错误 pin 都覆盖。收据 `agent_os/build/policies-demo2-20261114/receipt.json`（本地）。
