@@ -4058,3 +4058,20 @@ fn recovery_accepts_a_signed_handoff() {
     assert!(!success, "post-recovery handoff must be refused: {output}");
     assert!(output.contains("revoked"), "unexpected error: {output}");
 }
+
+// --- Recovery refuses a handoff whose signer is not in the backup's identity book ---
+
+#[test]
+fn recovery_refuses_an_unenrolled_signer() {
+    let sandbox = Sandbox::new("recover-unenrolled");
+    let b_dir = sandbox.dir("b");
+    let secret = "recovery-secret-for-unenrolled-test";
+    let state = portable_state_with_memory("mem-1", "foreign state");
+    let handoff = sandbox.file("foreign.twph");
+    std::fs::write(&handoff, make_signed_handoff(9, 3000, &state)).unwrap();
+    ok(&["init", "--dir", b_dir.to_str().unwrap(), "--at", "2000", "--recovery-secret", secret]);
+    let (success, output) = node(&["recover", "--dir", b_dir.to_str().unwrap(),
+        "--in", handoff.to_str().unwrap(), "--at", "4000"]);
+    assert!(!success, "recovery must refuse an unenrolled signer: {output}");
+    assert!(output.contains("not enrolled"), "unexpected error: {output}");
+}

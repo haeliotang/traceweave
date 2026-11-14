@@ -1304,3 +1304,17 @@ The recovery secret must derive the same identity root; handoff recovery uses pl
 `TWPH1`.
 
 Receipt (local): `agent_os/build/recover-handoff-20261114/receipt.json`.
+
+## Recovery checks (2026-11-14)
+
+Before adopting a backup, `recover` verifies its audit chain and, for handoffs, that the signing
+device is enrolled in the backup's identity book.
+
+| Check | Result |
+| --- | --- |
+| Valid recovery demo | PASS |
+| Handoff signed by a foreign key | REFUSED: `backup signer is not enrolled in the backup` |
+
+Enrollment is checked, not the signer's current trust state; envelopes carry no signer.
+
+Receipt (local): `agent_os/build/recover-checks-20261114/receipt.json`.

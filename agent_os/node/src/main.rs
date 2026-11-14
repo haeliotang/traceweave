@@ -971,7 +971,7 @@ fn command_recover(args: &Args) -> NodeResult<String> {
     let sealed = bytes.len() >= 5
         && (&bytes[..5] == SEALED_HANDOFF_MAGIC || &bytes[..5] == SEALED_ARGON2_MAGIC);
     let signed_plain = bytes.len() >= 5 && &bytes[..5] == HANDOFF_MAGIC;
-    let (plaintext, _signed_by) = if sealed {
+    let (plaintext, signed_by) = if sealed {
         let (spki, _at, state) = open_sealed_handoff(&bytes, &require_passphrase(args)?)?;
         (state, Some(spki))
     } else if signed_plain {
@@ -981,6 +981,20 @@ fn command_recover(args: &Args) -> NodeResult<String> {
         (decrypt_any(&require_passphrase(args)?, &bytes)?, None)
     };
     let incoming = SubstrateState::from_bytes(&plaintext).map_err(|error| format!("backup state: {error}"))?;
+    if !incoming.audit.verify() {
+        return Err("backup audit chain does not verify".to_string());
+    }
+    if let Some(spki) = signed_by {
+        let device_fingerprint = fingerprint(&spki);
+        let entry = incoming
+            .identity
+            .as_ref()
+            .and_then(|book| book.device_for_fingerprint(&device_fingerprint));
+        let enrolled = entry.is_some();
+        if !enrolled {
+            return Err("backup signer is not enrolled in the backup".to_string());
+        }
+    }
     let revoke_others = args.optional("revoke-others") == Some("true");
     let (memories, tasks, revoked) = adopt_recovered_state(&mut node, incoming, revoke_others, at)?;
     node.save()?;
