@@ -917,3 +917,19 @@ The served handoff is `TWPH1` (signed, plaintext) over plain HTTP; this is a loo
 transport, not a remote protocol.
 
 Receipt (local): `agent_os/build/http-sync-20261114/receipt.json`.
+
+## Sealed handoffs over HTTP (2026-11-14)
+
+`serve --seal-passphrase P` returns a `TWPH3` handoff from `GET /handoff`; `sync-url --passphrase P`
+imports it.
+
+| Check | Result |
+| --- | --- |
+| serve | 1 request served on 48233, sealed |
+| sync-url | 1 memory merged |
+| `verify` | ok (`bcc74034…`) |
+
+The seal passphrase is a server CLI argument (visible in the host process list); transport remains
+loopback HTTP with a bearer token.
+
+Receipt (local): `agent_os/build/http-sealed-20261114/receipt.json`.

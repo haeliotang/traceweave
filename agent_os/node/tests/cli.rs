@@ -3391,3 +3391,43 @@ fn sync_url_pulls_a_handoff() {
     server.join().unwrap();
     assert_eq!(json(&ok(&["show", "--dir", b_dir.to_str().unwrap()]))["memories"], 1);
 }
+
+// --- sync-url can pull a sealed (TWPH3) handoff with a passphrase ---
+
+#[test]
+fn sync_url_pulls_a_sealed_handoff() {
+    use std::io::{Read, Write};
+    let sandbox = Sandbox::new("sync-url-sealed");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&["add-memory", "--dir", a_dir.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "sealed over http", "--at", "1200"]);
+    let a_key = key(&a_dir);
+    ok(&["trust", "--dir", b_dir.to_str().unwrap(), "--device-id",
+        a_key["device_id"].as_str().unwrap(), "--device-pubkey",
+        a_key["device_pubkey"].as_str().unwrap(), "--at", "1300"]);
+    let handoff = sandbox.file("a.twph3");
+    ok(&["seal-handoff", "--dir", a_dir.to_str().unwrap(), "--out", handoff.to_str().unwrap(),
+        "--passphrase", "sealed-http-pass", "--at", "1400"]);
+    let bytes = std::fs::read(&handoff).unwrap();
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut request = [0u8; 1024];
+        let _ = stream.read(&mut request);
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            bytes.len()
+        );
+        stream.write_all(header.as_bytes()).unwrap();
+        stream.write_all(&bytes).unwrap();
+    });
+    let imported = json(&ok(&["sync-url", "--dir", b_dir.to_str().unwrap(),
+        "--url", &format!("http://127.0.0.1:{port}"), "--passphrase", "sealed-http-pass"]));
+    assert_eq!(imported["imported"]["memories_merged"], 1);
+    server.join().unwrap();
+    assert_eq!(json(&ok(&["show", "--dir", b_dir.to_str().unwrap()]))["memories"], 1);
+}

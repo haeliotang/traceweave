@@ -1285,7 +1285,11 @@ fn command_serve(args: &Args) -> NodeResult<String> {
         match (method, path) {
             ("GET", "/handoff") => {
                 let node = Node::open(Path::new(args.get("dir")?))?;
-                let bytes = signed_handoff_bytes(&node, now_millis(args)?)?;
+                let at = now_millis(args)?;
+                let bytes = match args.optional("seal-passphrase") {
+                    Some(passphrase) => sealed_handoff_bytes(&node, passphrase, at)?,
+                    None => signed_handoff_bytes(&node, at)?,
+                };
                 http_write_response(&mut stream, "200 OK", "application/octet-stream", &bytes)?;
             }
             ("POST", "/handoff") => {
