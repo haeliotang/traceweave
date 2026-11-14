@@ -421,6 +421,7 @@
 - 2026-10-31：把修复回路接进应用——文稿重试时会把上次的校验失败原因写回提示（`strictPrompt(goal, memories, previousFailure)`），不再只是“再说一次”。
 - 2026-10-31：内容质量实验（严格提示 vs 修复回路）——同一 10 例、grammar + 512 token：基线内容 **5/10**，加“不要复述示例/用真实日期/类型匹配”的严格提示升到 **6/10**，再加一轮“把失败项写回提示重生成”的修复后升到 **10/10**（4 例被修复）。结论：**校验 + 定向重生成**比单纯加强提示有效得多。数据 [json7_strict_prompt](../artifacts/agent_os/next_stage/json7_strict_prompt_20261031.json)、[json8_repair](../artifacts/agent_os/next_stage/json8_repair_20261031.json)。
 - 2026-10-31：**Edge 应用同步改名**——`android/` 的 Traceform 应用改为 `com.inceptless.traceweave.edge`：97 个 Java 源文件迁移、清单与签名权限、`knownCerts` 引用、跨应用调用方白名单（`com.inceptless.traceweave` / `.actionsvalidation`）、JNI 符号（11 处）、security probe 包名、以及 `scripts/` 与 `tests/` 中 62 个文件。验证：agent_os 宿主测试 58 项通过；根 pytest **597 passed / 1 failed（既有问题，见下）/ 11 skipped**。
+- 2026-11-14：**架构文档补并发与持久化**——新增「Concurrency and durability」：线程模型、连接上限、进程内互斥、目录 flock、原子写与 fsync、effect 先落盘再记账。收据 `agent_os/build/arch-concurrency-20261114/receipt.json`（本地）。
 - 2026-11-14：**架构文档补 HTTP 与固定值**——新增「HTTP surface and trust pins」小节：端点表、统一响应头、pin 文件与时间戳护栏及其校验位置。收据 `agent_os/build/arch-http-20261114/receipt.json`（本地）。
 - 2026-11-14：**README 速览**——中英 README 在下载章节前加入「Portable Substrate 速览」：PC-0…PC-3 现状、38/107 测试、Proof H 通过、Proof 1 仍 `BLOCKED_BY_HARDWARE`、一键验收入口。收据 `agent_os/build/readme-glance-20261114/receipt.json`（本地）。
 - 2026-11-14：**第二次全量 sweep**——pin、时间戳、HTTP 加固之后再次运行 `portable_verify_all.sh`：portable 38、node 107、三个演练全 PASS。状态矩阵更新本次 sweep；收据 `agent_os/build/verify-sweep2-20261114/receipt.json`（本地）。

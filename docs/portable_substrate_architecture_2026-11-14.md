@@ -89,6 +89,20 @@ The client can pin the peer with `--expected-device-id`, `--expected-identity`,
 minutes in the future are always refused; stale handoffs are refused only when a maximum age is set,
 so historical migration still works.
 
+## Concurrency and durability
+
+`serve` accepts each connection on its own thread, bounded by `--max-connections` (32 by default).
+Read-only endpoints (`/protocol`, `/status`, `/challenge`) open the node without taking the write
+path; `/handoff` GET builds a handoff under an in-process mutex; `/handoff` POST imports under the
+same mutex. The served directory is protected by an exclusive `flock` on `.node.lock`, so a second
+`serve` or any mutating command on the same directory fails instead of racing.
+
+State is written to `state.bin.tmp.<pid>`, `fsync`-ed, renamed, and the parent directory is
+`fsync`-ed where the platform allows. `policy-history.json`, `http-audit.json`, `sync-seen.json` and
+`audit-segments.json` use the same atomic writer. Local file effects are `fsync`-ed before the effect
+is recorded as complete, narrowing the window between an external write and the state that admits
+it. Payloads, envelopes and effect bodies are plain writes.
+
 ## Explicit non-guarantees
 
 - No remote transport design (loopback HTTP only), no TLS.
