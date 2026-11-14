@@ -77,6 +77,12 @@ impl Args {
     }
 }
 
+fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let temp = path.with_extension(format!("tmp.{}", std::process::id()));
+    fs::write(&temp, bytes)?;
+    fs::rename(&temp, path)
+}
+
 fn hex_encode(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
@@ -1355,7 +1361,7 @@ fn sync_once(
             }
         }
     }
-    fs::write(&seen_path, serde_json::to_vec_pretty(&seen).map_err(|error| format!("seen: {error}"))?)
+    write_atomic(&seen_path, &serde_json::to_vec_pretty(&seen).map_err(|error| format!("seen: {error}"))?)
         .map_err(|error| format!("write seen index: {error}"))?;
     let imported = results.iter().filter(|row| row["status"] == "imported").count();
     Ok(serde_json::json!({
@@ -1526,7 +1532,7 @@ fn append_http_audit(dir: &Path, label: &str, method: &str, path: &str, remote: 
         "remote": remote,
         "body_sha256": body_sha256,
     }));
-    let _ = fs::write(&audit_path, serde_json::to_vec_pretty(&records).unwrap_or_default());
+    let _ = write_atomic(&audit_path, &serde_json::to_vec_pretty(&records).unwrap_or_default());
 }
 
 fn record_handoff_audit(cfg: &ServeConfig, label: &str, method: &str, remote: &str, body: &[u8]) {
@@ -2621,7 +2627,7 @@ fn command_policy_set(args: &Args) -> NodeResult<String> {
         Vec::new()
     };
     history.push(serde_json::json!({"at": at, "policy": name, "value": value, "reason": reason}));
-    fs::write(&path, serde_json::to_vec_pretty(&history).map_err(|error| format!("policy history: {error}"))?)
+    write_atomic(&path, &serde_json::to_vec_pretty(&history).map_err(|error| format!("policy history: {error}"))?)
         .map_err(|error| format!("write policy history: {error}"))?;
     node.save()?;
     Ok(serde_json::json!({"policy": name, "value": value, "at": at}).to_string())
@@ -2643,7 +2649,7 @@ fn command_policy_unset(args: &Args) -> NodeResult<String> {
         Vec::new()
     };
     history.push(serde_json::json!({"at": at, "policy": name, "value": null, "unset": true, "reason": reason}));
-    fs::write(&path, serde_json::to_vec_pretty(&history).map_err(|error| format!("policy history: {error}"))?)
+    write_atomic(&path, &serde_json::to_vec_pretty(&history).map_err(|error| format!("policy history: {error}"))?)
         .map_err(|error| format!("write policy history: {error}"))?;
     node.save()?;
     Ok(serde_json::json!({"policy": name, "removed": removed, "at": at}).to_string())
@@ -4359,7 +4365,7 @@ fn command_audit_import(args: &Args) -> NodeResult<String> {
         "head": head,
         "entries": chain.len(),
     }));
-    fs::write(&index_path, serde_json::to_vec_pretty(&imported).map_err(|error| format!("index: {error}"))?)
+    write_atomic(&index_path, &serde_json::to_vec_pretty(&imported).map_err(|error| format!("index: {error}"))?)
         .map_err(|error| format!("write index: {error}"))?;
     node.save()?;
     Ok(serde_json::json!({
