@@ -312,3 +312,19 @@ executes them with `{{content}}`/`{{scope}}` substitution, storing stdout as evi
 signature, allowlist, sandbox, timeout or resource limit. It is a research extension point.
 
 Receipt (local): `agent_os/build/adapters-20261114/receipt.json`.
+
+## Adapter limits (2026-11-14)
+
+Adapters can declare `timeout_ms` (default 5000), `max_output_bytes` (default 65536) and an optional
+`sha256` pin for the command file.
+
+| Check | Result |
+| --- | --- |
+| `slow.echo` (`sleep 5`, timeout 100 ms) | skipped: `timed out after 100 ms`; task `waiting_for_user`, step open, effect retryable |
+| wrong `sha256` | `capabilities` REFUSED: `command checksum does not match` |
+| normal adapter | listed with `timeout_ms` and checksum flag |
+
+**Remaining risk:** output is capped after exit, so a child that fills the pipe can still block;
+there is no sandbox, and the checksum covers only the command bytes.
+
+Receipt (local): `agent_os/build/adapter-limits-20261114/receipt.json`.

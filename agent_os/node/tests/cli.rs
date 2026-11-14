@@ -2082,3 +2082,43 @@ fn external_adapter_runs_through_run_plan() {
     assert_eq!(json(&ok(&["task", "--dir", dir.to_str().unwrap(), "--task", "task-1"]))["status"], "completed");
     assert_eq!(json(&ok(&["verify", "--dir", dir.to_str().unwrap()]))["ok"], true);
 }
+
+// --- External adapters are bounded and can be pinned by checksum ---
+
+#[test]
+fn external_adapter_timeout_and_checksum_are_enforced() {
+    let sandbox = Sandbox::new("adapter-limits");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    std::fs::write(
+        dir.join("adapters.json"),
+        r#"[{"id":"slow.echo","command":"/bin/sh","args":["-c","sleep 5"],"scopes":"text","timeout_ms":100}]"#,
+    )
+    .unwrap();
+    ok(&[
+        "add-task", "--dir", dir.to_str().unwrap(), "--task-id", "task-1",
+        "--goal", "slow adapter", "--steps", "slow.echo:text", "--at", "1100",
+    ]);
+    ok(&[
+        "authorize", "--dir", dir.to_str().unwrap(), "--task", "task-1",
+        "--capability", "slow.echo", "--scope", "text", "--ttl-ms", "600000", "--at", "1200",
+    ]);
+    let started = std::time::Instant::now();
+    let result = json(&ok(&[
+        "run-plan", "--dir", dir.to_str().unwrap(), "--task", "task-1",
+        "--content", "never", "--at", "1300",
+    ]));
+    assert!(started.elapsed() < std::time::Duration::from_secs(4), "timeout must stop the adapter");
+    assert_eq!(result["executed"].as_array().unwrap().len(), 0);
+    assert!(result["skipped"][0]["reason"].as_str().unwrap().contains("timed out"));
+
+    // A pinned checksum that does not match refuses the adapter list entirely.
+    std::fs::write(
+        dir.join("adapters.json"),
+        r#"[{"id":"bad.hash","command":"/bin/echo","sha256":"0000000000000000000000000000000000000000000000000000000000000000"}]"#,
+    )
+    .unwrap();
+    let (success, output) = node(&["capabilities", "--dir", dir.to_str().unwrap()]);
+    assert!(!success, "checksum mismatch must be refused: {output}");
+    assert!(output.contains("checksum"), "unexpected error: {output}");
+}

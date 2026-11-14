@@ -1188,6 +1188,52 @@ struct ExternalAdapter {
     args: Vec<String>,
     #[serde(default)]
     scopes: String,
+    /// Optional SHA-256 of the command file; a mismatch refuses the adapter.
+    #[serde(default)]
+    sha256: Option<String>,
+    #[serde(default = "default_adapter_timeout")]
+    timeout_ms: u64,
+    #[serde(default = "default_adapter_output")]
+    max_output_bytes: usize,
+}
+
+fn default_adapter_timeout() -> u64 { 5_000 }
+fn default_adapter_output() -> usize { 65_536 }
+
+fn run_adapter(adapter: &ExternalAdapter, args: &[String]) -> NodeResult<String> {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    let mut child = Command::new(&adapter.command)
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("adapter {} failed: {error}", adapter.id))?;
+    let start = std::time::Instant::now();
+    loop {
+        match child.try_wait().map_err(|error| format!("adapter {}: {error}", adapter.id))? {
+            Some(status) => {
+                let mut stdout = Vec::new();
+                if let Some(mut out) = child.stdout.take() {
+                    out.read_to_end(&mut stdout).map_err(|error| format!("adapter {}: {error}", adapter.id))?;
+                }
+                if !status.success() {
+                    return Err(format!("adapter {} exited with {status}", adapter.id));
+                }
+                if stdout.len() > adapter.max_output_bytes {
+                    stdout.truncate(adapter.max_output_bytes);
+                    return Ok(format!("{}…(truncated)", String::from_utf8_lossy(&stdout).trim()));
+                }
+                return Ok(String::from_utf8_lossy(&stdout).trim().to_string());
+            }
+            None if start.elapsed().as_millis() as u64 >= adapter.timeout_ms => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("adapter {} timed out after {} ms", adapter.id, adapter.timeout_ms));
+            }
+            None => std::thread::sleep(std::time::Duration::from_millis(10)),
+        }
+    }
 }
 
 fn load_adapters(dir: &Path) -> NodeResult<Vec<ExternalAdapter>> {
@@ -1201,6 +1247,13 @@ fn load_adapters(dir: &Path) -> NodeResult<Vec<ExternalAdapter>> {
     for adapter in &adapters {
         if adapter.id.is_empty() || !adapter.command.starts_with('/') {
             return Err("adapters need a non-empty id and an absolute command path".to_string());
+        }
+        if let Some(expected) = &adapter.sha256 {
+            let bytes = fs::read(&adapter.command)
+                .map_err(|error| format!("read adapter command {}: {error}", adapter.command))?;
+            if hex_encode(&Sha256::digest(&bytes)) != expected.to_ascii_lowercase() {
+                return Err(format!("adapter {} command checksum does not match", adapter.id));
+            }
         }
     }
     Ok(adapters)
@@ -1242,7 +1295,9 @@ fn command_capabilities(args: &Args) -> NodeResult<String> {
             "id": adapter.id,
             "scopes": adapter.scopes,
             "available": Path::new(&adapter.command).is_file(),
-            "external": true
+            "external": true,
+            "timeout_ms": adapter.timeout_ms,
+            "checksum": adapter.sha256.is_some()
         }));
     }
     Ok(serde_json::json!({
@@ -1563,19 +1618,7 @@ fn command_run_plan(args: &Args) -> NodeResult<String> {
                     .iter()
                     .map(|arg| arg.replace("{{content}}", &text).replace("{{scope}}", &scope))
                     .collect();
-                let output = std::process::Command::new(&adapter.command)
-                    .args(&args)
-                    .output()
-                    .map_err(|error| format!("adapter {} failed: {error}", adapter.id))?;
-                if !output.status.success() {
-                    return Err(format!(
-                        "adapter {} exited with {}: {}",
-                        adapter.id,
-                        output.status,
-                        String::from_utf8_lossy(&output.stderr).trim()
-                    ));
-                }
-                let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                let stdout = run_adapter(adapter, &args)?;
                 Ok((hex_encode(&Sha256::digest(&step_content)), Some(stdout)))
             }
         })();
