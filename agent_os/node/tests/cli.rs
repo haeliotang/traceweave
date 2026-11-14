@@ -502,7 +502,7 @@ fn signed_handoff_is_verified_against_the_enrolled_device_key() {
         "import-signed", "--dir", node_dir.to_str().unwrap(), "--in", stranger.to_str().unwrap(),
     ]);
     assert!(!success, "unenrolled key must fail: {output}");
-    assert!(output.contains("not an active device"), "unexpected error: {output}");
+    assert!(output.contains("not enrolled"), "unexpected error: {output}");
 }
 
 #[test]
