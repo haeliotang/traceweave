@@ -117,5 +117,6 @@ Or run `agent_os/scripts/portable_verify_all.sh` for both suites and all three d
 `rustup run 1.94.0 cargo` and accepts `TRACEWEAVE_RUST_TOOLCHAIN` as an override.
 
 Last full sweep (2026-11-14): portable 38, node 109, continuity/HTTP/recovery demos PASS
-(`agent_os/build/verify-sweep4-20261114/receipt.json`, local). The three
-scripts also run in the `portable-core` CI job.
+(`agent_os/build/verify-sweep4-20261114/receipt.json`, local). The HTTP demo writes a pin file
+(device, identity root, audit head, policy digest), rejects wrong identity/head/device pins, then
+pulls. The three scripts also run in the `portable-core` CI job.
