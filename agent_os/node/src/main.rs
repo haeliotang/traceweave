@@ -1235,6 +1235,7 @@ fn import_handoff_bytes(
     passphrase: Option<&str>,
     accept_incoming: bool,
     expected_device: Option<&str>,
+    expected_audit_head: Option<&str>,
 ) -> NodeResult<serde_json::Value> {
     let sealed = bytes.len() >= 5
         && (&bytes[..5] == SEALED_HANDOFF_MAGIC || &bytes[..5] == SEALED_ARGON2_MAGIC);
@@ -1264,6 +1265,19 @@ fn import_handoff_bytes(
     }
     let incoming = SubstrateState::from_bytes(&state)
         .map_err(|error| format!("incoming state: {error}"))?;
+    if let Some(expected) = expected_audit_head {
+        let actual = incoming
+            .audit
+            .entries()
+            .last()
+            .map(|entry| hex_encode(&entry.hash))
+            .unwrap_or_else(|| "0".repeat(64));
+        if !actual.eq_ignore_ascii_case(expected) {
+            return Err(format!(
+                "handoff audit head mismatch: expected {expected}, got {actual}"
+            ));
+        }
+    }
     let (memories, tasks, dropped, conflicts) =
         merge_incoming(node, &incoming, &device_id, signed_at, accept_incoming)?;
     node.save()?;
@@ -1319,7 +1333,7 @@ fn sync_once(
             results.push(serde_json::json!({"file": path.file_name().and_then(|n| n.to_str()), "status": "already_seen"}));
             continue;
         }
-        match import_handoff_bytes(node, &bytes, passphrase, accept, None) {
+        match import_handoff_bytes(node, &bytes, passphrase, accept, None, None) {
             Ok(imported) => {
                 seen.push(digest);
                 results.push(serde_json::json!({"file": path.file_name().and_then(|n| n.to_str()), "status": "imported", "result": imported}));
@@ -1503,6 +1517,24 @@ fn append_http_audit(dir: &Path, label: &str, method: &str, path: &str, remote: 
     let _ = fs::write(&audit_path, serde_json::to_vec_pretty(&records).unwrap_or_default());
 }
 
+fn record_handoff_audit(cfg: &ServeConfig, label: &str, method: &str, remote: &str, body: &[u8]) {
+    let body_digest = if body.is_empty() {
+        None
+    } else {
+        Some(hex_encode(&Sha256::digest(body)))
+    };
+    append_http_audit(&cfg.dir, label, method, "/handoff", remote, body_digest.as_deref());
+    if let Ok(mut node) = Node::open_unlocked(&cfg.dir) {
+        let peer = remote.rsplit_once(':').map(|(host, _)| host).unwrap_or(remote);
+        let payload = format!(
+            "http:{label}:{method}:/handoff:{peer}:{}",
+            body_digest.as_deref().unwrap_or("-")
+        );
+        node.state.audit.append(payload.as_bytes());
+        let _ = node.save();
+    }
+}
+
 fn handle_http_connection(
     mut stream: std::net::TcpStream,
     cfg: &ServeConfig,
@@ -1554,23 +1586,6 @@ fn handle_http_connection(
     let method = parts.next().unwrap_or("").to_string();
     let path = parts.next().unwrap_or("").to_string();
     let label = matched.as_ref().map(|(label, _)| label.clone());
-    if let (Some(label), "/handoff") = (&label, path.as_str()) {
-        let _guard = node_lock.lock().map_err(|_| "node lock poisoned".to_string())?;
-        let body_digest = if body.is_empty() {
-            None
-        } else {
-            Some(hex_encode(&Sha256::digest(&body)))
-        };
-        append_http_audit(&cfg.dir, label, &method, &path, &remote, body_digest.as_deref());
-        let mut node = Node::open_unlocked(&cfg.dir)?;
-        let peer = remote.rsplit_once(':').map(|(host, _)| host).unwrap_or(&remote);
-        let payload = format!(
-            "http:{label}:{method}:{path}:{peer}:{}",
-            body_digest.as_deref().unwrap_or("-")
-        );
-        node.state.audit.append(payload.as_bytes());
-        node.save()?;
-    }
     match (method.as_str(), path.as_str()) {
         ("GET", "/challenge") => {
             let nonce = hex_encode(&random_bytes::<32>()?);
@@ -1626,6 +1641,12 @@ fn handle_http_connection(
                 Some(passphrase) => sealed_handoff_bytes(&node, passphrase, serve_now())?,
                 None => signed_handoff_bytes(&node, serve_now())?,
             };
+            drop(_guard);
+            if let Some(label) = &label {
+                let _guard = node_lock.lock().map_err(|_| "node lock poisoned".to_string())?;
+                let _ = &_guard;
+                record_handoff_audit(cfg, label, "GET", &remote, &[]);
+            }
             let _ = http_write_response(&mut stream, "200 OK", "application/octet-stream", &bytes);
         }
         ("POST", "/handoff") => {
@@ -1664,7 +1685,16 @@ fn handle_http_connection(
                     return Ok(());
                 }
             }
-            match import_handoff_bytes(&mut node, &body, cfg.seal_passphrase.as_deref(), false, None) {
+            let imported = import_handoff_bytes(&mut node, &body, cfg.seal_passphrase.as_deref(), false, None, None);
+            drop(_guard);
+            if imported.is_ok() {
+                if let Some(label) = &label {
+                    let _guard = node_lock.lock().map_err(|_| "node lock poisoned".to_string())?;
+                    let _ = &_guard;
+                    record_handoff_audit(cfg, label, "POST", &remote, &body);
+                }
+            }
+            match imported {
                 Ok(value) => {
                     let _ = http_write_response(&mut stream, "200 OK", "application/json", value.to_string().as_bytes());
                 }
@@ -1894,6 +1924,7 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
         passphrase,
         args.optional("accept-incoming") == Some("true"),
         expected_device,
+        expected_head,
     )?;
     let mut pushed = false;
     if args.optional("push") == Some("true") {

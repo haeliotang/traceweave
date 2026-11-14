@@ -1169,8 +1169,8 @@ Receipt (local): `agent_os/build/http-audit2-20261114/receipt.json`.
 ## Canonical HTTP audit (2026-11-14)
 
 `GET`/`POST /handoff` requests append `http:<label>:<method>:<path>:<remote>:<body digest>` to the
-canonical state audit chain, in addition to the local `http-audit.json`; `/status` and `/challenge`
-are read-only and write neither.
+canonical state audit chain **after** the handoff is built or imported, so the served handoff's head
+matches what `/status` reported; `/status` and `/challenge` are read-only and write neither.
 
 | Check | Result |
 | --- | --- |
@@ -1468,3 +1468,20 @@ so a mismatching `/status` peer cannot smuggle a different signer past the pin. 
 verification remains the authority for the handoff.
 
 Receipt (local): `agent_os/build/remote-device-20261114/receipt.json`.
+
+## Handoff head cross-check (2026-11-14)
+
+`sync-url --expected-audit-head` compares the `/status` head before the request and the handoff's own
+audit head before merging (`handoff audit head mismatch`).
+
+| Check | Result |
+| --- | --- |
+| Head before serving | `df573cf7…` |
+| Import | 1 memory merged |
+| A audit entries after serving | 2 (handoff event added after building) |
+| `verify` | ok (`08400cf2…`) |
+
+The GET audit event describes the request and is recorded after the handoff is built; the cross-check
+is defense in depth on top of signature verification.
+
+Receipt (local): `agent_os/build/head-crosscheck-20261114/receipt.json`.
