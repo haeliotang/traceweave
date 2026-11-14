@@ -4459,4 +4459,7 @@ fn status_counts_effects_needing_reconciliation() {
     assert_eq!(status["retryable_effects"], 0);
     assert_eq!(status["pending_tasks"][0]["task_id"], "task-1");
     assert_eq!(status["pending_tasks"][0]["effects_needing_reconciliation"][0], "write-note");
+    let compact = json(&ok(&["status", "--dir", dir.to_str().unwrap(), "--pending-only", "true"]));
+    assert_eq!(compact["pending_tasks"][0]["task_id"], "task-1");
+    assert!(compact.get("memories").is_none());
 }

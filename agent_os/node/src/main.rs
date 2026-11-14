@@ -2192,7 +2192,7 @@ fn command_status(args: &Args) -> NodeResult<String> {
         .and_then(|bytes| serde_json::from_slice::<Vec<serde_json::Value>>(&bytes).ok())
         .map(|records| records.len())
         .unwrap_or(0);
-    Ok(serde_json::json!({
+    let value = serde_json::json!({
         "device_id": node.device_id,
         "device_fingerprint": hex_encode(&fingerprint(&node.identity.public_der())),
         "state_version": node.state.version,
@@ -2212,8 +2212,18 @@ fn command_status(args: &Args) -> NodeResult<String> {
         "active_devices": active_devices,
         "revoked_devices": revoked_devices,
         "capabilities": capability_specs().iter().filter(|spec| spec.available).count(),
-    })
-    .to_string())
+    });
+    if args.optional("pending-only") == Some("true") {
+        return Ok(serde_json::json!({
+            "state_version": value["state_version"],
+            "open_steps": value["open_steps"],
+            "retryable_effects": value["retryable_effects"],
+            "effects_needing_reconciliation": value["effects_needing_reconciliation"],
+            "pending_tasks": value["pending_tasks"],
+        })
+        .to_string());
+    }
+    Ok(value.to_string())
 }
 
 fn command_task(args: &Args) -> NodeResult<String> {
