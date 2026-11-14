@@ -838,3 +838,16 @@ the device key).
 `sign-handoff` is plaintext; use `seal-handoff` for encryption.
 
 Receipt (local): `agent_os/build/twph1-20261114/receipt.json`.
+
+## Three-node coordination (2026-11-14)
+
+| Stage | Result |
+| --- | --- |
+| A/B exchange signed handoffs | both hold 2 memories |
+| C verifies + records A's audit segment | `chain_verified: true`; C audit 1 entry |
+| A revokes B; B signs later | REFUSED: `handoff device is revoked at …` |
+| `verify` (A) | ok (`b081590e…`) |
+
+Coordination is manual (signed handoffs); there is no network sync daemon, and revocation is local.
+
+Receipt (local): `agent_os/build/three-node-20261114/receipt.json`.

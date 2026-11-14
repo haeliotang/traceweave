@@ -3208,3 +3208,57 @@ fn node_signed_handoff_imports_and_verifies() {
     assert_eq!(imported["memories_merged"], 1);
     assert_eq!(json(&ok(&["verify", "--dir", b_dir.to_str().unwrap()]))["ok"], true);
 }
+
+// --- Three nodes: bidirectional exchange, audit receipt, revocation ---
+
+#[test]
+fn three_node_exchange_converges_and_revocation_stops_it() {
+    let sandbox = Sandbox::new("three-node");
+    let a = sandbox.dir("a");
+    let b = sandbox.dir("b");
+    let c = sandbox.dir("c");
+    init(&a, "1000");
+    init(&b, "1100");
+    init(&c, "1200");
+    let a_key = key(&a);
+    let b_key = key(&b);
+    for (dir, peer) in [(&b, &a_key), (&a, &b_key)] {
+        ok(&["trust", "--dir", dir.to_str().unwrap(), "--device-id",
+            peer["device_id"].as_str().unwrap(), "--device-pubkey",
+            peer["device_pubkey"].as_str().unwrap(), "--at", "1300"]);
+    }
+    ok(&["add-memory", "--dir", a.to_str().unwrap(), "--memory-id", "mem-a",
+        "--content", "from A", "--at", "1400"]);
+    ok(&["add-memory", "--dir", b.to_str().unwrap(), "--memory-id", "mem-b",
+        "--content", "from B", "--at", "1410"]);
+
+    let a_handoff = sandbox.file("a.twph");
+    ok(&["sign-handoff", "--dir", a.to_str().unwrap(), "--out", a_handoff.to_str().unwrap(), "--at", "1500"]);
+    ok(&["import-signed", "--dir", b.to_str().unwrap(), "--in", a_handoff.to_str().unwrap()]);
+    let b_handoff = sandbox.file("b.twph");
+    ok(&["sign-handoff", "--dir", b.to_str().unwrap(), "--out", b_handoff.to_str().unwrap(), "--at", "1600"]);
+    ok(&["import-signed", "--dir", a.to_str().unwrap(), "--in", b_handoff.to_str().unwrap()]);
+
+    // Converged: both nodes hold both memories.
+    for dir in [&a, &b] {
+        let show = json(&ok(&["show", "--dir", dir.to_str().unwrap()]));
+        assert_eq!(show["memories"], 2, "node must hold both memories");
+    }
+    // C can verify and record A's audit segment without trusting it.
+    let segment = sandbox.file("a.twas");
+    ok(&["audit-export", "--dir", a.to_str().unwrap(), "--out", segment.to_str().unwrap()]);
+    let verified = json(&ok(&["audit-verify", "--in", segment.to_str().unwrap()]));
+    assert_eq!(verified["chain_verified"], true);
+    ok(&["audit-import", "--dir", c.to_str().unwrap(), "--in", segment.to_str().unwrap()]);
+    assert_eq!(json(&ok(&["status", "--dir", c.to_str().unwrap()]))["audit_entries"], 1);
+
+    // Revoke B, then B's later handoff is refused by A.
+    ok(&["revoke", "--dir", a.to_str().unwrap(), "--device-id",
+        b_key["device_id"].as_str().unwrap(), "--reason", "test", "--at", "1700"]);
+    let late = sandbox.file("b-late.twph");
+    ok(&["sign-handoff", "--dir", b.to_str().unwrap(), "--out", late.to_str().unwrap(), "--at", "1800"]);
+    let (success, output) = node(&["import-signed", "--dir", a.to_str().unwrap(), "--in", late.to_str().unwrap()]);
+    assert!(!success, "post-revocation handoff must fail: {output}");
+    assert!(output.contains("revoked"), "unexpected error: {output}");
+    assert_eq!(json(&ok(&["verify", "--dir", a.to_str().unwrap()]))["ok"], true);
+}
