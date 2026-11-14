@@ -5261,3 +5261,29 @@ fn import_signed_checks_the_state_hash() {
         "--in", handoff.to_str().unwrap(), "--expected-state-sha256", &digest]));
     assert_eq!(imported["memories_merged"], 1);
 }
+
+// --- import-sealed can pin the whole incoming state too ---
+
+#[test]
+fn import_sealed_checks_the_state_hash() {
+    let sandbox = Sandbox::new("sealed-state-pin");
+    let node_dir = sandbox.dir("node");
+    init(&node_dir, "1000");
+    ok(&["trust", "--dir", node_dir.to_str().unwrap(),
+        "--device-id", "android-1", "--device-pubkey", &hex(&fake_device_spki(9)), "--at", "2000"]);
+    let state = portable_state_with_memory("mem-1", "sealed state pin");
+    let handoff = sandbox.file("handoff.twph3");
+    std::fs::write(&handoff, make_sealed_handoff_argon2(9, "state-pass", 4000, &state)).unwrap();
+    let verified = json(&ok(&["verify-state", "--in", handoff.to_str().unwrap(),
+        "--passphrase", "state-pass"]));
+    let digest = verified["plaintext_sha256"].as_str().unwrap().to_string();
+    let (success, output) = node(&["import-sealed", "--dir", node_dir.to_str().unwrap(),
+        "--in", handoff.to_str().unwrap(), "--passphrase", "state-pass",
+        "--expected-state-sha256", &"0".repeat(64)]);
+    assert!(!success);
+    assert!(output.contains("state mismatch"), "unexpected: {output}");
+    let imported = json(&ok(&["import-sealed", "--dir", node_dir.to_str().unwrap(),
+        "--in", handoff.to_str().unwrap(), "--passphrase", "state-pass",
+        "--expected-state-sha256", &digest]));
+    assert_eq!(imported["memories_merged"], 1);
+}

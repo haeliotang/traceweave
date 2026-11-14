@@ -8,7 +8,7 @@ actually proven, what is deliberately absent, and what the next bounded pieces o
 | Layer | Evidence |
 | :--- | :--- |
 | PC-0 portable core | canonical state v5, vector-clock memories and tombstones, checkpoints, effect records, policy merge, audit chain; 39 tests including a canonical policy round-trip |
-| PC-1 reference node | headless CLI, P-256 device identity, signed and sealed handoffs, loopback HTTP serve/sync, trust pins (device id and key, identity, audit head, policy digest, max age), effect reconciliation, HTTP audit correlated to the state head, previews that name the signer and its trust state; 118 CLI tests |
+| PC-1 reference node | headless CLI, P-256 device identity, signed and sealed handoffs, loopback HTTP serve/sync, trust pins (device id and key, identity, audit head, policy digest, max age), effect reconciliation, HTTP audit correlated to the state head, previews that name the signer and its trust state; 119 CLI tests |
 | PC-2 identity and recovery | personal identity root separate from device keys, enrollment and revocation, encrypted recovery that keeps history and drops grants |
 | PC-3 task continuity | checkpoints resume on another node without replaying external effects; a changed model needs its own grant |
 | Proof H | Android → macOS continuity passed with a real Pixel archive and a Keystore-signed handoff |
@@ -20,7 +20,7 @@ One command runs both suites and all three demos:
 agent_os/scripts/portable_verify_all.sh
 ```
 
-The last full sweep was portable 39 / node 118 / three demos PASS
+The last full sweep was portable 39 / node 119 / three demos PASS
 (`agent_os/build/verify-sweep13-20261114/receipt.json`, local).
 
 ## What is deliberately absent
