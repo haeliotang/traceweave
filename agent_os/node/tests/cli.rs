@@ -4438,3 +4438,23 @@ fn policy_show_summarizes_adapter_sets() {
     assert_eq!(show["adapter_allow"], serde_json::json!(["alpha"]));
     assert_eq!(show["adapter_deny"], serde_json::json!(["beta"]));
 }
+
+// --- status surfaces effects that need reconciliation ---
+
+#[test]
+fn status_counts_effects_needing_reconciliation() {
+    let sandbox = Sandbox::new("status-effects");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    ok(&["add-task", "--dir", dir.to_str().unwrap(), "--task-id", "task-1",
+        "--goal", "effect", "--steps", "file.write:note.md", "--at", "1100"]);
+    ok(&["authorize", "--dir", dir.to_str().unwrap(), "--task", "task-1",
+        "--capability", "file.write", "--scope", "note.md", "--at", "1200"]);
+    let (success, _) = node(&["effect-execute", "--dir", dir.to_str().unwrap(),
+        "--task", "task-1", "--operation", "write-note", "--capability", "file.write",
+        "--scope", "note.md", "--content", "x", "--crash-after-write", "true", "--at", "1300"]);
+    assert!(!success, "the simulated crash must fail the command");
+    let status = json(&ok(&["status", "--dir", dir.to_str().unwrap()]));
+    assert_eq!(status["effects_needing_reconciliation"], 1);
+    assert_eq!(status["retryable_effects"], 0);
+}

@@ -2166,6 +2166,15 @@ fn command_status(args: &Args) -> NodeResult<String> {
             (active, revoked)
         })
         .unwrap_or((0, 0));
+    let mut open_steps = 0usize;
+    let mut retryable_effects = 0usize;
+    let mut effects_needing_reconciliation = 0usize;
+    for task in node.state.tasks.values() {
+        let view = task.resume_view();
+        open_steps += view.open_steps.len();
+        retryable_effects += view.retryable_effects.len();
+        effects_needing_reconciliation += view.effects_needing_reconciliation.len();
+    }
     let http_requests = fs::read(node.dir.join("http-audit.json"))
         .ok()
         .and_then(|bytes| serde_json::from_slice::<Vec<serde_json::Value>>(&bytes).ok())
@@ -2177,6 +2186,9 @@ fn command_status(args: &Args) -> NodeResult<String> {
         "state_version": node.state.version,
         "memories": live,
         "tombstones": node.state.tombstone_count(),
+        "open_steps": open_steps,
+        "retryable_effects": retryable_effects,
+        "effects_needing_reconciliation": effects_needing_reconciliation,
         "tasks": node.state.tasks.len(),
         "policies": node.state.policies,
         "grants": node.state.grants.len(),
@@ -2184,11 +2196,8 @@ fn command_status(args: &Args) -> NodeResult<String> {
         "audit_head": head,
         "conflicts": conflicts_count,
         "http_requests": http_requests,
-        "state_version": node.state.version,
         "active_devices": active_devices,
         "revoked_devices": revoked_devices,
-        "tombstones": node.state.tombstone_count(),
-        "policies": node.state.policies.clone(),
         "capabilities": capability_specs().iter().filter(|spec| spec.available).count(),
     })
     .to_string())
