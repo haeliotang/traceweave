@@ -69,10 +69,12 @@ model choices are replaceable; history migrates but authority does not.
 - Latest full sweep: `agent_os/build/verify-sweep30-20261114/receipt.json` — portable 39, node 119,
   three demos, Java TWPH3 vector, REUSE 2104/2104.
 - Track B branch: `trackb/production-export` at `f8b6b2b` (TWPH3 writer `0f06486`, policy export
-  `f0cebce`, policy editor `abc2467`, isolated variant `f8b6b2b`); local only, not merged, not pushed.
+  `f0cebce`, policy editor `abc2467`, isolated variant `f8b6b2b`); pushed 2026-11-14 as a research
+  branch (draft PR #1), not merged.
 - Frozen Track A: untouched; 0.1.5 acceptance remains `BLOCKED_BY_HARDWARE`.
 - Snapshot: `main` at `c10d85f` (before this note); Track B branch `trackb/production-export` at
-  `f8b6b2b`. Nothing is pushed; no tag or release was created.
+  `f8b6b2b`. The research branch was pushed on 2026-11-14 (draft PR #1); no tag, no release and no
+  merge into the frozen line.
 - Decisions taken 2026-11-14: isolated `applicationId` device path (done, see the device record);
   next priority TWPH3 device round-trip (done) → TRPT/1 → G2. Track B push allowed conditionally,
   no release/tag.
