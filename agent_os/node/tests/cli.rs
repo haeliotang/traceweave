@@ -4321,3 +4321,38 @@ fn adapter_allowlists_merge_across_nodes() {
         assert_eq!(policies["allow_adapter.beta"], true);
     }
 }
+
+// --- A traveling adapter deny overrides an allow ---
+
+#[test]
+fn adapter_denylist_overrides_allow_after_merge() {
+    let sandbox = Sandbox::new("denylist-merge");
+    let a = sandbox.dir("a");
+    let b = sandbox.dir("b");
+    init(&a, "1000");
+    init(&b, "1100");
+    std::fs::write(
+        a.join("adapters.json"),
+        r#"[{"id":"alpha","command":"/bin/echo","args":["{{content}}"]},{"id":"beta","command":"/bin/true"}]"#,
+    )
+    .unwrap();
+    ok(&["policy-set", "--dir", a.to_str().unwrap(), "--name", "allow_adapter.alpha",
+        "--value", "true", "--reason", "test", "--at", "1200"]);
+    ok(&["policy-set", "--dir", b.to_str().unwrap(), "--name", "deny_adapter.alpha",
+        "--value", "true", "--reason", "test", "--at", "1300"]);
+    let a_key = key(&a);
+    let b_key = key(&b);
+    for (dir, peer) in [(&b, &a_key), (&a, &b_key)] {
+        ok(&["trust", "--dir", dir.to_str().unwrap(), "--device-id",
+            peer["device_id"].as_str().unwrap(), "--device-pubkey",
+            peer["device_pubkey"].as_str().unwrap(), "--at", "1400"]);
+    }
+    let from_b = sandbox.file("b.twph");
+    ok(&["sign-handoff", "--dir", b.to_str().unwrap(), "--out", from_b.to_str().unwrap(), "--at", "1500"]);
+    ok(&["import-signed", "--dir", a.to_str().unwrap(), "--in", from_b.to_str().unwrap()]);
+    let caps = json(&ok(&["capabilities", "--dir", a.to_str().unwrap()]));
+    let ids: Vec<&str> = caps["capabilities"].as_array().unwrap().iter()
+        .map(|entry| entry["id"].as_str().unwrap()).collect();
+    assert!(!ids.contains(&"alpha"), "denied adapter must stay hidden");
+    assert!(!ids.contains(&"beta"), "allowlist still restricts other adapters");
+}

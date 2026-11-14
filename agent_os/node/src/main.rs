@@ -2535,6 +2535,14 @@ fn load_adapters(dir: &Path) -> NodeResult<(Vec<ExternalAdapter>, bool)> {
     Ok((adapters, signed))
 }
 
+fn adapter_denylist(policies: &BTreeMap<String, bool>) -> std::collections::BTreeSet<String> {
+    policies
+        .iter()
+        .filter(|(name, value)| **value && name.starts_with("deny_adapter."))
+        .map(|(name, _)| name["deny_adapter.".len()..].to_string())
+        .collect()
+}
+
 fn adapter_allowlist(policies: &BTreeMap<String, bool>) -> Option<std::collections::BTreeSet<String>> {
     let allowed: std::collections::BTreeSet<String> = policies
         .iter()
@@ -2580,8 +2588,12 @@ fn command_policy_set(args: &Args) -> NodeResult<String> {
         .strip_prefix("allow_adapter.")
         .map(|id| !id.is_empty())
         .unwrap_or(false);
-    if !known && !model_allow && !adapter_allow {
-        return Err("unknown policy name (use require_signed_adapters, strict_synthesis or allow_model.<model>)".to_string());
+    let adapter_deny = name
+        .strip_prefix("deny_adapter.")
+        .map(|id| !id.is_empty())
+        .unwrap_or(false);
+    if !known && !model_allow && !adapter_allow && !adapter_deny {
+        return Err("unknown policy name (use require_signed_adapters, strict_synthesis, allow_model.<model>, allow_adapter.<id> or deny_adapter.<id>)".to_string());
     }
     let value = args.get("value")?.parse::<bool>().map_err(|_| "--value must be true or false".to_string())?;
     let at = now_millis(args)?;
@@ -2710,11 +2722,16 @@ fn command_capabilities(args: &Args) -> NodeResult<String> {
     let allowed_adapters = dir_state
         .as_ref()
         .and_then(|state| adapter_allowlist(&state.policies));
+    let denied_adapters = dir_state
+        .as_ref()
+        .map(|state| adapter_denylist(&state.policies))
+        .unwrap_or_default();
     for adapter in adapters.into_iter().filter(|adapter| {
-        allowed_adapters
-            .as_ref()
-            .map(|allowed| allowed.contains(&adapter.id))
-            .unwrap_or(true)
+        !denied_adapters.contains(&adapter.id)
+            && allowed_adapters
+                .as_ref()
+                .map(|allowed| allowed.contains(&adapter.id))
+                .unwrap_or(true)
     }) {
         capabilities.push(serde_json::json!({
             "id": adapter.id,
@@ -2952,13 +2969,15 @@ fn command_run_plan(args: &Args) -> NodeResult<String> {
         };
         let (adapters, _) = load_adapters(&node.dir)?;
         let allowed_adapters = adapter_allowlist(&node.state.policies);
+        let denied_adapters = adapter_denylist(&node.state.policies);
         let adapter = adapters
             .iter()
             .filter(|adapter| {
-                allowed_adapters
-                    .as_ref()
-                    .map(|allowed| allowed.contains(&adapter.id))
-                    .unwrap_or(true)
+                !denied_adapters.contains(&adapter.id)
+                    && allowed_adapters
+                        .as_ref()
+                        .map(|allowed| allowed.contains(&adapter.id))
+                        .unwrap_or(true)
             })
             .find(|adapter| adapter.id == capability)
             .cloned();
