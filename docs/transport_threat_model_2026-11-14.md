@@ -67,6 +67,9 @@ change state.
 9. **Stolen device**: revocation is honoured at the next handshake; already-issued handoffs are
    rejected by `signed_at` against `revoked_at` (already implemented).
 
+A companion message-level draft (envelopes, flow, errors, versioning, test vectors) is in
+[the transport protocol draft](transport_protocol_draft_2026-11-14.md).
+
 ## Test matrix for the future implementation
 
 | Test | Expectation |
