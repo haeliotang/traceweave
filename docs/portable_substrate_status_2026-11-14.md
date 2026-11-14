@@ -39,6 +39,7 @@ Track B, host-side research.
 | loopback HTTP transport + tokens + challenges | done | `serve`, `sync-url`, `--max-connections` |
 | pinned remote/device/head checks | done | `--expected-device-id`, `--expected-audit-head` |
 | pinned identity root | done | `--expected-identity` |
+| policy digest in status | done | `policies_sha256` (CLI + HTTP) |
 | handoff timestamp guards | done | future always refused; `--max-age-ms` opt-in |
 | pins from one JSON file | done | `--pin-file`, versioned and validated |
 | sealed push and read-only status | done | `sealed_push_is_accepted`, `sync_url_pins_the_remote_audit_head` |

@@ -1814,6 +1814,8 @@ fn handle_http_connection(
                     "device_fingerprint": node.fingerprint_hex(),
                     "identity_fingerprint": hex_encode(&fingerprint(&node.identity.public_der())),
                     "memories": node.state.memories.len(),
+                    "policies": node.state.policies,
+                    "policies_sha256": policies_digest(&node.state.policies),
                     "tasks": node.state.tasks.len(),
                     "state_version": node.state.version,
                     "audit_head": audit_head,
@@ -2290,6 +2292,11 @@ fn command_task_list(args: &Args) -> NodeResult<String> {
     Ok(serde_json::json!({"tasks": tasks, "count": tasks.len()}).to_string())
 }
 
+fn policies_digest(policies: &BTreeMap<String, bool>) -> String {
+    let bytes = serde_json::to_vec(policies).unwrap_or_default();
+    hex_encode(&Sha256::digest(&bytes))
+}
+
 fn pending_summary(
     state: &SubstrateState,
 ) -> (usize, usize, usize, Vec<serde_json::Value>) {
@@ -2381,6 +2388,7 @@ fn command_status(args: &Args) -> NodeResult<String> {
         "pending_tasks": pending_tasks,
         "tasks": node.state.tasks.len(),
         "policies": node.state.policies,
+        "policies_sha256": policies_digest(&node.state.policies),
         "grants": node.state.grants.len(),
         "audit_entries": node.state.audit.len(),
         "audit_head": head,

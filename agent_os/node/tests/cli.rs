@@ -4589,6 +4589,7 @@ fn status_separates_device_and_identity_fingerprints() {
     let key = key(&dir);
     assert_eq!(status["device_fingerprint"].as_str().unwrap(), key["device_fingerprint"].as_str().unwrap());
     assert_eq!(status["identity_fingerprint"].as_str().unwrap().len(), 64);
+    assert_eq!(status["policies_sha256"].as_str().unwrap().len(), 64);
     assert_ne!(status["device_fingerprint"], status["identity_fingerprint"]);
 }
 
