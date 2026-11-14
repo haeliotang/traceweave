@@ -89,3 +89,7 @@ not share internal databases.
 `traceweave-node protocol` prints the wire contracts this node implements (state format, envelopes,
 handoffs, audit segments, features and capability ids) so other adapters can check compatibility
 without reading the source.
+
+## Status
+
+See [portable_substrate_status_2026-11-14.md](portable_substrate_status_2026-11-14.md) for the PC-0…PC-3 status matrix, Android parity and known gaps.

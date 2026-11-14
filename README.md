@@ -139,7 +139,7 @@ and the new **Proof H** (Android ↔ macOS memory continuity) are in
 
 Two tracks keep the release honest: **Track A** is the frozen 0.1.5 release candidate — it only
 accepts fixes for critical Proof 1 defects and its acceptance stays `BLOCKED_BY_HARDWARE` until
-two Android devices run it; **Track B** is the Portable Substrate research line ([architecture](docs/portable_substrate_architecture_2026-11-14.md)), which must not
+two Android devices run it; **Track B** is the Portable Substrate research line ([architecture](docs/portable_substrate_architecture_2026-11-14.md), [status](docs/portable_substrate_status_2026-11-14.md)), which must not
 change the frozen database, wire protocol or release status.
 
 ---
