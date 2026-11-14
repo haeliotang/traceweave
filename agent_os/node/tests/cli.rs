@@ -4546,6 +4546,8 @@ fn serve_protocol_endpoint() {
     assert_eq!(value["state_format_version"], 5);
     assert_eq!(value["http_protocol_version"], 1);
     assert_eq!(value["handoffs"], serde_json::json!(["TWPH1", "TWPH2", "TWPH3"]));
+    assert!(value["trust_pins"].as_array().unwrap().iter().any(|pin| pin == "policies_sha256"));
+    assert!(value["http_response_headers"].as_array().unwrap().iter().any(|h| h == "Cache-Control: no-store"));
     let _ = child.kill();
     let _ = child.wait();
 }

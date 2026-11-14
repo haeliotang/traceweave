@@ -3001,8 +3001,13 @@ fn protocol_value() -> serde_json::Value {
             "signed-http-challenge",
             "device-bound-tokens",
             "recovery-identity-root",
-            "atomic-state-save"
+            "atomic-state-save",
+            "policy-digest",
+            "trust-pins",
+            "timestamp-guards"
         ],
+        "trust_pins": ["device", "identity", "audit_head", "policies_sha256", "max_age_ms"],
+        "http_response_headers": ["Cache-Control: no-store", "X-Content-Type-Options: nosniff"],
         "capabilities": capabilities,
     })
 }
