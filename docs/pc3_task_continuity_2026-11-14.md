@@ -1393,3 +1393,17 @@ current `policies` map alongside the existing counts.
 The summary is read from the atomic snapshot; policies are a map, not history.
 
 Receipt (local): `agent_os/build/status-summary-20261114/receipt.json`.
+
+## Audit head in verify-state (2026-11-14)
+
+`verify-state` now reports `audit_head`, so an offline envelope can be compared with `status`.
+
+| Check | Value |
+| --- | --- |
+| audit entries | 1 |
+| audit head | `df573cf7…` (matches `status`) |
+| state version | 5 |
+
+The head comes from the envelope, not a live node; it does not prove provenance.
+
+Receipt (local): `agent_os/build/verify-state-head-20261114/receipt.json`.

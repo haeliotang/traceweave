@@ -3971,6 +3971,7 @@ fn command_verify_state(args: &Args) -> NodeResult<String> {
         .keys()
         .filter(|id| !state.is_tombstoned(id))
         .count();
+    let audit_head = state.audit.entries().last().map(|entry| hex_encode(&entry.hash));
     let device = spki.as_ref().and_then(|spki| {
         let fingerprint = fingerprint(spki);
         Some(serde_json::json!({
@@ -4004,6 +4005,7 @@ fn command_verify_state(args: &Args) -> NodeResult<String> {
         "policies": state.policies,
         "audit_entries": state.audit.len(),
         "audit_verified": state.audit.verify(),
+        "audit_head": audit_head,
         "signed": signed,
         "signed_at": signed_at,
         "device": device,

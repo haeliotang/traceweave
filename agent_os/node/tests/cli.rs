@@ -3133,6 +3133,7 @@ fn verify_state_checks_an_envelope_offline() {
     assert_eq!(info["tombstones"], 1);
     assert_eq!(info["tasks"], 1);
     assert_eq!(info["audit_verified"], true);
+    assert_eq!(info["audit_head"].as_str().unwrap().len(), 64);
     assert_eq!(info["signed"], false);
 
     let (success, output) = node(&["verify-state", "--in", envelope.to_str().unwrap(),
