@@ -30,8 +30,8 @@ traceweave-node merge-state  --dir D --in STATE.bin --from-device ID --signed-at
 traceweave-node serve    --dir D --port P --token T [--require-device true] [--io-timeout-seconds N] [--max-body-bytes N] [--max-connections N] (or --token-env NAME / --token-file PATH / --tokens LIST / --tokens-file PATH (label:token)) [--once true] [--seal-passphrase TEXT]
 traceweave-node sync-url --dir D --url http://127.0.0.1:P --token T (or --token-env NAME / --token-file PATH / --tokens LIST / --tokens-file PATH (label:token)) [--sign-requests true] [--push true] [--check-protocol true] [--expected-device-id ID] [--expected-identity HEX] [--expected-audit-head HEX] [--max-age-ms N] [--pin-file FILE] [--accept-incoming true]
 traceweave-node sync     --dir D --mailbox DIR [--passphrase TEXT] [--watch true --interval-seconds N --max-runs N] [--publish true]
-traceweave-node import-signed --dir D --in HANDOFF.twph [--max-age-ms N] [--expected-policies-sha256 HEX]
-traceweave-node import-sealed  --dir D --in HANDOFF.twph --passphrase TEXT [--max-age-ms N] [--expected-policies-sha256 HEX]
+traceweave-node import-signed --dir D --in HANDOFF.twph [--max-age-ms N] [--expected-policies-sha256 HEX] [--expected-device-pubkey HEX]
+traceweave-node import-sealed  --dir D --in HANDOFF.twph --passphrase TEXT [--max-age-ms N] [--expected-policies-sha256 HEX] [--expected-device-pubkey HEX]
 traceweave-node task     --dir D --task ID
 traceweave-node set-payload --dir D --task ID --index N --text TEXT
 traceweave-node authorize --dir D --task ID --capability C --scope S [--agent A] [--ttl-ms N]
@@ -165,6 +165,7 @@ traceweave-node sync-url --dir B --url http://127.0.0.1:PORT --token TOKEN \
   "version": 1,
   "max_age_ms": 60000,
   "expected_device_id": "node-…",
+  "expected_device_pubkey": "<even-length hex SPKI>",
   "expected_identity": "<64 hex identity-root fingerprint>",
   "expected_audit_head": "<64 hex audit head>",
   "expected_policies_sha256": "<64 hex policy digest>"
@@ -189,6 +190,7 @@ and cross-checked again inside the handoff import.
 | `token is bound to another device` | token label is pinned to a different device id | issue a token for that device or drop the binding |
 | `handoff device is not enrolled` | the signing device is not in the identity book | `trust` the device first |
 | `handoff signer mismatch` | `--expected-device-id` differs from the signer | use the pinned device id or drop the pin |
+| `handoff device key mismatch` | `--expected-device-pubkey` differs from the signer key | check the enrolled SPKI |
 | `handoff identity mismatch` | `--expected-identity` differs from the state root | check that both nodes belong to the same personal identity |
 | `handoff audit head mismatch` | `--expected-audit-head` differs from the served head | re-pin after the peer's last write |
 | `remote policies mismatch` / `policies mismatch` | `--expected-policies-sha256` differs from `/status` or the handoff | re-pin after a policy change |

@@ -31,7 +31,7 @@ Track B, host-side research.
 
 | Item | Status | Evidence |
 | --- | --- | --- |
-| headless node binary | done | `agent_os/node`, 110 tests |
+| headless node binary | done | `agent_os/node`, 111 tests |
 | device key signing (file / Keychain / agent / Secret Service) | done | `key`, `sign-handoff`, `seal-handoff` |
 | encrypted state envelopes (`TWPN1/2`) | done | `export --kdf argon2` |
 | signed / sealed handoffs (`TWPH1/2/3`) | done | `sign-handoff`, `seal-handoff`, `import-*` |
@@ -39,6 +39,7 @@ Track B, host-side research.
 | loopback HTTP transport + tokens + challenges | done | `serve`, `sync-url`, `--max-connections` |
 | pinned remote/device/head checks | done | `--expected-device-id`, `--expected-audit-head` |
 | pinned identity root | done | `--expected-identity` |
+| pinned device public key | done | `--expected-device-pubkey` |
 | policy digest in status | done | `policies_sha256` (CLI + HTTP) |
 | pinned policy digest | done | `--expected-policies-sha256` |
 | handoff timestamp guards | done | future always refused; `--max-age-ms` opt-in |
@@ -122,7 +123,7 @@ agent_os/scripts/portable_recovery_demo.sh
 Or run `agent_os/scripts/portable_verify_all.sh` for both suites and all three demos; it prefers
 `rustup run 1.94.0 cargo` and accepts `TRACEWEAVE_RUST_TOOLCHAIN` as an override.
 
-Last full sweep (2026-11-14): portable 39, node 110, continuity/HTTP/recovery demos PASS
+Last full sweep (2026-11-14): portable 39, node 111, continuity/HTTP/recovery demos PASS
 (`agent_os/build/verify-sweep8-20261114/receipt.json`, local). The HTTP demo writes a pin file
 (device, identity root, audit head, policy digest), rejects wrong identity/head/device/policy pins,
 then pulls. The three scripts also run in the `portable-core` CI job.

@@ -1275,6 +1275,7 @@ fn import_handoff_bytes(
     passphrase: Option<&str>,
     accept_incoming: bool,
     expected_device: Option<&str>,
+    expected_device_pubkey: Option<&str>,
     expected_audit_head: Option<&str>,
     expected_identity: Option<&str>,
     max_age_ms: Option<&str>,
@@ -1305,6 +1306,12 @@ fn import_handoff_bytes(
             return Err(format!(
                 "handoff signer mismatch: expected {expected}, got {device_id}"
             ));
+        }
+    }
+    if let Some(expected) = expected_device_pubkey {
+        let actual = hex_encode(&spki);
+        if !actual.eq_ignore_ascii_case(expected) {
+            return Err(format!("handoff device key mismatch: expected {expected}, got {actual}"));
         }
     }
     let incoming = SubstrateState::from_bytes(&state)
@@ -1407,7 +1414,7 @@ fn sync_once(
             results.push(serde_json::json!({"file": path.file_name().and_then(|n| n.to_str()), "status": "already_seen"}));
             continue;
         }
-        match import_handoff_bytes(node, &bytes, passphrase, accept, None, None, None, None, None) {
+        match import_handoff_bytes(node, &bytes, passphrase, accept, None, None, None, None, None, None) {
             Ok(imported) => {
                 seen.push(digest);
                 results.push(serde_json::json!({"file": path.file_name().and_then(|n| n.to_str()), "status": "imported", "result": imported}));
@@ -1775,7 +1782,7 @@ fn handle_http_connection(
                     return Ok(());
                 }
             }
-            let imported = import_handoff_bytes(&mut node, &body, cfg.seal_passphrase.as_deref(), false, None, None, None, None, None);
+            let imported = import_handoff_bytes(&mut node, &body, cfg.seal_passphrase.as_deref(), false, None, None, None, None, None, None);
             drop(_guard);
             if imported.is_ok() {
                 if let Some(label) = &label {
@@ -2023,7 +2030,7 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
                 serde_json::from_slice(&bytes).map_err(|error| format!("pin file: {error}"))?;
             let object = value.as_object().ok_or("pin file must be a JSON object")?;
             for (key, item) in object {
-                if !matches!(key.as_str(), "version" | "max_age_ms" | "expected_device_id" | "expected_identity" | "expected_audit_head" | "expected_policies_sha256") {
+                if !matches!(key.as_str(), "version" | "max_age_ms" | "expected_device_id" | "expected_device_pubkey" | "expected_identity" | "expected_audit_head" | "expected_policies_sha256") {
                     return Err(format!("unknown pin key: {key}"));
                 }
                 if key == "version" {
@@ -2044,6 +2051,11 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
                 {
                     return Err(format!("pin {key} must be 64 hex characters"));
                 }
+                if key == "expected_device_pubkey"
+                    && (text.is_empty() || text.len() % 2 != 0 || !text.chars().all(|c| c.is_ascii_hexdigit()))
+                {
+                    return Err("pin expected_device_pubkey must be even-length hex".to_string());
+                }
             }
             Some(value)
         }
@@ -2052,6 +2064,9 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
     let pin_str = |key: &str| pin.as_ref().and_then(|value| value[key].as_str());
     let expected_head = args.optional("expected-audit-head").or_else(|| pin_str("expected_audit_head"));
     let expected_device = args.optional("expected-device-id").or_else(|| pin_str("expected_device_id"));
+    let expected_device_pubkey = args
+        .optional("expected-device-pubkey")
+        .or_else(|| pin_str("expected_device_pubkey"));
     let expected_identity = args.optional("expected-identity").or_else(|| pin_str("expected_identity"));
     let expected_policies = args
         .optional("expected-policies-sha256")
@@ -2141,6 +2156,7 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
         passphrase,
         args.optional("accept-incoming") == Some("true"),
         expected_device,
+        expected_device_pubkey,
         expected_head,
         expected_identity,
         expected_max_age.as_deref(),
@@ -2265,6 +2281,12 @@ fn command_import_sealed(args: &Args) -> NodeResult<String> {
     ensure_handoff_device_active(identity_book.as_ref(), &device_id, signed_at)?;
     let incoming = SubstrateState::from_bytes(&state)
         .map_err(|error| format!("incoming state: {error}"))?;
+    if let Some(expected) = args.optional("expected-device-pubkey") {
+        let actual = hex_encode(&spki);
+        if !actual.eq_ignore_ascii_case(expected) {
+            return Err(format!("device key mismatch: expected {expected}, got {actual}"));
+        }
+    }
     let (identity_fingerprint, identity_matches) = identity_match_fields(&node, &incoming);
     if let Some(expected) = args.optional("expected-policies-sha256") {
         let actual = policies_digest(&incoming.policies);
@@ -4205,6 +4227,12 @@ fn command_import_signed(args: &Args) -> NodeResult<String> {
     ensure_fresh_signed_at(signed_at, args.optional("max-age-ms"))?;
     let incoming = SubstrateState::from_bytes(&state_bytes)
         .map_err(|error| format!("incoming state: {error}"))?;
+    if let Some(expected) = args.optional("expected-device-pubkey") {
+        let actual = hex_encode(&spki);
+        if !actual.eq_ignore_ascii_case(expected) {
+            return Err(format!("device key mismatch: expected {expected}, got {actual}"));
+        }
+    }
     let (identity_fingerprint, identity_matches) = identity_match_fields(&node, &incoming);
     if let Some(expected) = args.optional("expected-policies-sha256") {
         let actual = policies_digest(&incoming.policies);

@@ -4922,3 +4922,24 @@ fn import_signed_checks_the_policy_digest() {
         "--in", handoff.to_str().unwrap(), "--expected-policies-sha256", &digest]));
     assert_eq!(imported["memories_merged"], 1);
 }
+
+// --- import-signed can pin the signer's public key ---
+
+#[test]
+fn import_signed_checks_the_device_public_key() {
+    let sandbox = Sandbox::new("signed-device-key");
+    let node_dir = sandbox.dir("node");
+    init(&node_dir, "1000");
+    ok(&["trust", "--dir", node_dir.to_str().unwrap(),
+        "--device-id", "android-1", "--device-pubkey", &hex(&fake_device_spki(9)), "--at", "2000"]);
+    let state = portable_state_with_memory("mem-1", "key pinned");
+    let handoff = sandbox.file("handoff.twph");
+    std::fs::write(&handoff, make_signed_handoff(9, 4000, &state)).unwrap();
+    let (success, output) = node(&["import-signed", "--dir", node_dir.to_str().unwrap(),
+        "--in", handoff.to_str().unwrap(), "--expected-device-pubkey", &hex(&fake_device_spki(11))]);
+    assert!(!success);
+    assert!(output.contains("device key mismatch"), "unexpected: {output}");
+    let imported = json(&ok(&["import-signed", "--dir", node_dir.to_str().unwrap(),
+        "--in", handoff.to_str().unwrap(), "--expected-device-pubkey", &hex(&fake_device_spki(9))]));
+    assert_eq!(imported["memories_merged"], 1);
+}
