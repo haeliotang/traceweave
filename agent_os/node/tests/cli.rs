@@ -4207,3 +4207,43 @@ fn status_reports_substrate_summary() {
     assert_eq!(status["active_devices"], 1);
     assert_eq!(status["revoked_devices"], 0);
 }
+
+// --- sync-url can pin the remote audit head before importing ---
+
+#[test]
+fn sync_url_pins_the_remote_audit_head() {
+    let sandbox = Sandbox::new("remote-head");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&["add-memory", "--dir", a_dir.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "pinned", "--at", "1200"]);
+    let a_key = key(&a_dir);
+    ok(&["trust", "--dir", b_dir.to_str().unwrap(), "--device-id",
+        a_key["device_id"].as_str().unwrap(), "--device-pubkey",
+        a_key["device_pubkey"].as_str().unwrap(), "--at", "1300"]);
+    let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
+        .args(["serve", "--dir", a_dir.to_str().unwrap(), "--port", &port.to_string(),
+            "--tokens", "client:token-head-123456"])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let head = json(&ok(&["status", "--dir", a_dir.to_str().unwrap()]))["audit_head"]
+        .as_str().unwrap().to_string();
+    let (success, output) = node(&["sync-url", "--dir", b_dir.to_str().unwrap(),
+        "--url", &format!("http://127.0.0.1:{port}"), "--token", "token-head-123456",
+        "--expected-audit-head", &"1".repeat(64)]);
+    assert!(!success, "wrong remote head must fail: {output}");
+    assert!(output.contains("remote audit head mismatch"), "unexpected error: {output}");
+    assert_eq!(json(&ok(&["show", "--dir", b_dir.to_str().unwrap()]))["memories"], 0);
+    let imported = json(&ok(&["sync-url", "--dir", b_dir.to_str().unwrap(),
+        "--url", &format!("http://127.0.0.1:{port}"), "--token", "token-head-123456",
+        "--expected-audit-head", &head]));
+    assert_eq!(imported["imported"]["memories_merged"], 1);
+    let _ = child.kill();
+    let _ = child.wait();
+}

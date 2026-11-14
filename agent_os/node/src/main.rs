@@ -1554,14 +1554,16 @@ fn handle_http_connection(
             Some(hex_encode(&Sha256::digest(&body)))
         };
         append_http_audit(&cfg.dir, label, &method, &path, &remote, body_digest.as_deref());
-        let mut node = Node::open_unlocked(&cfg.dir)?;
-        let peer = remote.rsplit_once(':').map(|(host, _)| host).unwrap_or(&remote);
-        let payload = format!(
-            "http:{label}:{method}:{path}:{peer}:{}",
-            body_digest.as_deref().unwrap_or("-")
-        );
-        node.state.audit.append(payload.as_bytes());
-        node.save()?;
+        if path == "/handoff" {
+            let mut node = Node::open_unlocked(&cfg.dir)?;
+            let peer = remote.rsplit_once(':').map(|(host, _)| host).unwrap_or(&remote);
+            let payload = format!(
+                "http:{label}:{method}:{path}:{peer}:{}",
+                body_digest.as_deref().unwrap_or("-")
+            );
+            node.state.audit.append(payload.as_bytes());
+            node.save()?;
+        }
     }
     match (method.as_str(), path.as_str()) {
         ("GET", "/challenge") => {
@@ -1668,11 +1670,18 @@ fn handle_http_connection(
         ("GET", "/status") => {
             let _guard = node_lock.lock().map_err(|_| "node lock poisoned".to_string())?;
             let node = Node::open_unlocked(&cfg.dir)?;
+            let audit_head = node
+                .state
+                .audit
+                .entries()
+                .last()
+                .map(|entry| hex_encode(&entry.hash));
             let value = serde_json::json!({
                 "device_id": node.device_id,
                 "memories": node.state.memories.len(),
                 "tasks": node.state.tasks.len(),
                 "state_version": node.state.version,
+                "audit_head": audit_head,
             });
             let _ = http_write_response(&mut stream, "200 OK", "application/json", value.to_string().as_bytes());
         }
@@ -1829,6 +1838,21 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
             "X-Traceweave-Device: {}\r\nX-Traceweave-Nonce: {nonce}\r\nX-Traceweave-Signature: {signature}\r\n",
             node.device_id
         );
+    }
+    if let Some(expected) = args.optional("expected-audit-head") {
+        let mut probe = std::net::TcpStream::connect(host_port).map_err(|error| format!("connect: {error}"))?;
+        probe.set_read_timeout(Some(std::time::Duration::from_secs(30))).ok();
+        let request = format!("GET /status HTTP/1.1\r\nHost: {host_port}\r\nX-Traceweave-Protocol: {HTTP_PROTOCOL_VERSION}\r\n{auth}Connection: close\r\n\r\n");
+        probe.write_all(request.as_bytes()).map_err(|error| format!("send: {error}"))?;
+        let mut response = Vec::new();
+        probe.read_to_end(&mut response).map_err(|error| format!("read: {error}"))?;
+        let split = response.windows(4).position(|window| window == b"\r\n\r\n").ok_or("bad status response")?;
+        let value: serde_json::Value = serde_json::from_slice(&response[split + 4..])
+            .map_err(|error| format!("status json: {error}"))?;
+        let actual = value["audit_head"].as_str().unwrap_or("");
+        if !actual.eq_ignore_ascii_case(expected) {
+            return Err(format!("remote audit head mismatch: expected {expected}, got {actual}"));
+        }
     }
     let mut stream = std::net::TcpStream::connect(host_port).map_err(|error| format!("connect: {error}"))?;
     stream.set_read_timeout(Some(std::time::Duration::from_secs(30))).ok();

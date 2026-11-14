@@ -1168,8 +1168,9 @@ Receipt (local): `agent_os/build/http-audit2-20261114/receipt.json`.
 
 ## Canonical HTTP audit (2026-11-14)
 
-Authorized HTTP requests now append `http:<label>:<method>:<path>:<remote>:<body digest>` to the
-canonical state audit chain, in addition to the local `http-audit.json`.
+`GET`/`POST /handoff` requests append `http:<label>:<method>:<path>:<remote>:<body digest>` to the
+canonical state audit chain, in addition to the local `http-audit.json`; `/status` and `/challenge`
+only update the local file.
 
 | Check | Result |
 | --- | --- |
@@ -1421,3 +1422,18 @@ match.
 The expected head must be distributed out of band; pinning proves chain continuity, not provenance.
 
 Receipt (local): `agent_os/build/expected-head-20261114/receipt.json`.
+
+## Pinning the remote audit head (2026-11-14)
+
+`sync-url --expected-audit-head HEX` first reads `/status` and refuses to import when the remote head
+differs.
+
+| Check | Result |
+| --- | --- |
+| Wrong head | REFUSED before import; local memories 0 |
+| Correct head | 1 memory merged |
+| `verify` | ok (`e195e42c…`) |
+
+The head comes from `/status` with the same token, not from the handoff itself.
+
+Receipt (local): `agent_os/build/remote-head-20261114/receipt.json`.
