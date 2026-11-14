@@ -1267,12 +1267,28 @@ fn run_adapter(adapter: &ExternalAdapter, args: &[String]) -> NodeResult<String>
     Ok(text)
 }
 
-fn load_adapters(dir: &Path) -> NodeResult<Vec<ExternalAdapter>> {
+fn load_adapters(dir: &Path) -> NodeResult<(Vec<ExternalAdapter>, bool)> {
     let path = dir.join("adapters.json");
     if !path.exists() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), false));
     }
     let bytes = fs::read(&path).map_err(|error| format!("read adapters.json: {error}"))?;
+    let signature_path = dir.join("adapters.sig");
+    let mut signed = false;
+    if signature_path.exists() {
+        let signature = fs::read(&signature_path).map_err(|error| format!("read adapters.sig: {error}"))?;
+        let state_bytes = fs::read(dir.join("state.bin")).map_err(|error| format!("read state: {error}"))?;
+        let state = SubstrateState::from_bytes(&state_bytes).map_err(|error| format!("state: {error}"))?;
+        let root = state
+            .identity
+            .as_ref()
+            .and_then(|book| book.current_root())
+            .ok_or("signed adapters need an identity root")?;
+        if !verify_der(&root.pubkey, &bytes, &signature) {
+            return Err("adapters.sig does not verify against the identity root".to_string());
+        }
+        signed = true;
+    }
     let adapters: Vec<ExternalAdapter> =
         serde_json::from_slice(&bytes).map_err(|error| format!("adapters.json: {error}"))?;
     for adapter in &adapters {
@@ -1287,7 +1303,7 @@ fn load_adapters(dir: &Path) -> NodeResult<Vec<ExternalAdapter>> {
             }
         }
     }
-    Ok(adapters)
+    Ok((adapters, signed))
 }
 
 struct CapabilitySpec {
@@ -1312,6 +1328,21 @@ fn capability_available(id: &str) -> bool {
     capability_specs().iter().any(|spec| spec.id == id && spec.available)
 }
 
+fn command_sign_adapters(args: &Args) -> NodeResult<String> {
+    let mut node = Node::open(Path::new(args.get("dir")?))?;
+    let bytes = fs::read(node.dir.join("adapters.json"))
+        .map_err(|error| format!("read adapters.json: {error}"))?;
+    // Parse first so a malformed manifest is never signed.
+    let _: Vec<ExternalAdapter> =
+        serde_json::from_slice(&bytes).map_err(|error| format!("adapters.json: {error}"))?;
+    let signature = node.identity.sign(&bytes)?;
+    fs::write(node.dir.join("adapters.sig"), &signature)
+        .map_err(|error| format!("write adapters.sig: {error}"))?;
+    node.state.audit.append(b"signed-adapters");
+    node.save()?;
+    Ok(serde_json::json!({"signed": true, "bytes": bytes.len(), "signature_bytes": signature.len()}).to_string())
+}
+
 fn command_capabilities(args: &Args) -> NodeResult<String> {
     let _ = args;
     let mut capabilities: Vec<serde_json::Value> = capability_specs()
@@ -1320,7 +1351,7 @@ fn command_capabilities(args: &Args) -> NodeResult<String> {
             serde_json::json!({"id": spec.id, "scopes": spec.scopes, "available": spec.available})
         })
         .collect();
-    let adapters = load_adapters(Path::new(args.get("dir")?))?;
+    let (adapters, adapters_signed) = load_adapters(Path::new(args.get("dir")?))?;
     for adapter in adapters {
         capabilities.push(serde_json::json!({
             "id": adapter.id,
@@ -1328,7 +1359,8 @@ fn command_capabilities(args: &Args) -> NodeResult<String> {
             "available": Path::new(&adapter.command).is_file(),
             "external": true,
             "timeout_ms": adapter.timeout_ms,
-            "checksum": adapter.sha256.is_some()
+            "checksum": adapter.sha256.is_some(),
+            "signed": adapters_signed,
         }));
     }
     Ok(serde_json::json!({
@@ -1537,7 +1569,7 @@ fn command_run_plan(args: &Args) -> NodeResult<String> {
             let step = &node.state.tasks[&task_id].steps[index as usize];
             (step.capability.clone(), step.scope.clone())
         };
-        let adapters = load_adapters(&node.dir)?;
+        let (adapters, _) = load_adapters(&node.dir)?;
         let adapter = adapters.iter().find(|adapter| adapter.id == capability).cloned();
         if (!capability_available(&capability) && adapter.is_none()) || capability == "http.post" {
             skipped.push(serde_json::json!({"index": index, "capability": capability, "reason": "not executable by run-plan"}));
@@ -2526,6 +2558,7 @@ fn run(args: Args) -> NodeResult<String> {
         "reconcile-effect" => command_reconcile_effect(&args),
         "complete-step" => command_complete_step(&args),
         "capabilities" => command_capabilities(&args),
+        "sign-adapters" => command_sign_adapters(&args),
         "effect-execute" => command_effect_execute(&args),
         "http-effect" => command_http_effect(&args),
         "clipboard-effect" => command_clipboard_effect(&args),

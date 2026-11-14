@@ -344,3 +344,20 @@ prefixing `(truncated)` when it cuts.
 stored; no sandbox.
 
 Receipt (local): `agent_os/build/adapter-stream-20261114/receipt.json`.
+
+## Signed adapter manifests (2026-11-14)
+
+`sign-adapters` writes `adapters.sig` (DER ECDSA by the personal identity root) over
+`adapters.json`; `load_adapters` verifies it against the current root in `state.bin`.
+
+| Check | Result |
+| --- | --- |
+| unsigned manifest | listed with `signed: false` |
+| after `sign-adapters` | listed with `signed: true` (84-byte manifest, 70-byte signature) |
+| edited manifest | REFUSED: `adapters.sig does not verify against the identity root` |
+| signature from another identity | REFUSED (automated test) |
+
+**Scope:** the signature covers only `adapters.json`; command files need their own `sha256` pin.
+Unsigned manifests remain accepted for development.
+
+Receipt (local): `agent_os/build/adapter-signed-20261114/receipt.json`.

@@ -2152,3 +2152,50 @@ fn external_adapter_truncates_large_output_without_blocking() {
     assert!(state.contains("(truncated)"), "evidence must record truncation");
     assert_eq!(json(&ok(&["task", "--dir", dir.to_str().unwrap(), "--task", "task-1"]))["status"], "completed");
 }
+
+// --- Adapter manifests can be signed by the personal identity root ---
+
+#[test]
+fn signed_adapter_manifest_is_tamper_evident() {
+    let sandbox = Sandbox::new("adapter-sign");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    std::fs::write(
+        dir.join("adapters.json"),
+        r#"[{"id":"custom.echo","command":"/bin/echo","args":["{{content}}"],"scopes":"text"}]"#,
+    )
+    .unwrap();
+    let unsigned = json(&ok(&["capabilities", "--dir", dir.to_str().unwrap()]));
+    assert_eq!(unsigned["capabilities"].as_array().unwrap().iter()
+        .find(|entry| entry["id"] == "custom.echo").unwrap()["signed"], false);
+
+    let signed = json(&ok(&["sign-adapters", "--dir", dir.to_str().unwrap()]));
+    assert_eq!(signed["signed"], true);
+    let verified = json(&ok(&["capabilities", "--dir", dir.to_str().unwrap()]));
+    assert_eq!(verified["capabilities"].as_array().unwrap().iter()
+        .find(|entry| entry["id"] == "custom.echo").unwrap()["signed"], true);
+
+    // Editing the manifest after signing is refused.
+    std::fs::write(
+        dir.join("adapters.json"),
+        r#"[{"id":"custom.echo","command":"/bin/echo","args":["tampered:{{content}}"],"scopes":"text"}]"#,
+    )
+    .unwrap();
+    let (success, output) = node(&["capabilities", "--dir", dir.to_str().unwrap()]);
+    assert!(!success, "tampered manifest must be refused: {output}");
+    assert!(output.contains("does not verify"), "unexpected error: {output}");
+
+    // A signature from another identity is refused.
+    let other = sandbox.dir("other");
+    init(&other, "1100");
+    std::fs::write(
+        other.join("adapters.json"),
+        std::fs::read(dir.join("adapters.json")).unwrap(),
+    )
+    .unwrap();
+    ok(&["sign-adapters", "--dir", other.to_str().unwrap()]);
+    std::fs::copy(other.join("adapters.sig"), dir.join("adapters.sig")).unwrap();
+    let (success, output) = node(&["capabilities", "--dir", dir.to_str().unwrap()]);
+    assert!(!success, "foreign signature must be refused: {output}");
+    assert!(output.contains("does not verify"), "unexpected error: {output}");
+}
