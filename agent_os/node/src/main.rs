@@ -1277,6 +1277,7 @@ fn import_handoff_bytes(
     expected_device: Option<&str>,
     expected_audit_head: Option<&str>,
     expected_identity: Option<&str>,
+    max_age_ms: Option<&str>,
 ) -> NodeResult<serde_json::Value> {
     let sealed = bytes.len() >= 5
         && (&bytes[..5] == SEALED_HANDOFF_MAGIC || &bytes[..5] == SEALED_ARGON2_MAGIC);
@@ -1289,6 +1290,7 @@ fn import_handoff_bytes(
     } else {
         return Err("not a signed or sealed handoff".to_string());
     };
+    ensure_fresh_signed_at(signed_at, max_age_ms)?;
     let device_fingerprint = fingerprint(&spki);
     let identity_book = node.state.identity.clone();
     let device_id = identity_book
@@ -1396,7 +1398,7 @@ fn sync_once(
             results.push(serde_json::json!({"file": path.file_name().and_then(|n| n.to_str()), "status": "already_seen"}));
             continue;
         }
-        match import_handoff_bytes(node, &bytes, passphrase, accept, None, None, None) {
+        match import_handoff_bytes(node, &bytes, passphrase, accept, None, None, None, None) {
             Ok(imported) => {
                 seen.push(digest);
                 results.push(serde_json::json!({"file": path.file_name().and_then(|n| n.to_str()), "status": "imported", "result": imported}));
@@ -1553,6 +1555,22 @@ struct ServeConfig {
     max_body: usize,
     io_timeout: std::time::Duration,
     max_connections: usize,
+}
+
+const HANDOFF_FUTURE_SKEW_MS: i64 = 120_000;
+
+fn ensure_fresh_signed_at(signed_at: i64, max_age_ms: Option<&str>) -> NodeResult<()> {
+    let now = serve_now();
+    if signed_at > now + HANDOFF_FUTURE_SKEW_MS {
+        return Err(format!("handoff signed in the future: {signed_at} > {now}"));
+    }
+    if let Some(raw) = max_age_ms {
+        let max: i64 = raw.parse().map_err(|_| "--max-age-ms must be an integer".to_string())?;
+        if signed_at < now - max {
+            return Err(format!("handoff too old: signed at {signed_at}, max age {max}ms"));
+        }
+    }
+    Ok(())
 }
 
 fn serve_now() -> i64 {
@@ -1748,7 +1766,7 @@ fn handle_http_connection(
                     return Ok(());
                 }
             }
-            let imported = import_handoff_bytes(&mut node, &body, cfg.seal_passphrase.as_deref(), false, None, None, None);
+            let imported = import_handoff_bytes(&mut node, &body, cfg.seal_passphrase.as_deref(), false, None, None, None, None);
             drop(_guard);
             if imported.is_ok() {
                 if let Some(label) = &label {
@@ -2065,6 +2083,7 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
         expected_device,
         expected_head,
         expected_identity,
+        args.optional("max-age-ms"),
     )?;
     let mut pushed = false;
     if args.optional("push") == Some("true") {
@@ -2167,6 +2186,7 @@ fn command_import_sealed(args: &Args) -> NodeResult<String> {
     let mut node = Node::open(Path::new(args.get("dir")?))?;
     let bytes = fs::read(args.get("in")?).map_err(|error| format!("read sealed handoff: {error}"))?;
     let (spki, signed_at, state) = open_sealed_handoff(&bytes, &require_passphrase(args)?)?;
+    ensure_fresh_signed_at(signed_at, args.optional("max-age-ms"))?;
     let device_fingerprint = fingerprint(&spki);
     let identity_book = node.state.identity.clone();
     let device_id = identity_book
@@ -4086,6 +4106,7 @@ fn command_import_signed(args: &Args) -> NodeResult<String> {
     let mut node = Node::open(Path::new(args.get("dir")?))?;
     let bytes = fs::read(args.get("in")?).map_err(|error| format!("read handoff: {error}"))?;
     let (spki, signed_at, state_bytes) = open_signed_handoff(&bytes)?;
+    ensure_fresh_signed_at(signed_at, args.optional("max-age-ms"))?;
     let device_fingerprint = fingerprint(&spki);
     let identity_book = node.state.identity.clone();
     let device_id = identity_book
@@ -4095,6 +4116,7 @@ fn command_import_signed(args: &Args) -> NodeResult<String> {
         .ok_or_else(|| format!("handoff device is not enrolled: {}", hex_encode(&device_fingerprint)))?;
     ensure_handoff_device_active(identity_book.as_ref(), &device_id, signed_at)?;
 
+    ensure_fresh_signed_at(signed_at, args.optional("max-age-ms"))?;
     let incoming = SubstrateState::from_bytes(&state_bytes)
         .map_err(|error| format!("incoming state: {error}"))?;
     let (identity_fingerprint, identity_matches) = identity_match_fields(&node, &incoming);

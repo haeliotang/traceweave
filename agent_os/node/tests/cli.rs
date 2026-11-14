@@ -4745,3 +4745,34 @@ fn sync_url_checks_the_pin_file_version() {
         "--pin-file", bad.to_str().unwrap()]);
     assert!(!ok, "version 2 must be rejected");
 }
+
+// --- handoff timestamps are checked for future and stale values ---
+
+#[test]
+fn import_signed_checks_handoff_timestamps() {
+    let sandbox = Sandbox::new("signed-freshness");
+    let node_dir = sandbox.dir("node");
+    init(&node_dir, "1000");
+    ok(&["trust", "--dir", node_dir.to_str().unwrap(),
+        "--device-id", "android-1", "--device-pubkey", &hex(&fake_device_spki(9)), "--at", "2000"]);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    let state = portable_state_with_memory("mem-1", "timestamped");
+
+    let future = sandbox.file("future.twph");
+    std::fs::write(&future, make_signed_handoff(9, now + 600_000, &state)).unwrap();
+    let (success, output) = node(&["import-signed", "--dir", node_dir.to_str().unwrap(),
+        "--in", future.to_str().unwrap()]);
+    assert!(!success, "future handoff must fail: {output}");
+    assert!(output.contains("future"), "unexpected error: {output}");
+
+    let old = sandbox.file("old.twph");
+    std::fs::write(&old, make_signed_handoff(9, now - 600_000, &state)).unwrap();
+    let (success, output) = node(&["import-signed", "--dir", node_dir.to_str().unwrap(),
+        "--in", old.to_str().unwrap(), "--max-age-ms", "1000"]);
+    assert!(!success, "stale handoff must fail: {output}");
+    assert!(output.contains("too old"), "unexpected error: {output}");
+    assert_eq!(json(&ok(&["show", "--dir", node_dir.to_str().unwrap()]))["memories"], 0);
+}
