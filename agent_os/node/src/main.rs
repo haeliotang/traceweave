@@ -1340,7 +1340,7 @@ fn command_sync(args: &Args) -> NodeResult<String> {
     }
 }
 
-fn http_read_request(stream: &mut std::net::TcpStream) -> NodeResult<(String, String, Vec<u8>)> {
+fn http_read_request(stream: &mut std::net::TcpStream, max_body: usize) -> NodeResult<(String, String, Vec<u8>)> {
     use std::io::Read;
     let mut buffer = Vec::new();
     let mut chunk = [0u8; 4096];
@@ -1368,6 +1368,9 @@ fn http_read_request(stream: &mut std::net::TcpStream) -> NodeResult<(String, St
             lower.strip_prefix("content-length:").map(|value| value.trim().parse::<usize>().unwrap_or(0))
         })
         .unwrap_or(0);
+    if content_length > max_body {
+        return Err(format!("request body too large: {content_length} bytes (max {max_body})"));
+    }
     while buffer.len() < header_end + content_length {
         let read = stream.read(&mut chunk).map_err(|error| format!("read body: {error}"))?;
         if read == 0 {
@@ -1411,6 +1414,7 @@ fn command_serve(args: &Args) -> NodeResult<String> {
     let require_device = args.optional("require-device") == Some("true");
     let io_timeout: u64 = args.optional("io-timeout-seconds").unwrap_or("10").parse().map_err(|_| "--io-timeout-seconds must be a number".to_string())?;
     let io_timeout = std::time::Duration::from_secs(io_timeout.max(1));
+    let max_body: usize = args.optional("max-body-bytes").unwrap_or("1048576").parse().map_err(|_| "--max-body-bytes must be a number".to_string())?;
     let mut challenges: std::collections::HashMap<String, std::time::Instant> = std::collections::HashMap::new();
     let tokens = labeled_tokens(args)?;
     if tokens.is_empty() {
@@ -1426,9 +1430,14 @@ fn command_serve(args: &Args) -> NodeResult<String> {
         };
         let _ = stream.set_read_timeout(Some(io_timeout));
         let _ = stream.set_write_timeout(Some(io_timeout));
-        let (request_line, headers, body) = match http_read_request(&mut stream) {
+        let (request_line, headers, body) = match http_read_request(&mut stream, max_body) {
             Ok(value) => value,
-            Err(_) => continue,
+            Err(error) => {
+                if error.contains("too large") {
+                    let _ = http_write_response(&mut stream, "413 Payload Too Large", "application/json", b"{\"error\":\"request body too large\"}");
+                }
+                continue;
+            }
         };
         let authorized = headers
             .to_ascii_lowercase()

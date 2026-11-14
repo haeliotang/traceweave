@@ -1074,3 +1074,18 @@ that connects and stalls is dropped instead of blocking the single-threaded serv
 `serve` is still single-threaded; concurrency remains future work.
 
 Receipt (local): `agent_os/build/io-timeout-20261114/receipt.json`.
+
+## Request body cap (2026-11-14)
+
+`serve --max-body-bytes N` (default 1 MiB) rejects larger declared bodies with
+`413 Payload Too Large` and keeps serving.
+
+| Check | Result |
+| --- | --- |
+| Declared 4096 bytes, cap 1024 | `HTTP/1.1 413 Payload Too Large` |
+| `sync-url` afterwards | 1 memory merged |
+| `verify` | ok (`346b7bee…`) |
+
+The cap is derived from `Content-Length`; a chunked client is not fully guarded.
+
+Receipt (local): `agent_os/build/body-cap-20261114/receipt.json`.

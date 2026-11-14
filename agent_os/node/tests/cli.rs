@@ -3751,3 +3751,40 @@ fn idle_connection_does_not_block_serve() {
     let _ = child.kill();
     let _ = child.wait();
 }
+
+// --- serve rejects oversized request bodies ---
+
+#[test]
+fn oversized_request_body_is_rejected() {
+    use std::io::{Read, Write};
+    let sandbox = Sandbox::new("body-cap");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&["add-memory", "--dir", a_dir.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "small body", "--at", "1200"]);
+    let a_key = key(&a_dir);
+    ok(&["trust", "--dir", b_dir.to_str().unwrap(), "--device-id",
+        a_key["device_id"].as_str().unwrap(), "--device-pubkey",
+        a_key["device_pubkey"].as_str().unwrap(), "--at", "1300"]);
+    let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
+        .args(["serve", "--dir", a_dir.to_str().unwrap(), "--port", &port.to_string(),
+            "--tokens", "client:token-body-123456", "--max-body-bytes", "1024"])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream.write_all(b"POST /handoff HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer token-body-123456\r\nContent-Length: 4096\r\nConnection: close\r\n\r\n").unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    assert!(response.starts_with("HTTP/1.1 413"), "unexpected response: {response}");
+    let imported = json(&ok(&["sync-url", "--dir", b_dir.to_str().unwrap(),
+        "--url", &format!("http://127.0.0.1:{port}"), "--token", "token-body-123456"]));
+    assert_eq!(imported["imported"]["memories_merged"], 1);
+    let _ = child.kill();
+    let _ = child.wait();
+}
