@@ -1373,8 +1373,13 @@ fn capability_available(id: &str) -> bool {
 fn command_policy_set(args: &Args) -> NodeResult<String> {
     let mut node = Node::open(Path::new(args.get("dir")?))?;
     let name = args.get("name")?.to_string();
-    if !matches!(name.as_str(), "require_signed_adapters" | "strict_synthesis") {
-        return Err("unknown policy name".to_string());
+    let known = matches!(name.as_str(), "require_signed_adapters" | "strict_synthesis");
+    let model_allow = name
+        .strip_prefix("allow_model.")
+        .map(|model| !model.is_empty())
+        .unwrap_or(false);
+    if !known && !model_allow {
+        return Err("unknown policy name (use require_signed_adapters, strict_synthesis or allow_model.<model>)".to_string());
     }
     let value = args.get("value")?.parse::<bool>().map_err(|_| "--value must be true or false".to_string())?;
     node.state.policies.insert(name.clone(), value);
@@ -1807,6 +1812,25 @@ fn command_run_plan(args: &Args) -> NodeResult<String> {
                         .get("strict_synthesis")
                         .copied()
                         .unwrap_or(false);
+                let allowlist: Vec<String> = node
+                    .state
+                    .policies
+                    .iter()
+                    .filter(|(name, value)| **value && name.starts_with("allow_model."))
+                    .map(|(name, _)| name["allow_model.".len()..].to_string())
+                    .collect();
+                let model_permitted = allowlist.is_empty() || allowlist.iter().any(|allowed| {
+                    allowed == &model || allowed == &format!("ollama:{model}")
+                });
+                if !model_permitted {
+                    if strict {
+                        return Err(format!("model is not in the allowlist: {model}"));
+                    }
+                    return Ok((
+                        hex_encode(&Sha256::digest(&step_content)),
+                        Some(format!("synthesis:model-not-allowed:{model}")),
+                    ));
+                }
                 if !model_allowed {
                     if strict {
                         return Err("builtin.synthesis requires an engine.run model grant".to_string());

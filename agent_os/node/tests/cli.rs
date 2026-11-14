@@ -2564,3 +2564,37 @@ fn policies_migrate_with_the_state() {
     assert!(!success, "unsigned adapters must be refused by policy: {output}");
     assert!(output.contains("requires a signed adapters.json"), "unexpected error: {output}");
 }
+
+// --- A model allowlist policy restricts which models synthesis may call ---
+
+#[test]
+fn model_allowlist_blocks_other_models() {
+    let sandbox = Sandbox::new("model-allowlist");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    ok(&["policy-set", "--dir", dir.to_str().unwrap(),
+        "--name", "allow_model.ollama:qwen2.5:1.5b", "--value", "true", "--at", "1050"]);
+    ok(&["policy-set", "--dir", dir.to_str().unwrap(),
+        "--name", "strict_synthesis", "--value", "true", "--at", "1060"]);
+    ok(&[
+        "add-task", "--dir", dir.to_str().unwrap(), "--task-id", "task-3b",
+        "--goal", "use a blocked model", "--steps", "builtin.synthesis:ollama:qwen2.5:3b",
+        "--at", "1100",
+    ]);
+    ok(&["set-payload", "--dir", dir.to_str().unwrap(), "--task", "task-3b", "--index", "0",
+        "--text", "hi", "--at", "1150"]);
+    for (capability, scope) in [
+        ("builtin.synthesis", "ollama:qwen2.5:3b"),
+        ("engine.run", "ollama:qwen2.5:3b"),
+    ] {
+        ok(&[
+            "authorize", "--dir", dir.to_str().unwrap(), "--task", "task-3b",
+            "--capability", capability, "--scope", scope, "--ttl-ms", "600000", "--at", "1200",
+        ]);
+    }
+    let blocked = json(&ok(&["run-plan", "--dir", dir.to_str().unwrap(), "--task", "task-3b", "--at", "1300"]));
+    assert_eq!(blocked["executed"].as_array().unwrap().len(), 0);
+    assert!(blocked["skipped"][0]["reason"].as_str().unwrap().contains("not in the allowlist"));
+    let state = std::fs::read_to_string(dir.join("state.bin")).unwrap();
+    assert!(!state.contains("ollama:qwen2.5:3b:Hi"), "blocked model must not be called");
+}

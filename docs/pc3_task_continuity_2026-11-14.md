@@ -526,3 +526,19 @@ Imports merge policies with **true-wins** semantics: a receiving node never rela
 sent by a peer. v1/v2/v3 states migrate in memory.
 
 Receipt (local): `agent_os/build/state-v4-policy-20261114/receipt.json`.
+
+## Model allowlist (2026-11-14)
+
+Policies named `allow_model.<model>` form an allowlist. When any is set, synthesis refuses a model
+outside it.
+
+| Check | Result |
+| --- | --- |
+| Policies | `allow_model.ollama:qwen2.5:1.5b=true`, `strict_synthesis=true` |
+| Task on `qwen2.5:3b` (granted) | refused: `model is not in the allowlist: qwen2.5:3b`; task `waiting_for_user` |
+| Task on `qwen2.5:1.5b` | completed |
+| `verify` | ok (`558117bf…`) |
+
+Without `strict_synthesis`, a disallowed model degrades to `synthesis:model-not-allowed` instead.
+
+Receipt (local): `agent_os/build/model-allowlist-20261114/receipt.json`.
