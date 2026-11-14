@@ -1528,10 +1528,34 @@ fn command_policy_set(args: &Args) -> NodeResult<String> {
         return Err("unknown policy name (use require_signed_adapters, strict_synthesis or allow_model.<model>)".to_string());
     }
     let value = args.get("value")?.parse::<bool>().map_err(|_| "--value must be true or false".to_string())?;
+    let at = now_millis(args)?;
+    let reason = args.optional("reason").unwrap_or("").to_string();
     node.state.policies.insert(name.clone(), value);
     node.state.audit.append(format!("policy:{name}:{value}").as_bytes());
+    let path = node.dir.join("policy-history.json");
+    let mut history: Vec<serde_json::Value> = if path.exists() {
+        serde_json::from_slice(&fs::read(&path).map_err(|error| format!("read policy history: {error}"))?)
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    history.push(serde_json::json!({"at": at, "policy": name, "value": value, "reason": reason}));
+    fs::write(&path, serde_json::to_vec_pretty(&history).map_err(|error| format!("policy history: {error}"))?)
+        .map_err(|error| format!("write policy history: {error}"))?;
     node.save()?;
-    Ok(serde_json::json!({"policy": name, "value": value}).to_string())
+    Ok(serde_json::json!({"policy": name, "value": value, "at": at}).to_string())
+}
+
+fn command_policy_history(args: &Args) -> NodeResult<String> {
+    let dir = PathBuf::from(args.get("dir")?);
+    let path = dir.join("policy-history.json");
+    let history: Vec<serde_json::Value> = if path.exists() {
+        serde_json::from_slice(&fs::read(&path).map_err(|error| format!("read policy history: {error}"))?)
+            .map_err(|error| format!("policy-history.json: {error}"))?
+    } else {
+        Vec::new()
+    };
+    Ok(serde_json::json!({"count": history.len(), "history": history}).to_string())
 }
 
 fn command_policy_show(args: &Args) -> NodeResult<String> {
@@ -3207,6 +3231,7 @@ fn run(args: Args) -> NodeResult<String> {
         "require-strict-synthesis" => command_require_strict_synthesis(&args),
         "policy-set" => command_policy_set(&args),
         "policy-show" => command_policy_show(&args),
+        "policy-history" => command_policy_history(&args),
         "effect-execute" => command_effect_execute(&args),
         "http-effect" => command_http_effect(&args),
         "clipboard-effect" => command_clipboard_effect(&args),

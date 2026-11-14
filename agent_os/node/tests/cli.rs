@@ -3042,3 +3042,24 @@ fn adapter_allowlist_hides_and_refuses_other_adapters() {
     assert_eq!(blocked["executed"].as_array().unwrap().len(), 0);
     assert!(blocked["skipped"][0]["reason"].as_str().unwrap().contains("not executable"));
 }
+
+// --- Policy changes are recorded with a reason ---
+
+#[test]
+fn policy_history_records_changes() {
+    let sandbox = Sandbox::new("policy-history");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    ok(&["policy-set", "--dir", dir.to_str().unwrap(), "--name", "strict_synthesis",
+        "--value", "true", "--reason", "no external models", "--at", "1100"]);
+    ok(&["policy-set", "--dir", dir.to_str().unwrap(), "--name", "allow_model.ollama:qwen2.5:1.5b",
+        "--value", "true", "--reason", "approved small model", "--at", "1200"]);
+    let history = json(&ok(&["policy-history", "--dir", dir.to_str().unwrap()]));
+    assert_eq!(history["count"], 2);
+    assert_eq!(history["history"][0]["policy"], "strict_synthesis");
+    assert_eq!(history["history"][0]["value"], true);
+    assert_eq!(history["history"][0]["reason"], "no external models");
+    assert_eq!(history["history"][1]["at"], 1200);
+    let shown = json(&ok(&["policy-show", "--dir", dir.to_str().unwrap()]));
+    assert_eq!(shown["policies"]["strict_synthesis"], true);
+}

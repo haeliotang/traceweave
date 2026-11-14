@@ -757,3 +757,19 @@ Policies named `allow_adapter.<id>` form an allowlist for external adapters.
 Compile-time capabilities are not filtered by this policy.
 
 Receipt (local): `agent_os/build/adapter-allowlist-20261114/receipt.json`.
+
+## Policy change history (2026-11-14)
+
+`policy-set --reason TEXT --at T` records each change in `policy-history.json`; `policy-history`
+lists them.
+
+| Check | Result |
+| --- | --- |
+| Changes | `strict_synthesis=true` ("no external models"), `allow_model.ollama:qwen2.5:1.5b=true` ("approved small model") |
+| `policy-history` | 2 records with timestamps and reasons |
+| `status` | audit 2 entries, both policies current |
+| `verify` | ok (`e09c6142…`) |
+
+`policy-history.json` is local, not canonical state; the audit chain stores only the hashed event.
+
+Receipt (local): `agent_os/build/policy-history-20261114/receipt.json`.
