@@ -2005,12 +2005,18 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
                 serde_json::from_slice(&bytes).map_err(|error| format!("pin file: {error}"))?;
             let object = value.as_object().ok_or("pin file must be a JSON object")?;
             for (key, item) in object {
-                if !matches!(key.as_str(), "version" | "expected_device_id" | "expected_identity" | "expected_audit_head") {
+                if !matches!(key.as_str(), "version" | "max_age_ms" | "expected_device_id" | "expected_identity" | "expected_audit_head") {
                     return Err(format!("unknown pin key: {key}"));
                 }
                 if key == "version" {
                     if item.as_u64() != Some(1) {
                         return Err("pin version must be 1".to_string());
+                    }
+                    continue;
+                }
+                if key == "max_age_ms" {
+                    if item.as_u64().filter(|value| *value > 0).is_none() {
+                        return Err("pin max_age_ms must be a positive integer".to_string());
                     }
                     continue;
                 }
@@ -2029,6 +2035,10 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
     let expected_head = args.optional("expected-audit-head").or_else(|| pin_str("expected_audit_head"));
     let expected_device = args.optional("expected-device-id").or_else(|| pin_str("expected_device_id"));
     let expected_identity = args.optional("expected-identity").or_else(|| pin_str("expected_identity"));
+    let expected_max_age: Option<String> = args
+        .optional("max-age-ms")
+        .map(str::to_string)
+        .or_else(|| pin.as_ref().and_then(|value| value["max_age_ms"].as_u64()).map(|value| value.to_string()));
     if expected_head.is_some() || expected_device.is_some() || expected_identity.is_some() {
         let mut probe = std::net::TcpStream::connect(host_port).map_err(|error| format!("connect: {error}"))?;
         probe.set_read_timeout(Some(std::time::Duration::from_secs(30))).ok();
@@ -2083,7 +2093,7 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
         expected_device,
         expected_head,
         expected_identity,
-        args.optional("max-age-ms"),
+        expected_max_age.as_deref(),
     )?;
     let mut pushed = false;
     if args.optional("push") == Some("true") {

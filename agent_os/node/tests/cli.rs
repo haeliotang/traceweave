@@ -4776,3 +4776,25 @@ fn import_signed_checks_handoff_timestamps() {
     assert!(output.contains("too old"), "unexpected error: {output}");
     assert_eq!(json(&ok(&["show", "--dir", node_dir.to_str().unwrap()]))["memories"], 0);
 }
+
+// --- pin files can carry max_age_ms ---
+
+#[test]
+fn sync_url_accepts_max_age_in_pin_files() {
+    let sandbox = Sandbox::new("sync-pin-age");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    let good = sandbox.file("good.json");
+    std::fs::write(&good, r#"{"version": 1, "max_age_ms": 60000}"#).unwrap();
+    let (_, output) = node(&["sync-url", "--dir", dir.to_str().unwrap(),
+        "--url", "http://127.0.0.1:1", "--token", "token-pinage-123456",
+        "--pin-file", good.to_str().unwrap()]);
+    assert!(!output.contains("pin"), "max_age_ms must be accepted: {output}");
+    let bad = sandbox.file("bad.json");
+    std::fs::write(&bad, r#"{"max_age_ms": 0}"#).unwrap();
+    let (ok, output) = node(&["sync-url", "--dir", dir.to_str().unwrap(),
+        "--url", "http://127.0.0.1:1", "--token", "token-pinage-123456",
+        "--pin-file", bad.to_str().unwrap()]);
+    assert!(!ok);
+    assert!(output.contains("positive integer"), "unexpected error: {output}");
+}
