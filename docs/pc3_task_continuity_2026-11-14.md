@@ -1042,3 +1042,20 @@ Binding applies to push only; GET has no client identity. Bound tokens require a
 handoff.
 
 Receipt (local): `agent_os/build/token-binding-20261114/receipt.json`.
+
+## Signed challenge for GET (2026-11-14)
+
+`serve --require-device true` requires `GET /handoff` to carry a signed challenge:
+`GET /challenge` returns a nonce, the client signs it with its device key, and sends
+`X-Traceweave-Device`/`-Nonce`/`-Signature`. `sync-url --sign-requests true` performs this flow.
+
+| Check | Result |
+| --- | --- |
+| Unsigned GET | REFUSED (403) |
+| Signed GET | 1 memory merged |
+| `verify` | ok (`c59a0e8e…`) |
+
+Challenges are in-memory, single-use and expire after 60s. A bug was found and fixed: the client
+opened an unused socket before the challenge, blocking the single-threaded server.
+
+Receipt (local): `agent_os/build/signed-challenge-20261114/receipt.json`.

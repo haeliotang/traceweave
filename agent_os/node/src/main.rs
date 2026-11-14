@@ -1379,6 +1379,17 @@ fn http_read_request(stream: &mut std::net::TcpStream) -> NodeResult<(String, St
     Ok((request_line, headers, body))
 }
 
+fn header_value(headers: &str, name: &str) -> Option<String> {
+    headers.lines().find_map(|line| {
+        let (key, value) = line.split_once(':')?;
+        if key.trim().eq_ignore_ascii_case(name) {
+            Some(value.trim().to_string())
+        } else {
+            None
+        }
+    })
+}
+
 fn http_write_response(stream: &mut std::net::TcpStream, status: &str, content_type: &str, body: &[u8]) -> NodeResult<()> {
     use std::io::Write;
     let header = format!(
@@ -1387,7 +1398,9 @@ fn http_write_response(stream: &mut std::net::TcpStream, status: &str, content_t
     );
     stream.write_all(header.as_bytes()).map_err(|error| format!("write header: {error}"))?;
     stream.write_all(body).map_err(|error| format!("write body: {error}"))?;
-    stream.flush().map_err(|error| format!("flush: {error}"))
+    stream.flush().map_err(|error| format!("flush: {error}"))?;
+    let _ = stream.shutdown(std::net::Shutdown::Both);
+    Ok(())
 }
 
 /// Serve a signed handoff over loopback HTTP (research transport, no authentication).
@@ -1395,6 +1408,8 @@ fn command_serve(args: &Args) -> NodeResult<String> {
     use std::net::TcpListener;
     let port: u16 = args.get("port")?.parse().map_err(|_| "--port must be a number".to_string())?;
     let once = args.optional("once") == Some("true");
+    let require_device = args.optional("require-device") == Some("true");
+    let mut challenges: std::collections::HashMap<String, std::time::Instant> = std::collections::HashMap::new();
     let tokens = labeled_tokens(args)?;
     if tokens.is_empty() {
         return Err("missing --token/--tokens/--tokens-file".to_string());
@@ -1452,8 +1467,47 @@ fn command_serve(args: &Args) -> NodeResult<String> {
             let _ = fs::write(&audit_path, serde_json::to_vec_pretty(&records).unwrap_or_default());
         }
         match (method, path) {
+            ("GET", "/challenge") => {
+                let nonce = hex_encode(&random_bytes::<32>()?);
+                challenges.insert(nonce.clone(), std::time::Instant::now());
+                http_write_response(&mut stream, "200 OK", "application/json", serde_json::json!({"nonce": nonce}).to_string().as_bytes())?;
+            }
             ("GET", "/handoff") => {
                 let node = Node::open(Path::new(args.get("dir")?))?;
+                let bound = matched_label.as_ref().and_then(|(_, device)| device.clone());
+                let needs_signature = require_device;
+                if needs_signature {
+                    let device_id = header_value(&headers, "x-traceweave-device");
+                    let nonce = header_value(&headers, "x-traceweave-nonce");
+                    let signature = header_value(&headers, "x-traceweave-signature")
+                        .map(|value| hex_decode(&value))
+                        .transpose();
+                    let valid = match (device_id, nonce, signature) {
+                        (Some(device_id), Some(nonce), Ok(Some(signature))) => {
+                            let fresh = challenges.remove(&nonce)
+                                .map(|created| created.elapsed().as_secs() < 60)
+                                .unwrap_or(false);
+                            let entry = node.state.identity.as_ref().and_then(|book| book.devices.get(&device_id).cloned());
+                            let allowed_bound = bound.as_deref().map(|bound| bound == device_id).unwrap_or(true);
+                            let signature_ok = entry.as_ref().map(|entry| {
+                                let mut message = b"traceweave-http-challenge-v1".to_vec();
+                                message.extend_from_slice(nonce.as_bytes());
+                                verify_der(&entry.device_pubkey, &message, &signature)
+                            }).unwrap_or(false);
+                            let active = node.state.identity.as_ref()
+                                .map(|book| matches!(book.trust(&device_id), Trust::Active))
+                                .unwrap_or(false);
+                            fresh && allowed_bound && signature_ok && active
+                        }
+                        _ => false,
+                    };
+                    if !valid {
+                        http_write_response(&mut stream, "403 Forbidden", "application/json", b"{\"error\":\"signed device request required\"}")?;
+                        served += 1;
+                        if once { break; }
+                        continue;
+                    }
+                }
                 let at = now_millis(args)?;
                 let seal_passphrase = match args.optional("seal-passphrase") {
                     Some(value) => Some(value.to_string()),
@@ -1530,8 +1584,6 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
         .strip_prefix("http://")
         .ok_or("--url must be http://127.0.0.1:PORT")?;
     let host_port = authority.split('/').next().unwrap_or(authority);
-    let mut stream = std::net::TcpStream::connect(host_port).map_err(|error| format!("connect: {error}"))?;
-    stream.set_read_timeout(Some(std::time::Duration::from_secs(30))).ok();
     let passphrase = passphrase_option(args)?;
     let passphrase = passphrase.as_deref();
     let token = token_option(args)?;
@@ -1539,7 +1591,29 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
         Some(token) => format!("Authorization: Bearer {token}\r\n"),
         None => String::new(),
     };
-    let request = format!("GET /handoff HTTP/1.1\r\nHost: {host_port}\r\n{auth}Connection: close\r\n\r\n");
+    let mut device_headers = String::new();
+    if args.optional("sign-requests") == Some("true") {
+        let mut stream = std::net::TcpStream::connect(host_port).map_err(|error| format!("connect: {error}"))?;
+        stream.set_read_timeout(Some(std::time::Duration::from_secs(30))).ok();
+        let request = format!("GET /challenge HTTP/1.1\r\nHost: {host_port}\r\n{auth}Connection: close\r\n\r\n");
+        stream.write_all(request.as_bytes()).map_err(|error| format!("send: {error}"))?;
+        let mut response = Vec::new();
+        stream.read_to_end(&mut response).map_err(|error| format!("read: {error}"))?;
+        let split = response.windows(4).position(|window| window == b"\r\n\r\n").ok_or("bad challenge response")?;
+        let value: serde_json::Value = serde_json::from_slice(&response[split + 4..])
+            .map_err(|error| format!("challenge json: {error}"))?;
+        let nonce = value["nonce"].as_str().ok_or("missing nonce")?.to_string();
+        let mut message = b"traceweave-http-challenge-v1".to_vec();
+        message.extend_from_slice(nonce.as_bytes());
+        let signature = hex_encode(&node.device.sign(&message)?);
+        device_headers = format!(
+            "X-Traceweave-Device: {}\r\nX-Traceweave-Nonce: {nonce}\r\nX-Traceweave-Signature: {signature}\r\n",
+            node.device_id
+        );
+    }
+    let mut stream = std::net::TcpStream::connect(host_port).map_err(|error| format!("connect: {error}"))?;
+    stream.set_read_timeout(Some(std::time::Duration::from_secs(30))).ok();
+    let request = format!("GET /handoff HTTP/1.1\r\nHost: {host_port}\r\n{auth}{device_headers}Connection: close\r\n\r\n");
     stream.write_all(request.as_bytes()).map_err(|error| format!("send: {error}"))?;
     let mut response = Vec::new();
     stream.read_to_end(&mut response).map_err(|error| format!("read: {error}"))?;
