@@ -1479,6 +1479,15 @@ fn load_adapters(dir: &Path) -> NodeResult<(Vec<ExternalAdapter>, bool)> {
     Ok((adapters, signed))
 }
 
+fn adapter_allowlist(policies: &BTreeMap<String, bool>) -> Option<std::collections::BTreeSet<String>> {
+    let allowed: std::collections::BTreeSet<String> = policies
+        .iter()
+        .filter(|(name, value)| **value && name.starts_with("allow_adapter."))
+        .map(|(name, _)| name["allow_adapter.".len()..].to_string())
+        .collect();
+    if allowed.is_empty() { None } else { Some(allowed) }
+}
+
 struct CapabilitySpec {
     id: &'static str,
     scopes: &'static str,
@@ -1511,7 +1520,11 @@ fn command_policy_set(args: &Args) -> NodeResult<String> {
         .strip_prefix("allow_model.")
         .map(|model| !model.is_empty())
         .unwrap_or(false);
-    if !known && !model_allow {
+    let adapter_allow = name
+        .strip_prefix("allow_adapter.")
+        .map(|id| !id.is_empty())
+        .unwrap_or(false);
+    if !known && !model_allow && !adapter_allow {
         return Err("unknown policy name (use require_signed_adapters, strict_synthesis or allow_model.<model>)".to_string());
     }
     let value = args.get("value")?.parse::<bool>().map_err(|_| "--value must be true or false".to_string())?;
@@ -1581,7 +1594,19 @@ fn command_capabilities(args: &Args) -> NodeResult<String> {
         })
         .collect();
     let (adapters, adapters_signed) = load_adapters(Path::new(args.get("dir")?))?;
-    for adapter in adapters {
+    let dir_state = SubstrateState::from_bytes(
+        &fs::read(Path::new(args.get("dir")?).join("state.bin")).unwrap_or_default(),
+    )
+    .ok();
+    let allowed_adapters = dir_state
+        .as_ref()
+        .and_then(|state| adapter_allowlist(&state.policies));
+    for adapter in adapters.into_iter().filter(|adapter| {
+        allowed_adapters
+            .as_ref()
+            .map(|allowed| allowed.contains(&adapter.id))
+            .unwrap_or(true)
+    }) {
         capabilities.push(serde_json::json!({
             "id": adapter.id,
             "scopes": adapter.scopes,
@@ -1817,7 +1842,17 @@ fn command_run_plan(args: &Args) -> NodeResult<String> {
             (step.capability.clone(), step.scope.clone())
         };
         let (adapters, _) = load_adapters(&node.dir)?;
-        let adapter = adapters.iter().find(|adapter| adapter.id == capability).cloned();
+        let allowed_adapters = adapter_allowlist(&node.state.policies);
+        let adapter = adapters
+            .iter()
+            .filter(|adapter| {
+                allowed_adapters
+                    .as_ref()
+                    .map(|allowed| allowed.contains(&adapter.id))
+                    .unwrap_or(true)
+            })
+            .find(|adapter| adapter.id == capability)
+            .cloned();
         if (!capability_available(&capability) && adapter.is_none()) || capability == "http.post" {
             skipped.push(serde_json::json!({"index": index, "capability": capability, "reason": "not executable by run-plan"}));
             continue;

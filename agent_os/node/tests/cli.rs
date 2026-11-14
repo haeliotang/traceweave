@@ -3009,3 +3009,36 @@ fn import_refuses_to_regress_completed_steps() {
     let carried = json(&ok(&["conflicts", "--dir", c_dir.to_str().unwrap()]));
     assert_eq!(carried["count"], 1, "conflict records must travel with the task");
 }
+
+// --- An adapter allowlist policy hides and refuses unlisted external adapters ---
+
+#[test]
+fn adapter_allowlist_hides_and_refuses_other_adapters() {
+    let sandbox = Sandbox::new("adapter-allowlist");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    std::fs::write(
+        dir.join("adapters.json"),
+        r#"[{"id":"allowed.echo","command":"/bin/echo","args":["{{content}}"]},{"id":"blocked.true","command":"/bin/true"}]"#,
+    )
+    .unwrap();
+    ok(&["policy-set", "--dir", dir.to_str().unwrap(),
+        "--name", "allow_adapter.allowed.echo", "--value", "true", "--at", "1100"]);
+    let caps = json(&ok(&["capabilities", "--dir", dir.to_str().unwrap()]));
+    let ids: Vec<&str> = caps["capabilities"].as_array().unwrap().iter()
+        .map(|entry| entry["id"].as_str().unwrap()).collect();
+    assert!(ids.contains(&"allowed.echo"));
+    assert!(!ids.contains(&"blocked.true"), "unlisted adapter must be hidden");
+
+    ok(&[
+        "add-task", "--dir", dir.to_str().unwrap(), "--task-id", "task-1",
+        "--goal", "use blocked adapter", "--steps", "blocked.true:text", "--at", "1200",
+    ]);
+    ok(&[
+        "authorize", "--dir", dir.to_str().unwrap(), "--task", "task-1",
+        "--capability", "blocked.true", "--scope", "text", "--ttl-ms", "600000", "--at", "1300",
+    ]);
+    let blocked = json(&ok(&["run-plan", "--dir", dir.to_str().unwrap(), "--task", "task-1", "--at", "1400"]));
+    assert_eq!(blocked["executed"].as_array().unwrap().len(), 0);
+    assert!(blocked["skipped"][0]["reason"].as_str().unwrap().contains("not executable"));
+}

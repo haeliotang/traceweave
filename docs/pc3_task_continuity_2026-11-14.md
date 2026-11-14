@@ -741,3 +741,19 @@ Because the records are canonical state, they migrate: a third node importing th
 the conflict (state version 5). The old `conflicts.json` file is no longer read.
 
 Receipt (local): `agent_os/build/conflicts-20261114/receipt.json`.
+
+## Adapter allowlist (2026-11-14)
+
+Policies named `allow_adapter.<id>` form an allowlist for external adapters.
+
+| Check | Result |
+| --- | --- |
+| Policies | `allow_adapter.allowed.echo=true` |
+| `capabilities` external ids | `allowed.echo` only |
+| Blocked adapter run | skipped: `not executable by run-plan` |
+| Allowed adapter run | executed; task completed |
+| `verify` | ok (`77ff4283…`) |
+
+Compile-time capabilities are not filtered by this policy.
+
+Receipt (local): `agent_os/build/adapter-allowlist-20261114/receipt.json`.
