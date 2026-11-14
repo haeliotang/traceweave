@@ -491,3 +491,21 @@ without needing `--strict`.
 The marker is a local file, like the signed-adapter requirement.
 
 Receipt (local): `agent_os/build/pc3-strict-policy-20261114/receipt.json`.
+
+## Reading real notes (2026-11-14)
+
+`add-note` writes `D/notes/<name>`; `demo.note.read` reads `D/notes/<scope>` when it exists and
+records the file digest, otherwise it falls back to the step payload.
+
+| Check | Result |
+| --- | --- |
+| `welcome.txt` (10 bytes) | sha256 `f14258e4…` |
+| Evidence | `plan:welcome.txt:…:note:welcome.txt:sha256:f14258e4…` |
+| File digest | matches the evidence |
+| Missing note | `note-payload:<payload>` |
+| `verify` | ok (`c30d2cb7…`) |
+
+Android's `synthetic.welcome` scope has no local note, so Android tasks still use the payload
+fallback. Notes are unencrypted files under the node directory.
+
+Receipt (local): `agent_os/build/pc3-note-read-20261114/receipt.json`.

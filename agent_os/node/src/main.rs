@@ -1577,6 +1577,24 @@ fn normalize_plan_step(capability: &str, scope: &str) -> (String, String) {
 
 /// Execute the file.write steps of a model-generated plan. Other capabilities are reported as
 /// skipped instead of being silently treated as executed.
+fn command_add_note(args: &Args) -> NodeResult<String> {
+    let dir = PathBuf::from(args.get("dir")?);
+    let name = args.get("name")?.to_string();
+    if name.is_empty() || name.contains('/') || name == "." || name == ".." {
+        return Err("note name must be a plain file name".to_string());
+    }
+    let notes = dir.join("notes");
+    fs::create_dir_all(&notes).map_err(|error| format!("create notes dir: {error}"))?;
+    let path = notes.join(&name);
+    if path.exists() {
+        return Err(format!("note already exists: {name}"));
+    }
+    let content = args.get("content")?.as_bytes().to_vec();
+    let digest = hex_encode(&Sha256::digest(&content));
+    fs::write(&path, &content).map_err(|error| format!("write note: {error}"))?;
+    Ok(serde_json::json!({"note": name, "bytes": content.len(), "sha256": digest}).to_string())
+}
+
 fn command_set_payload(args: &Args) -> NodeResult<String> {
     let mut node = Node::open(Path::new(args.get("dir")?))?;
     let task_id = args.get("task")?.to_string();
@@ -1707,8 +1725,17 @@ fn command_run_plan(args: &Args) -> NodeResult<String> {
                 Ok((hex_encode(&Sha256::digest(&step_content)), None))
             }
             "demo.note.read" => {
-                let text = String::from_utf8_lossy(&step_content).trim().to_string();
-                Ok((hex_encode(&Sha256::digest(&step_content)), Some(format!("note:{}", text))))
+                // A scope that names a note under notes/ is read for real; otherwise the step
+                // payload is used (Android's synthetic scope has no local note).
+                let note_path = node.dir.join("notes").join(&scope);
+                if note_path.is_file() {
+                    let bytes = fs::read(&note_path).map_err(|error| format!("read note: {error}"))?;
+                    let digest = hex_encode(&Sha256::digest(&bytes));
+                    Ok((digest.clone(), Some(format!("note:{scope}:sha256:{digest}"))))
+                } else {
+                    let text = String::from_utf8_lossy(&step_content).trim().to_string();
+                    Ok((hex_encode(&Sha256::digest(&step_content)), Some(format!("note-payload:{text}"))))
+                }
             }
             "builtin.synthesis" => {
                 let text = String::from_utf8_lossy(&step_content).trim().to_string();
@@ -2670,6 +2697,7 @@ fn run(args: Args) -> NodeResult<String> {
         "plan-task" => command_plan_task(&args),
         "run-plan" => command_run_plan(&args),
         "set-payload" => command_set_payload(&args),
+        "add-note" => command_add_note(&args),
         "resume" => command_resume(&args),
         "export" => command_export(&args),
         "from-archive" => command_from_archive(&args),

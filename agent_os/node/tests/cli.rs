@@ -2256,7 +2256,7 @@ fn android_demo_steps_continue_on_the_node() {
     assert_eq!(result["executed"].as_array().unwrap().len(), 2);
     assert_eq!(result["skipped"].as_array().unwrap().len(), 0);
     let state = std::fs::read_to_string(dir.join("state.bin")).unwrap();
-    assert!(state.contains("note:note body"));
+    assert!(state.contains("note-payload:note body"));
     assert!(
         state.contains("synthesis:") || state.contains("ollama:"),
         "synthesis must record the model answer, a missing model grant, or the deterministic fallback"
@@ -2448,4 +2448,49 @@ fn node_strict_synthesis_marker_applies_without_flags() {
     assert_eq!(relaxed["executed"].as_array().unwrap().len(), 1);
     let state = std::fs::read_to_string(dir.join("state.bin")).unwrap();
     assert!(state.contains("synthesis:model-grant-missing"));
+}
+
+// --- demo.note.read reads a real note when the scope names one ---
+
+#[test]
+fn demo_note_read_uses_a_real_note_or_the_payload() {
+    let sandbox = Sandbox::new("note-read");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    let note = json(&ok(&["add-note", "--dir", dir.to_str().unwrap(), "--name", "welcome.txt",
+        "--content", "hello note", "--at", "1050"]));
+    assert_eq!(note["bytes"], 10);
+    ok(&[
+        "add-task", "--dir", dir.to_str().unwrap(), "--task-id", "task-1",
+        "--goal", "read a real note", "--steps", "demo.note.read:welcome.txt", "--at", "1100",
+    ]);
+    ok(&["set-payload", "--dir", dir.to_str().unwrap(), "--task", "task-1", "--index", "0",
+        "--text", "ignored payload", "--at", "1150"]);
+    ok(&[
+        "authorize", "--dir", dir.to_str().unwrap(), "--task", "task-1",
+        "--capability", "demo.note.read", "--scope", "welcome.txt",
+        "--ttl-ms", "600000", "--at", "1200",
+    ]);
+    ok(&["run-plan", "--dir", dir.to_str().unwrap(), "--task", "task-1", "--at", "1300"]);
+    let state: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.join("state.bin")).unwrap()).unwrap();
+    let evidence = state["tasks"]["task-1"]["steps"][0]["evidence"][0].as_str().unwrap();
+    assert!(evidence.contains("note:welcome.txt:sha256:"), "evidence: {evidence}");
+    assert!(!evidence.contains("ignored payload"), "real note must take precedence: {evidence}");
+
+    // A missing note falls back to the payload.
+    ok(&[
+        "add-task", "--dir", dir.to_str().unwrap(), "--task-id", "task-2",
+        "--goal", "missing note", "--steps", "demo.note.read:missing.txt", "--at", "1400",
+    ]);
+    ok(&["set-payload", "--dir", dir.to_str().unwrap(), "--task", "task-2", "--index", "0",
+        "--text", "fallback payload", "--at", "1450"]);
+    ok(&[
+        "authorize", "--dir", dir.to_str().unwrap(), "--task", "task-2",
+        "--capability", "demo.note.read", "--scope", "missing.txt",
+        "--ttl-ms", "600000", "--at", "1500",
+    ]);
+    ok(&["run-plan", "--dir", dir.to_str().unwrap(), "--task", "task-2", "--at", "1600"]);
+    let state = std::fs::read_to_string(dir.join("state.bin")).unwrap();
+    assert!(state.contains("note-payload:fallback payload"));
 }
