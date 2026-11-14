@@ -1135,3 +1135,18 @@ mutex; challenges are shared under a lock.
 Threads are unbounded and there is no cross-process file lock yet.
 
 Receipt (local): `agent_os/build/concurrent-20261114/receipt.json`.
+
+## Exclusive node lock (2026-11-14)
+
+`serve` takes an advisory exclusive `flock` on `<dir>/.node.lock`, so two servers cannot mutate the
+same directory.
+
+| Check | Result |
+| --- | --- |
+| Second serve on the same dir | REFUSED: `another process is serving this node` |
+| After the first exits | a new serve starts |
+| `verify` | ok (`58345d51…`) |
+
+The lock is advisory and Unix-only; other CLI commands do not take it.
+
+Receipt (local): `agent_os/build/node-lock-20261114/receipt.json`.

@@ -1593,6 +1593,42 @@ fn handle_http_connection(
     Ok(())
 }
 
+#[cfg(unix)]
+fn flock_file(file: &fs::File, exclusive: bool) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    extern "C" {
+        fn flock(fd: i32, operation: i32) -> i32;
+    }
+    const LOCK_EX: i32 = 2;
+    const LOCK_SH: i32 = 1;
+    const LOCK_NB: i32 = 4;
+    let operation = if exclusive { LOCK_EX } else { LOCK_SH } | LOCK_NB;
+    let rc = unsafe { flock(file.as_raw_fd(), operation) };
+    if rc == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+/// Hold an advisory exclusive lock for the node directory while serving.
+fn lock_node_directory(dir: &Path) -> NodeResult<fs::File> {
+    let path = dir.join(".node.lock");
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .open(&path)
+        .map_err(|error| format!("open node lock: {error}"))?;
+    #[cfg(unix)]
+    {
+        if let Err(error) = flock_file(&file, true) {
+            return Err(format!("another process is serving this node ({error})"));
+        }
+    }
+    Ok(file)
+}
+
 fn command_serve(args: &Args) -> NodeResult<String> {
     use std::net::TcpListener;
     use std::sync::{Arc, Mutex};
@@ -1628,6 +1664,7 @@ fn command_serve(args: &Args) -> NodeResult<String> {
         max_body,
         io_timeout: std::time::Duration::from_secs(io_timeout_seconds.max(1)),
     };
+    let _node_lock_file = lock_node_directory(&cfg.dir)?;
     let listener = TcpListener::bind(("127.0.0.1", port)).map_err(|error| format!("bind: {error}"))?;
     let local = listener.local_addr().map_err(|error| format!("addr: {error}"))?;
     let challenges = Arc::new(Mutex::new(std::collections::HashMap::new()));

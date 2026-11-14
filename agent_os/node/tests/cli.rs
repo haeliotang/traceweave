@@ -3825,3 +3825,43 @@ fn serve_handles_connections_concurrently() {
     let _ = child.kill();
     let _ = child.wait();
 }
+
+// --- Only one serve process may hold a node directory ---
+
+#[test]
+fn serve_takes_an_exclusive_node_lock() {
+    let sandbox = Sandbox::new("node-lock");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let mut first = Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
+        .args(["serve", "--dir", dir.to_str().unwrap(), "--port", &port.to_string(),
+            "--tokens", "client:token-lock-123456"])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let other_port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let (success, output) = node(&["serve", "--dir", dir.to_str().unwrap(),
+        "--port", &other_port.to_string(), "--tokens", "client:token-lock-123456"]);
+    assert!(!success, "second serve must be refused: {output}");
+    assert!(output.contains("another process is serving"), "unexpected error: {output}");
+    let _ = first.kill();
+    let _ = first.wait();
+    // After the first process exits the lock is released.
+    let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let third_port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let mut third = Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
+        .args(["serve", "--dir", dir.to_str().unwrap(), "--port", &third_port.to_string(),
+            "--tokens", "client:token-lock-123456"])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert!(third.try_wait().unwrap().is_none(), "serve did not start after the lock was released");
+    let _ = third.kill();
+    let _ = third.wait();
+}
