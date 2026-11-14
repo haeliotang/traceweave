@@ -4080,3 +4080,44 @@ fn recovery_refuses_an_unenrolled_signer() {
     assert!(!success, "recovery must refuse an unenrolled signer: {output}");
     assert!(output.contains("not an active device"), "unexpected error: {output}");
 }
+
+// --- A push can be sealed and is decrypted by serve's seal passphrase ---
+
+#[test]
+fn sealed_push_is_accepted() {
+    let sandbox = Sandbox::new("sealed-push");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&["add-memory", "--dir", a_dir.to_str().unwrap(), "--memory-id", "mem-a",
+        "--content", "served", "--at", "1200"]);
+    let a_key = key(&a_dir);
+    let b_key = key(&b_dir);
+    for (dir, peer) in [(&b_dir, &a_key), (&a_dir, &b_key)] {
+        ok(&["trust", "--dir", dir.to_str().unwrap(), "--device-id",
+            peer["device_id"].as_str().unwrap(), "--device-pubkey",
+            peer["device_pubkey"].as_str().unwrap(), "--at", "1300"]);
+    }
+    let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let token = format!("b:token-sealed-123456:{}", b_key["device_id"].as_str().unwrap());
+    let mut child = Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
+        .args(["serve", "--dir", a_dir.to_str().unwrap(), "--port", &port.to_string(),
+            "--tokens", &token, "--seal-passphrase", "seal-push-pass"])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let pushed = json(&ok(&["sync-url", "--dir", b_dir.to_str().unwrap(),
+        "--url", &format!("http://127.0.0.1:{port}"), "--token", "token-sealed-123456",
+        "--passphrase", "seal-push-pass", "--push", "true"]));
+    assert_eq!(pushed["pushed"], true);
+    let (success, output) = node(&["sync-url", "--dir", b_dir.to_str().unwrap(),
+        "--url", &format!("http://127.0.0.1:{port}"), "--token", "token-sealed-123456",
+        "--passphrase", "wrong-push-pass", "--push", "true"]);
+    assert!(!success, "wrong seal passphrase must fail: {output}");
+    assert!(output.contains("wrong passphrase"), "unexpected error: {output}");
+    let _ = child.kill();
+    let _ = child.wait();
+}

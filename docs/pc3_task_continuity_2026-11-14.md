@@ -1333,3 +1333,18 @@ Recovery now keeps the backup's audit chain and appends `recovered:<device>:<bac
 The new entry records the backup head; the chain continues from the backup's sequence.
 
 Receipt (local): `agent_os/build/recover-audit-20261114/receipt.json`.
+
+## Sealed push (2026-11-14)
+
+When `serve --seal-passphrase P` is set and `sync-url --passphrase P --push` is used, the pushed
+handoff is `TWPH3`; the server decrypts it, checks the bound device, then imports.
+
+| Check | Result |
+| --- | --- |
+| Sealed push | pushed, 1 memory merged |
+| Wrong passphrase | REFUSED (fails at the sealed GET) |
+
+The seal passphrase must be configured on the server; device binding still uses the key inside the
+sealed handoff.
+
+Receipt (local): `agent_os/build/sealed-push-20261114/receipt.json`.

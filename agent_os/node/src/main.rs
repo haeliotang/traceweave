@@ -1623,25 +1623,37 @@ fn handle_http_connection(
         ("POST", "/handoff") => {
             let _guard = node_lock.lock().map_err(|_| "node lock poisoned".to_string())?;
             let mut node = Node::open_unlocked(&cfg.dir)?;
-            if let Some(bound) = matched.as_ref().and_then(|(_, device)| device.clone()) {
-                match open_signed_handoff(&body) {
-                    Ok((spki, _, _)) => {
-                        let fingerprint = fingerprint(&spki);
-                        let sender = node
-                            .state
-                            .identity
-                            .as_ref()
-                            .and_then(|book| book.device_for_fingerprint(&fingerprint))
-                            .map(|entry| entry.device_id.clone());
-                        if sender.as_deref() != Some(bound.as_str()) {
-                            let _ = http_write_response(&mut stream, "403 Forbidden", "application/json", b"{\"error\":\"token is bound to another device\"}");
+            let sealed_body = body.len() >= 5
+                && (&body[..5] == SEALED_HANDOFF_MAGIC || &body[..5] == SEALED_ARGON2_MAGIC);
+            let signer = if sealed_body {
+                match cfg.seal_passphrase.as_deref() {
+                    Some(passphrase) => match open_sealed_handoff(&body, passphrase) {
+                        Ok((spki, _, _)) => Some(spki),
+                        Err(error) => {
+                            let _ = http_write_response(&mut stream, "400 Bad Request", "application/json", serde_json::json!({"error": error}).to_string().as_bytes());
                             return Ok(());
                         }
-                    }
-                    Err(_) => {
-                        let _ = http_write_response(&mut stream, "403 Forbidden", "application/json", b"{\"error\":\"bound token requires a signed handoff\"}");
+                    },
+                    None => {
+                        let _ = http_write_response(&mut stream, "403 Forbidden", "application/json", b"{\"error\":\"sealed push requires --seal-passphrase\"}");
                         return Ok(());
                     }
+                }
+            } else {
+                open_signed_handoff(&body).ok().map(|(spki, _, _)| spki)
+            };
+            if let Some(bound) = matched.as_ref().and_then(|(_, device)| device.clone()) {
+                let sender = signer.as_ref().and_then(|spki| {
+                    let fingerprint = fingerprint(spki);
+                    node.state
+                        .identity
+                        .as_ref()
+                        .and_then(|book| book.device_for_fingerprint(&fingerprint))
+                        .map(|entry| entry.device_id.clone())
+                });
+                if sender.as_deref() != Some(bound.as_str()) {
+                    let _ = http_write_response(&mut stream, "403 Forbidden", "application/json", b"{\"error\":\"token is bound to another device\"}");
+                    return Ok(());
                 }
             }
             match import_handoff_bytes(&mut node, &body, cfg.seal_passphrase.as_deref(), false) {
@@ -1829,7 +1841,10 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
     let imported = import_handoff_bytes(&mut node, body, passphrase, args.optional("accept-incoming") == Some("true"))?;
     let mut pushed = false;
     if args.optional("push") == Some("true") {
-        let bytes = signed_handoff_bytes(&node, now_millis(args)?)?;
+        let bytes = match passphrase {
+            Some(passphrase) => sealed_handoff_bytes(&node, passphrase, now_millis(args)?)?,
+            None => signed_handoff_bytes(&node, now_millis(args)?)?,
+        };
         let mut stream = std::net::TcpStream::connect(host_port).map_err(|error| format!("connect: {error}"))?;
         let header = format!(
             "POST /handoff HTTP/1.1\r\nHost: {host_port}\r\n{auth}Content-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
