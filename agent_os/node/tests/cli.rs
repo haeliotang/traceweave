@@ -3624,6 +3624,7 @@ fn serve_audits_token_labels() {
     assert_eq!(query["count"], 1);
     assert_eq!(query["per_label"]["phone"], 1);
     assert_eq!(query["recent"][0]["path"], "/handoff");
+    assert!(query["recent"][0]["remote"].as_str().unwrap().starts_with("127.0.0.1:"));
     assert_eq!(json(&ok(&["status", "--dir", a_dir.to_str().unwrap()]))["http_requests"], 1);
 }
 
@@ -3659,6 +3660,11 @@ fn token_device_binding_guards_push() {
     let pushed = json(&ok(&["sync-url", "--dir", b_dir.to_str().unwrap(),
         "--url", &format!("http://127.0.0.1:{port}"), "--token", "token-bound-123456", "--push", "true"]));
     assert_eq!(pushed["pushed"], true);
+    let audit: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(a_dir.join("http-audit.json")).unwrap()).unwrap();
+    let post = audit.as_array().unwrap().iter().find(|row| row["method"] == "POST").unwrap();
+    assert_eq!(post["body_sha256"].as_str().unwrap().len(), 64);
+    assert!(post["remote"].as_str().unwrap().starts_with("127.0.0.1:"));
     let _ = child.kill();
     let _ = child.wait();
 

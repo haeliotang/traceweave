@@ -1424,7 +1424,7 @@ fn serve_now() -> i64 {
         .unwrap_or(0)
 }
 
-fn append_http_audit(dir: &Path, label: &str, method: &str, path: &str) {
+fn append_http_audit(dir: &Path, label: &str, method: &str, path: &str, remote: &str, body_sha256: Option<&str>) {
     let audit_path = dir.join("http-audit.json");
     let mut records: Vec<serde_json::Value> = if audit_path.exists() {
         serde_json::from_slice(&fs::read(&audit_path).unwrap_or_default()).unwrap_or_default()
@@ -1436,6 +1436,8 @@ fn append_http_audit(dir: &Path, label: &str, method: &str, path: &str) {
         "token_label": label,
         "method": method,
         "path": path,
+        "remote": remote,
+        "body_sha256": body_sha256,
     }));
     let _ = fs::write(&audit_path, serde_json::to_vec_pretty(&records).unwrap_or_default());
 }
@@ -1446,6 +1448,10 @@ fn handle_http_connection(
     challenges: &std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>>,
     node_lock: &std::sync::Arc<std::sync::Mutex<()>>,
 ) -> NodeResult<()> {
+    let remote = stream
+        .peer_addr()
+        .map(|addr| addr.to_string())
+        .unwrap_or_else(|_| "unknown".to_string());
     let _ = stream.set_read_timeout(Some(cfg.io_timeout));
     let _ = stream.set_write_timeout(Some(cfg.io_timeout));
     let (request_line, headers, body) = match http_read_request(&mut stream, cfg.max_body) {
@@ -1483,7 +1489,12 @@ fn handle_http_connection(
     let label = matched.as_ref().map(|(label, _)| label.clone());
     if let Some(label) = &label {
         let _guard = node_lock.lock().map_err(|_| "node lock poisoned".to_string())?;
-        append_http_audit(&cfg.dir, label, &method, &path);
+        let body_digest = if body.is_empty() {
+            None
+        } else {
+            Some(hex_encode(&Sha256::digest(&body)))
+        };
+        append_http_audit(&cfg.dir, label, &method, &path, &remote, body_digest.as_deref());
     }
     match (method.as_str(), path.as_str()) {
         ("GET", "/challenge") => {

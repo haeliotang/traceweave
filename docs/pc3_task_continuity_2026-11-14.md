@@ -1150,3 +1150,17 @@ same directory.
 The lock is advisory and Unix-only; other CLI commands do not take it.
 
 Receipt (local): `agent_os/build/node-lock-20261114/receipt.json`.
+
+## HTTP audit details (2026-11-14)
+
+`http-audit.json` now records `remote` (peer address) and `body_sha256` for requests with a body.
+
+| Check | Result |
+| --- | --- |
+| GET | remote `127.0.0.1:58746`, no body digest |
+| POST | remote `127.0.0.1:58747`, body digest `7589308b…` |
+| `verify` | ok (`59967829…`) |
+
+The digest covers the raw request body, not the merged state; the audit file is local and unsigned.
+
+Receipt (local): `agent_os/build/http-audit2-20261114/receipt.json`.
