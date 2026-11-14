@@ -4562,6 +4562,20 @@ fn command_preview_import(args: &Args) -> NodeResult<String> {
             updated_memories.push(memory_id.clone());
         }
     }
+    let mut policies_added = Vec::new();
+    let mut policies_changed = Vec::new();
+    let mut policies_unset = Vec::new();
+    for (name, value) in &incoming.policies {
+        if name.starts_with("policy_unset.") && *value {
+            policies_unset.push(name["policy_unset.".len()..].to_string());
+            continue;
+        }
+        match node.state.policies.get(name) {
+            None => policies_added.push(name.clone()),
+            Some(old) if old != value => policies_changed.push(name.clone()),
+            Some(_) => {}
+        }
+    }
     let mut new_tasks = Vec::new();
     let mut newer_tasks = Vec::new();
     for (task_id, checkpoint) in &incoming.tasks {
@@ -4621,6 +4635,9 @@ fn command_preview_import(args: &Args) -> NodeResult<String> {
         "tasks_newer": newer_tasks,
         "grants_that_would_not_be_imported": incoming.grants.len(),
         "policies": incoming.policies,
+        "policies_added": policies_added,
+        "policies_changed": policies_changed,
+        "policies_unset": policies_unset,
     })
     .to_string())
 }

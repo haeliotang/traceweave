@@ -2737,6 +2737,8 @@ fn preview_import_is_read_only_and_reports_changes() {
     assert_eq!(preview["tasks_new"], serde_json::json!(["task-1"]));
     assert_eq!(preview["identity_matches"], false);
     assert_eq!(preview["identity_fingerprint"].as_str().unwrap().len(), 64);
+    assert_eq!(preview["policies_added"], serde_json::json!([]));
+    assert_eq!(preview["policies_changed"], serde_json::json!([]));
     // Preview must not apply anything.
     assert_eq!(json(&ok(&["show", "--dir", b_dir.to_str().unwrap()]))["memories"], 0);
 
@@ -5095,4 +5097,27 @@ fn twph3_layout_roundtrips_and_binds_the_header() {
         "--in", tampered_file.to_str().unwrap(), "--passphrase", "argon2-pass"]);
     assert!(!success);
     assert!(output.contains("wrong passphrase or corrupted"), "unexpected: {output}");
+}
+
+// --- preview-import reports policy additions and unsets ---
+
+#[test]
+fn preview_import_reports_policy_deltas() {
+    let sandbox = Sandbox::new("preview-policies");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&["policy-set", "--dir", a_dir.to_str().unwrap(), "--name", "strict_synthesis",
+        "--value", "true", "--reason", "test", "--at", "1200"]);
+    ok(&["policy-unset", "--dir", a_dir.to_str().unwrap(), "--name", "allow_adapter.gone",
+        "--reason", "test", "--at", "1300"]);
+    let envelope = sandbox.file("a.twpn");
+    ok(&["export", "--dir", a_dir.to_str().unwrap(), "--out", envelope.to_str().unwrap(),
+        "--passphrase", "preview"]);
+    let preview = json(&ok(&["preview-import", "--dir", b_dir.to_str().unwrap(),
+        "--in", envelope.to_str().unwrap(), "--passphrase", "preview"]));
+    assert!(preview["policies_added"].as_array().unwrap().iter().any(|p| p == "strict_synthesis"));
+    assert!(preview["policies_unset"].as_array().unwrap().iter().any(|p| p == "allow_adapter.gone"));
+    assert_eq!(preview["policies_changed"], serde_json::json!([]));
 }
