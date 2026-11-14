@@ -5354,3 +5354,74 @@ fn trpt_pull_refuses_an_unenrolled_signer() {
     let _ = child.kill();
     let _ = child.wait();
 }
+
+// --- TRPT/1 over TLS 1.3 with device-key certificates and channel binding ---
+
+#[test]
+fn trpt_pull_over_tls_uses_a_device_bound_channel() {
+    let sandbox = Sandbox::new("trpt-tls");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&["add-memory", "--dir", a_dir.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "tls trpt memory", "--at", "1200"]);
+    let a_key = key(&a_dir);
+    let b_key = key(&b_dir);
+    let a_pub = a_key["device_pubkey"].as_str().unwrap().to_string();
+    let b_pub = b_key["device_pubkey"].as_str().unwrap().to_string();
+    ok(&["trust", "--dir", a_dir.to_str().unwrap(), "--device-id",
+        b_key["device_id"].as_str().unwrap(), "--device-pubkey", &b_pub, "--at", "1300"]);
+    ok(&["trust", "--dir", b_dir.to_str().unwrap(), "--device-id",
+        a_key["device_id"].as_str().unwrap(), "--device-pubkey", &a_pub, "--at", "1400"]);
+    let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
+        .args(["serve", "--dir", a_dir.to_str().unwrap(), "--port", &port.to_string(),
+            "--tokens", "client:token-trpt-123456", "--trpt", "true", "--tls", "true"])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let pulled = json(&ok(&["trpt-pull", "--dir", b_dir.to_str().unwrap(),
+        "--url", &format!("http://127.0.0.1:{port}"),
+        "--expected-device-pubkey", &a_pub, "--tls", "true"]));
+    assert_eq!(pulled["imported"]["memories_merged"], 1);
+    let binding = pulled["trpt"]["channel_binding"].as_str().unwrap();
+    assert_eq!(binding.len(), 64);
+    assert_ne!(binding, "loopback-no-tls");
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+#[test]
+fn trpt_tls_refuses_a_server_key_mismatch() {
+    let sandbox = Sandbox::new("trpt-tls-pin");
+    let a_dir = sandbox.dir("a");
+    let c_dir = sandbox.dir("c");
+    init(&a_dir, "1000");
+    init(&c_dir, "1100");
+    let a_key = key(&a_dir);
+    let c_key = key(&c_dir);
+    let a_pub = a_key["device_pubkey"].as_str().unwrap().to_string();
+    let c_pub = c_key["device_pubkey"].as_str().unwrap().to_string();
+    ok(&["trust", "--dir", a_dir.to_str().unwrap(), "--device-id",
+        c_key["device_id"].as_str().unwrap(), "--device-pubkey", &c_pub, "--at", "1300"]);
+    let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
+        .args(["serve", "--dir", a_dir.to_str().unwrap(), "--port", &port.to_string(),
+            "--tokens", "client:token-trpt-123456", "--trpt", "true", "--tls", "true"])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let (success, output) = node(&["trpt-pull", "--dir", c_dir.to_str().unwrap(),
+        "--url", &format!("http://127.0.0.1:{port}"),
+        "--expected-device-pubkey", &c_pub, "--tls", "true"]);
+    assert!(!success);
+    assert!(output.contains("tls") || output.contains("certificate") || output.contains("handshake"),
+        "unexpected: {output}");
+    let _ = child.kill();
+    let _ = child.wait();
+}

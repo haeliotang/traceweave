@@ -279,6 +279,18 @@ impl NodeKey {
             NodeKey::Agent { tag, .. } => key_agent_sign(tag, message),
         }
     }
+
+    /// TLS needs the private key; only the software backend can provide it.
+    fn pkcs8_der(&self) -> NodeResult<Vec<u8>> {
+        use p256::pkcs8::EncodePrivateKey;
+        match self {
+            NodeKey::Software(key) => key
+                .to_pkcs8_der()
+                .map(|document| document.as_bytes().to_vec())
+                .map_err(|error| format!("pkcs8: {error}")),
+            NodeKey::Agent { .. } => Err("TLS requires a software device key".to_string()),
+        }
+    }
 }
 
 fn sign(signing: &SigningKey, message: &[u8]) -> Vec<u8> {
@@ -1495,7 +1507,7 @@ fn command_sync(args: &Args) -> NodeResult<String> {
     }
 }
 
-fn http_read_request(stream: &mut std::net::TcpStream, max_body: usize) -> NodeResult<(String, String, Vec<u8>)> {
+fn http_read_request<S: std::io::Read>(stream: &mut S, max_body: usize) -> NodeResult<(String, String, Vec<u8>)> {
     use std::io::Read;
     let mut buffer = Vec::new();
     let mut chunk = [0u8; 4096];
@@ -1548,7 +1560,7 @@ fn header_value(headers: &str, name: &str) -> Option<String> {
     })
 }
 
-fn http_write_response(stream: &mut std::net::TcpStream, status: &str, content_type: &str, body: &[u8]) -> NodeResult<()> {
+fn http_write_response<S: std::io::Write>(stream: &mut S, status: &str, content_type: &str, body: &[u8]) -> NodeResult<()> {
     use std::io::Write;
     let header = format!(
         "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
@@ -1557,7 +1569,6 @@ fn http_write_response(stream: &mut std::net::TcpStream, status: &str, content_t
     stream.write_all(header.as_bytes()).map_err(|error| format!("write header: {error}"))?;
     stream.write_all(body).map_err(|error| format!("write body: {error}"))?;
     stream.flush().map_err(|error| format!("flush: {error}"))?;
-    let _ = stream.shutdown(std::net::Shutdown::Both);
     Ok(())
 }
 
@@ -1572,6 +1583,8 @@ struct ServeConfig {
     io_timeout: std::time::Duration,
     max_connections: usize,
     trpt: bool,
+    bind: String,
+    tls: bool,
 }
 
 const HANDOFF_FUTURE_SKEW_MS: i64 = 120_000;
@@ -1634,6 +1647,221 @@ const TRPT_REQUEST_DOMAIN: &[u8] = b"traceweave-trpt-request-v1";
 const TRPT_RESPONSE_DOMAIN: &[u8] = b"traceweave-trpt-response-v1";
 const TRPT_CHANNEL_BINDING: &str = "loopback-no-tls";
 
+
+#[derive(Debug)]
+
+struct TrptNonceStore {
+    path: PathBuf,
+    entries: std::collections::HashMap<String, i64>,
+}
+
+impl TrptNonceStore {
+    fn load(dir: &Path) -> NodeResult<Self> {
+        let path = dir.join("trpt-nonces.json");
+        let entries = if path.exists() {
+            serde_json::from_slice(&fs::read(&path).map_err(|error| format!("trpt nonces: {error}"))?)
+                .map_err(|error| format!("trpt-nonces.json: {error}"))?
+        } else {
+            std::collections::HashMap::new()
+        };
+        Ok(Self { path, entries })
+    }
+
+    fn insert(&mut self, nonce: String, at: i64) -> NodeResult<()> {
+        self.entries.retain(|_, seen| at.saturating_sub(*seen) < 600_000);
+        self.entries.insert(nonce, at);
+        write_atomic(&self.path, &serde_json::to_vec(&self.entries).map_err(|error| format!("trpt nonces: {error}"))?)
+            .map_err(|error| format!("write trpt nonces: {error}"))
+    }
+
+    fn contains(&self, nonce: &str) -> bool {
+        self.entries.contains_key(nonce)
+    }
+}
+
+#[derive(Debug)]
+struct TrptServerVerifier {
+    expected_spki: Vec<u8>,
+    provider: std::sync::Arc<rustls::crypto::CryptoProvider>,
+}
+
+#[derive(Debug)]
+struct TrptClientVerifier {
+    dir: PathBuf,
+    provider: std::sync::Arc<rustls::crypto::CryptoProvider>,
+}
+
+fn certificate_spki(cert: &rustls::pki_types::CertificateDer<'_>) -> Result<Vec<u8>, rustls::Error> {
+    let (_, parsed) = x509_parser::parse_x509_certificate(cert.as_ref())
+        .map_err(|_| rustls::Error::InvalidCertificate(rustls::CertificateError::BadEncoding))?;
+    Ok(parsed.tbs_certificate.subject_pki.raw.to_vec())
+}
+
+fn tls_signature_error() -> rustls::Error {
+    rustls::Error::InvalidCertificate(rustls::CertificateError::BadSignature)
+}
+
+impl rustls::client::danger::ServerCertVerifier for TrptServerVerifier {
+    fn verify_server_cert(
+        &self,
+        end_entity: &rustls::pki_types::CertificateDer<'_>,
+        _intermediates: &[rustls::pki_types::CertificateDer<'_>],
+        _server_name: &rustls::pki_types::ServerName<'_>,
+        _ocsp_response: &[u8],
+        _now: rustls::pki_types::UnixTime,
+    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        let spki = certificate_spki(end_entity)?;
+        if spki != self.expected_spki {
+            return Err(rustls::Error::General("trpt server key mismatch".to_string()));
+        }
+        Ok(rustls::client::danger::ServerCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        _message: &[u8],
+        _cert: &rustls::pki_types::CertificateDer<'_>,
+        _dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        Err(rustls::Error::General("TLS 1.2 is disabled for TRPT".to_string()))
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &rustls::pki_types::CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls13_signature(
+            message,
+            cert,
+            dss,
+            &self.provider.signature_verification_algorithms,
+        )
+        .map_err(|_| tls_signature_error())
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        self.provider.signature_verification_algorithms.supported_schemes()
+    }
+}
+
+impl rustls::server::danger::ClientCertVerifier for TrptClientVerifier {
+    fn root_hint_subjects(&self) -> &[rustls::DistinguishedName] {
+        &[]
+    }
+
+    fn verify_client_cert(
+        &self,
+        end_entity: &rustls::pki_types::CertificateDer<'_>,
+        _intermediates: &[rustls::pki_types::CertificateDer<'_>],
+        _now: rustls::pki_types::UnixTime,
+    ) -> Result<rustls::server::danger::ClientCertVerified, rustls::Error> {
+        let spki = certificate_spki(end_entity)?;
+        let node = Node::open_readonly(&self.dir)
+            .map_err(|error| rustls::Error::General(format!("trpt trust store: {error}")))?;
+        let book = node
+            .state
+            .identity
+            .as_ref()
+            .ok_or_else(|| rustls::Error::General("trpt node has no identity book".to_string()))?;
+        let fingerprint = fingerprint(&spki);
+        let device_id = book
+            .device_for_fingerprint(&fingerprint)
+            .map(|entry| entry.device_id.clone())
+            .ok_or_else(|| rustls::Error::General("trpt client is not enrolled".to_string()))?;
+        ensure_handoff_device_active(Some(book), &device_id, serve_now())
+            .map_err(rustls::Error::General)?;
+        Ok(rustls::server::danger::ClientCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        _message: &[u8],
+        _cert: &rustls::pki_types::CertificateDer<'_>,
+        _dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        Err(rustls::Error::General("TLS 1.2 is disabled for TRPT".to_string()))
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &rustls::pki_types::CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls13_signature(
+            message,
+            cert,
+            dss,
+            &self.provider.signature_verification_algorithms,
+        )
+        .map_err(|_| tls_signature_error())
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        self.provider.signature_verification_algorithms.supported_schemes()
+    }
+}
+
+fn tls_self_signed(key: &NodeKey) -> NodeResult<(rustls::pki_types::CertificateDer<'static>, rustls::pki_types::PrivateKeyDer<'static>)> {
+    let pkcs8 = key.pkcs8_der()?;
+    let private = rustls::pki_types::PrivatePkcs8KeyDer::from(pkcs8);
+    let key_pair = rcgen::KeyPair::from_der_and_sign_algo(
+        &rustls::pki_types::PrivateKeyDer::Pkcs8(private.clone_key()),
+        &rcgen::PKCS_ECDSA_P256_SHA256,
+    )
+    .map_err(|error| format!("tls key: {error}"))?;
+    let mut params = rcgen::CertificateParams::new(vec!["traceweave".to_string()])
+        .map_err(|error| format!("tls params: {error}"))?;
+    params.distinguished_name.push(rcgen::DnType::CommonName, "traceweave-device");
+    let cert = params.self_signed(&key_pair).map_err(|error| format!("tls cert: {error}"))?;
+    Ok((
+        cert.der().clone(),
+        rustls::pki_types::PrivateKeyDer::Pkcs8(private),
+    ))
+}
+
+fn tls_exporter(conn: &rustls::Connection) -> NodeResult<String> {
+    let output = conn
+        .export_keying_material([0u8; 32], b"EXPORTER-traceweave-channel-v1", Some(b"trpt"))
+        .map_err(|error| format!("channel binding: {error}"))?;
+    Ok(hex_encode(&output))
+}
+
+fn trpt_server_config(dir: &Path, key: &NodeKey) -> NodeResult<std::sync::Arc<rustls::ServerConfig>> {
+    let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+    let (cert, private) = tls_self_signed(key)?;
+    let verifier = std::sync::Arc::new(TrptClientVerifier {
+        dir: dir.to_path_buf(),
+        provider: provider.clone(),
+    });
+    let config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(|error| format!("tls versions: {error}"))?
+        .with_client_cert_verifier(verifier)
+        .with_single_cert(vec![cert], private)
+        .map_err(|error| format!("tls server cert: {error}"))?;
+    Ok(std::sync::Arc::new(config))
+}
+
+fn trpt_client_config(expected_spki: &[u8], key: &NodeKey) -> NodeResult<std::sync::Arc<rustls::ClientConfig>> {
+    let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+    let (cert, private) = tls_self_signed(key)?;
+    let verifier = std::sync::Arc::new(TrptServerVerifier {
+        expected_spki: expected_spki.to_vec(),
+        provider: provider.clone(),
+    });
+    let config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(|error| format!("tls versions: {error}"))?
+        .dangerous()
+        .with_custom_certificate_verifier(verifier)
+        .with_client_auth_cert(vec![cert], private)
+        .map_err(|error| format!("tls client cert: {error}"))?;
+    Ok(std::sync::Arc::new(config))
+}
+
 fn trpt_require_str<'a>(value: &'a serde_json::Value, key: &str) -> Result<&'a str, String> {
     value
         .get(key)
@@ -1673,7 +1901,8 @@ fn trpt_verify_fields(
 fn trpt_handle_request(
     node: &Node,
     body: &[u8],
-    nonces: &mut std::collections::HashMap<String, std::time::Instant>,
+    nonces: &mut TrptNonceStore,
+    channel_binding: &str,
 ) -> Result<String, String> {
     let value: serde_json::Value =
         serde_json::from_slice(body).map_err(|error| format!("trpt request: {error}"))?;
@@ -1684,7 +1913,7 @@ fn trpt_handle_request(
     if trpt_require_str(&value, "method")? != "POST" || trpt_require_str(&value, "path")? != "/trpt/handoff" {
         return Err("trpt request targets the wrong endpoint".to_string());
     }
-    if trpt_require_str(&value, "channel_binding")? != TRPT_CHANNEL_BINDING {
+    if trpt_require_str(&value, "channel_binding")? != channel_binding {
         return Err("trpt channel binding mismatch".to_string());
     }
     let expected_body = hex_encode(&Sha256::digest(b""));
@@ -1703,7 +1932,7 @@ fn trpt_handle_request(
     if nonce.len() != 32 || !nonce.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err("trpt nonce must be 32 hex characters".to_string());
     }
-    if nonces.contains_key(&nonce) {
+    if nonces.contains(&nonce) {
         return Err("trpt nonce replay".to_string());
     }
     let spki = hex_decode(trpt_require_str(&value, "signer_spki")?)?;
@@ -1715,8 +1944,7 @@ fn trpt_handle_request(
         .ok_or_else(|| format!("trpt signer is not enrolled: {}", hex_encode(&fingerprint)))?;
     ensure_handoff_device_active(Some(book), &device_id, timestamp)?;
     trpt_verify_fields(&spki, TRPT_REQUEST_DOMAIN, &value, &signature)?;
-    nonces.retain(|_, at| at.elapsed().as_secs() < 600);
-    nonces.insert(nonce.clone(), std::time::Instant::now());
+    nonces.insert(nonce.clone(), serve_now())?;
 
     let handoff = signed_handoff_bytes(node, serve_now())?;
     let body_sha256 = hex_encode(&Sha256::digest(&handoff));
@@ -1734,10 +1962,10 @@ fn trpt_handle_request(
 }
 
 fn handle_http_connection(
-    mut stream: std::net::TcpStream,
+    stream: std::net::TcpStream,
     cfg: &ServeConfig,
     challenges: &std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>>,
-    trpt_nonces: &std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>>,
+    trpt_nonces: &std::sync::Arc<std::sync::Mutex<TrptNonceStore>>,
     node_lock: &std::sync::Arc<std::sync::Mutex<()>>,
 ) -> NodeResult<()> {
     let remote = stream
@@ -1746,6 +1974,18 @@ fn handle_http_connection(
         .unwrap_or_else(|_| "unknown".to_string());
     let _ = stream.set_read_timeout(Some(cfg.io_timeout));
     let _ = stream.set_write_timeout(Some(cfg.io_timeout));
+    handle_http_stream(stream, cfg, challenges, trpt_nonces, node_lock, remote, None)
+}
+
+fn handle_http_stream<S: std::io::Read + std::io::Write>(
+    mut stream: S,
+    cfg: &ServeConfig,
+    challenges: &std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>>,
+    trpt_nonces: &std::sync::Arc<std::sync::Mutex<TrptNonceStore>>,
+    node_lock: &std::sync::Arc<std::sync::Mutex<()>>,
+    remote: String,
+    channel_binding: Option<String>,
+) -> NodeResult<()> {
     let (request_line, headers, body) = match http_read_request(&mut stream, cfg.max_body) {
         Ok(value) => value,
         Err(error) => {
@@ -1791,7 +2031,8 @@ fn handle_http_connection(
             let _guard = node_lock.lock().map_err(|_| "node lock poisoned".to_string())?;
             let node = Node::open_unlocked(&cfg.dir)?;
             let mut nonces = trpt_nonces.lock().map_err(|_| "trpt nonce lock poisoned".to_string())?;
-            match trpt_handle_request(&node, &body, &mut nonces) {
+            let binding = channel_binding.as_deref().unwrap_or(TRPT_CHANNEL_BINDING);
+            match trpt_handle_request(&node, &body, &mut nonces, binding) {
                 Ok(response) => {
                     let _ = http_write_response(&mut stream, "200 OK", "application/json", response.as_bytes());
                 }
@@ -2007,6 +2248,37 @@ fn lock_node_directory(dir: &Path) -> NodeResult<fs::File> {
     Ok(file)
 }
 
+
+fn handle_tls_connection(
+    stream: std::net::TcpStream,
+    config: std::sync::Arc<rustls::ServerConfig>,
+    cfg: &ServeConfig,
+    challenges: &std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>>,
+    trpt_nonces: &std::sync::Arc<std::sync::Mutex<TrptNonceStore>>,
+    node_lock: &std::sync::Arc<std::sync::Mutex<()>>,
+) -> NodeResult<()> {
+    let mut tcp = stream;
+    let mut conn = rustls::ServerConnection::new(config).map_err(|error| format!("tls: {error}"))?;
+    conn.complete_io(&mut tcp).map_err(|error| format!("tls handshake: {error}"))?;
+    let binding = conn
+        .export_keying_material([0u8; 32], b"EXPORTER-traceweave-channel-v1", Some(b"trpt"))
+        .map_err(|error| format!("channel binding: {error}"))?;
+    let remote = tcp
+        .peer_addr()
+        .map(|addr| addr.to_string())
+        .unwrap_or_else(|_| "unknown".to_string());
+    let mut tls = rustls::StreamOwned::new(conn, tcp);
+    handle_http_stream(
+        &mut tls,
+        cfg,
+        challenges,
+        trpt_nonces,
+        node_lock,
+        remote,
+        Some(hex_encode(&binding)),
+    )
+}
+
 fn command_serve(args: &Args) -> NodeResult<String> {
     use std::net::TcpListener;
     use std::sync::{Arc, Mutex};
@@ -2048,13 +2320,22 @@ fn command_serve(args: &Args) -> NodeResult<String> {
         io_timeout: std::time::Duration::from_secs(io_timeout_seconds.max(1)),
         max_connections: max_connections.max(1),
         trpt: args.optional("trpt") == Some("true"),
+        bind: args.optional("bind").unwrap_or("127.0.0.1").to_string(),
+        tls: args.optional("tls") == Some("true"),
     };
     let _node_lock_file = lock_node_directory(&cfg.dir)?;
-    let listener = TcpListener::bind(("127.0.0.1", port)).map_err(|error| format!("bind: {error}"))?;
+    let bind_address = format!("{}:{port}", cfg.bind);
+    let listener = TcpListener::bind(&bind_address).map_err(|error| format!("bind: {error}"))?;
     let local = listener.local_addr().map_err(|error| format!("addr: {error}"))?;
     let challenges = Arc::new(Mutex::new(std::collections::HashMap::new()));
-    let trpt_nonces = Arc::new(Mutex::new(std::collections::HashMap::new()));
+    let trpt_nonces = Arc::new(Mutex::new(TrptNonceStore::load(&cfg.dir)?));
     let node_lock = Arc::new(Mutex::new(()));
+    let tls_config = if cfg.tls {
+        let node = Node::open_readonly(&cfg.dir)?;
+        Some(trpt_server_config(&cfg.dir, &node.device)?)
+    } else {
+        None
+    };
     let active = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let mut served = 0usize;
     for stream in listener.incoming() {
@@ -2064,7 +2345,11 @@ fn command_serve(args: &Args) -> NodeResult<String> {
         };
         served += 1;
         if once {
-            let _ = handle_http_connection(stream, &cfg, &challenges, &trpt_nonces, &node_lock);
+            if let Some(config) = &tls_config {
+                let _ = handle_tls_connection(stream, std::sync::Arc::clone(config), &cfg, &challenges, &trpt_nonces, &node_lock);
+            } else {
+                let _ = handle_http_connection(stream, &cfg, &challenges, &trpt_nonces, &node_lock);
+            }
             break;
         }
         if active.load(std::sync::atomic::Ordering::SeqCst) >= cfg.max_connections {
@@ -2078,8 +2363,13 @@ fn command_serve(args: &Args) -> NodeResult<String> {
         let trpt_nonces = Arc::clone(&trpt_nonces);
         let node_lock = Arc::clone(&node_lock);
         let active_thread = Arc::clone(&active);
+        let tls_config = tls_config.clone();
         std::thread::spawn(move || {
-            let _ = handle_http_connection(stream, &cfg, &challenges, &trpt_nonces, &node_lock);
+            if let Some(config) = tls_config {
+                let _ = handle_tls_connection(stream, config, &cfg, &challenges, &trpt_nonces, &node_lock);
+            } else {
+                let _ = handle_http_connection(stream, &cfg, &challenges, &trpt_nonces, &node_lock);
+            }
             active_thread.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
         });
     }
@@ -2097,6 +2387,25 @@ fn command_trpt_pull(args: &Args) -> NodeResult<String> {
     let (host, port) = endpoint.rsplit_once(':').ok_or("--url must include a port")?;
     let port: u16 = port.parse().map_err(|_| "--url port must be a number".to_string())?;
     let expected_server = hex_decode(args.get("expected-device-pubkey")?)?;
+    let tcp = std::net::TcpStream::connect((host, port)).map_err(|error| format!("connect: {error}"))?;
+    tcp.set_read_timeout(Some(std::time::Duration::from_secs(30))).ok();
+    trait ReadWrite: Read + Write {}
+    impl<T: Read + Write> ReadWrite for T {}
+    let (mut stream, channel_binding): (Box<dyn ReadWrite>, String) = if args.optional("tls") == Some("true") {
+        let config = trpt_client_config(&expected_server, &node.device)?;
+        let server_name = rustls::pki_types::ServerName::try_from("traceweave")
+            .map_err(|error| format!("server name: {error}"))?;
+        let mut conn = rustls::ClientConnection::new(config, server_name)
+            .map_err(|error| format!("tls: {error}"))?;
+        let mut tcp = tcp;
+        conn.complete_io(&mut tcp).map_err(|error| format!("tls handshake: {error}"))?;
+        let binding = conn
+            .export_keying_material([0u8; 32], b"EXPORTER-traceweave-channel-v1", Some(b"trpt"))
+            .map_err(|error| format!("channel binding: {error}"))?;
+        (Box::new(rustls::StreamOwned::new(conn, tcp)), hex_encode(&binding))
+    } else {
+        (Box::new(tcp), TRPT_CHANNEL_BINDING.to_string())
+    };
     let nonce = hex_encode(&random_bytes::<16>()?);
     let timestamp = now_millis(args)?;
     let fields = serde_json::json!({
@@ -2104,15 +2413,13 @@ fn command_trpt_pull(args: &Args) -> NodeResult<String> {
         "method": "POST",
         "path": "/trpt/handoff",
         "body_sha256": hex_encode(&Sha256::digest(b"")),
-        "channel_binding": TRPT_CHANNEL_BINDING,
+        "channel_binding": channel_binding.clone(),
         "nonce": nonce,
         "timestamp_ms": timestamp,
         "signer_spki": hex_encode(&node.device.public_der()),
     });
     let request = trpt_signed_fields(fields, TRPT_REQUEST_DOMAIN, &node.device)?;
     let body = serde_json::to_vec(&request).map_err(|error| format!("trpt request: {error}"))?;
-    let mut stream = std::net::TcpStream::connect((host, port)).map_err(|error| format!("connect: {error}"))?;
-    stream.set_read_timeout(Some(std::time::Duration::from_secs(30))).ok();
     let request_line = format!(
         "POST /trpt/handoff HTTP/1.1\r\nHost: {host}:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
@@ -2120,7 +2427,11 @@ fn command_trpt_pull(args: &Args) -> NodeResult<String> {
     stream.write_all(request_line.as_bytes()).map_err(|error| format!("send: {error}"))?;
     stream.write_all(&body).map_err(|error| format!("send body: {error}"))?;
     let mut response = Vec::new();
-    stream.read_to_end(&mut response).map_err(|error| format!("read: {error}"))?;
+    if let Err(error) = stream.read_to_end(&mut response) {
+        if error.kind() != std::io::ErrorKind::UnexpectedEof {
+            return Err(format!("read: {error}"));
+        }
+    }
     let split = response.windows(4).position(|window| window == b"\r\n\r\n").ok_or("bad trpt response")?;
     let header = String::from_utf8_lossy(&response[..split]).to_string();
     let status_line = header.lines().next().unwrap_or("");
@@ -2177,7 +2488,7 @@ fn command_trpt_pull(args: &Args) -> NodeResult<String> {
         "imported": imported,
         "trpt": {
             "version": TRPT_VERSION,
-            "channel_binding": TRPT_CHANNEL_BINDING,
+            "channel_binding": channel_binding,
             "request_nonce": nonce,
             "server_spki": hex_encode(&expected_server),
             "state_audit_head": value["state_audit_head"],
