@@ -4422,3 +4422,19 @@ fn policy_unset_tombstone_survives_merge() {
     let caps = json(&ok(&["capabilities", "--dir", a.to_str().unwrap()]));
     assert!(caps["capabilities"].as_array().unwrap().iter().any(|c| c["id"] == "alpha"));
 }
+
+// --- policy-show summarizes the effective adapter sets ---
+
+#[test]
+fn policy_show_summarizes_adapter_sets() {
+    let sandbox = Sandbox::new("policy-show");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    ok(&["policy-set", "--dir", dir.to_str().unwrap(), "--name", "allow_adapter.alpha",
+        "--value", "true", "--reason", "test", "--at", "1100"]);
+    ok(&["policy-set", "--dir", dir.to_str().unwrap(), "--name", "deny_adapter.beta",
+        "--value", "true", "--reason", "test", "--at", "1200"]);
+    let show = json(&ok(&["policy-show", "--dir", dir.to_str().unwrap()]));
+    assert_eq!(show["adapter_allow"], serde_json::json!(["alpha"]));
+    assert_eq!(show["adapter_deny"], serde_json::json!(["beta"]));
+}

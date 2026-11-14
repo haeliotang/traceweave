@@ -2663,8 +2663,13 @@ fn command_policy_history(args: &Args) -> NodeResult<String> {
 
 fn command_policy_show(args: &Args) -> NodeResult<String> {
     let node = Node::open_readonly(Path::new(args.get("dir")?))?;
+    let adapter_allow: Option<Vec<String>> = adapter_allowlist(&node.state.policies)
+        .map(|set| set.into_iter().collect::<Vec<_>>());
+    let adapter_deny: Vec<String> = adapter_denylist(&node.state.policies).into_iter().collect();
     Ok(serde_json::json!({
         "policies": node.state.policies,
+        "adapter_allow": adapter_allow,
+        "adapter_deny": adapter_deny,
         "markers": {
             "require_signed_adapters": node.dir.join(".require-signed-adapters").exists(),
             "strict_synthesis": node.dir.join(".strict-synthesis").exists()
