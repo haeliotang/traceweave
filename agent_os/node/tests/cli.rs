@@ -3554,3 +3554,33 @@ fn sync_url_sends_a_token_from_a_file() {
     server.join().unwrap();
     assert!(seen.lock().unwrap().to_ascii_lowercase().contains("authorization: bearer file-token-123456"));
 }
+
+// --- serve accepts any token from --tokens ---
+
+#[test]
+fn serve_accepts_multiple_tokens() {
+    let sandbox = Sandbox::new("multi-token");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&["add-memory", "--dir", a_dir.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "multi token", "--at", "1200"]);
+    let a_key = key(&a_dir);
+    ok(&["trust", "--dir", b_dir.to_str().unwrap(), "--device-id",
+        a_key["device_id"].as_str().unwrap(), "--device-pubkey",
+        a_key["device_pubkey"].as_str().unwrap(), "--at", "1300"]);
+    let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
+        .args(["serve", "--dir", a_dir.to_str().unwrap(), "--port", &port.to_string(),
+            "--once", "true", "--tokens", "token-a-1234567890,token-b-1234567890"])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let imported = json(&ok(&["sync-url", "--dir", b_dir.to_str().unwrap(),
+        "--url", &format!("http://127.0.0.1:{port}"), "--token", "token-b-1234567890"]));
+    assert_eq!(imported["imported"]["memories_merged"], 1);
+    let _ = child.wait();
+}

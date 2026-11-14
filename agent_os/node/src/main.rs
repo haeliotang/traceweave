@@ -1006,6 +1006,40 @@ fn token_option(args: &Args) -> NodeResult<Option<String>> {
     Ok(value)
 }
 
+fn tokens_option(args: &Args) -> NodeResult<Vec<String>> {
+    let mut tokens: Vec<String> = Vec::new();
+    if let Some(token) = token_option(args)? {
+        tokens.push(token);
+    }
+    if let Some(list) = args.optional("tokens") {
+        for token in list.split(',').map(str::trim).filter(|token| !token.is_empty()) {
+            tokens.push(token.to_string());
+        }
+    }
+    if let Some(path) = args.optional("tokens-file") {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(path).map_err(|error| format!("read tokens file: {error}"))?.permissions().mode();
+            if mode & 0o077 != 0 {
+                return Err("tokens file must not be readable by group or others".to_string());
+            }
+        }
+        let contents = fs::read_to_string(path).map_err(|error| format!("read tokens file: {error}"))?;
+        for token in contents.lines().map(str::trim).filter(|line| !line.is_empty()) {
+            tokens.push(token.to_string());
+        }
+    }
+    tokens.sort();
+    tokens.dedup();
+    for token in &tokens {
+        if token.len() < 16 {
+            return Err("tokens must be at least 16 characters".to_string());
+        }
+    }
+    Ok(tokens)
+}
+
 fn passphrase_option(args: &Args) -> NodeResult<Option<String>> {
     if let Some(passphrase) = args.optional("passphrase") {
         return Ok(Some(passphrase.to_string()));
@@ -1337,8 +1371,10 @@ fn command_serve(args: &Args) -> NodeResult<String> {
     use std::net::TcpListener;
     let port: u16 = args.get("port")?.parse().map_err(|_| "--port must be a number".to_string())?;
     let once = args.optional("once") == Some("true");
-    let token = token_option(args)?
-        .ok_or_else(|| "missing --token, --token-env, --token-file or --token-keychain".to_string())?;
+    let tokens = tokens_option(args)?;
+    if tokens.is_empty() {
+        return Err("missing --token/--tokens/--tokens-file".to_string());
+    }
     let listener = TcpListener::bind(("127.0.0.1", port)).map_err(|error| format!("bind: {error}"))?;
     let local = listener.local_addr().map_err(|error| format!("addr: {error}"))?;
     let mut served = 0usize;
@@ -1354,7 +1390,10 @@ fn command_serve(args: &Args) -> NodeResult<String> {
         let authorized = headers
             .to_ascii_lowercase()
             .lines()
-            .any(|line| line.trim() == format!("authorization: bearer {}", token.to_ascii_lowercase()));
+            .any(|line| {
+                let line = line.trim();
+                tokens.iter().any(|token| line == format!("authorization: bearer {}", token.to_ascii_lowercase()))
+            });
         if !authorized {
             http_write_response(&mut stream, "401 Unauthorized", "application/json", b"{\"error\":\"unauthorized\"}")?;
             served += 1;

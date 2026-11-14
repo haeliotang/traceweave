@@ -981,3 +981,18 @@ Receipt (local): `agent_os/build/keychain-pass-20261114/receipt.json`.
 Token files are checked for group/other readability on Unix; `--token` remains for compatibility.
 
 Receipt (local): `agent_os/build/token-file-20261114/receipt.json`.
+
+## Multiple bearer tokens (2026-11-14)
+
+`serve --tokens "a,b"` or `--tokens-file PATH` accepts any listed token (each ≥16 chars);
+`sync-url` uses one token.
+
+| Check | Result |
+| --- | --- |
+| serve with 2 tokens | port 48235, 1 request served |
+| sync-url with the second token | 1 memory merged |
+| `verify` | ok (`6b967dc0…`) |
+
+Tokens are plain strings over loopback HTTP; there is no per-token revocation or identity binding.
+
+Receipt (local): `agent_os/build/multi-token-20261114/receipt.json`.
