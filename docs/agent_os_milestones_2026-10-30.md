@@ -421,6 +421,7 @@
 - 2026-10-31：把修复回路接进应用——文稿重试时会把上次的校验失败原因写回提示（`strictPrompt(goal, memories, previousFailure)`），不再只是“再说一次”。
 - 2026-10-31：内容质量实验（严格提示 vs 修复回路）——同一 10 例、grammar + 512 token：基线内容 **5/10**，加“不要复述示例/用真实日期/类型匹配”的严格提示升到 **6/10**，再加一轮“把失败项写回提示重生成”的修复后升到 **10/10**（4 例被修复）。结论：**校验 + 定向重生成**比单纯加强提示有效得多。数据 [json7_strict_prompt](../artifacts/agent_os/next_stage/json7_strict_prompt_20261031.json)、[json8_repair](../artifacts/agent_os/next_stage/json8_repair_20261031.json)。
 - 2026-10-31：**Edge 应用同步改名**——`android/` 的 Traceform 应用改为 `com.inceptless.traceweave.edge`：97 个 Java 源文件迁移、清单与签名权限、`knownCerts` 引用、跨应用调用方白名单（`com.inceptless.traceweave` / `.actionsvalidation`）、JNI 符号（11 处）、security probe 包名、以及 `scripts/` 与 `tests/` 中 62 个文件。验证：agent_os 宿主测试 58 项通过；根 pytest **597 passed / 1 failed（既有问题，见下）/ 11 skipped**。
+- 2026-11-14：**第二次全量 sweep**——pin、时间戳、HTTP 加固之后再次运行 `portable_verify_all.sh`：portable 38、node 107、三个演练全 PASS。状态矩阵更新本次 sweep；收据 `agent_os/build/verify-sweep2-20261114/receipt.json`（本地）。
 - 2026-11-14：**演练覆盖未来 handoff**——continuity 演练再签一个 +10 分钟的 handoff，导入必须因 `signed in the future` 失败；随后正常流程完成。收据 `agent_os/build/future-demo-20261114/receipt.json`（本地）。
 - 2026-11-14：**演练覆盖过期 handoff**——continuity 演练在信任后先构造一个 1970 年签名的 handoff，`--max-age-ms 1000` 必须拒绝；随后正常流程继续并完成。收据 `agent_os/build/expired-demo-20261114/receipt.json`（本地）。
 - 2026-11-14：**文档与演练补 max_age_ms**——node README 的 pin 示例加入 `max_age_ms` 并说明覆盖关系；HTTP 演练的 pin 文件也带 `max_age_ms: 600000`，演练仍 PASS。收据 `agent_os/build/pin-age-demo-20261114/receipt.json`（本地）。
