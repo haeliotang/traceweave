@@ -247,3 +247,19 @@ The Android exporter does not emit policies yet (empty policy map), and its hand
 PBKDF2.
 
 Receipt (local): `agent_os/build/proofh-v10-v4-20261114/receipt.json`.
+
+## Proof H v11 — Android state v5 (2026-11-14)
+
+The Track B exporter now writes canonical state **version 5**.
+
+| Step | Result |
+| --- | --- |
+| Sealed export (`trackb/production-export`, commit `0789673`) | 1565 B, state sha256 `e4fbd830…`, fingerprint `544a9e2e…` |
+| macOS `import-sealed` | 2 memories + 2 tasks, state version 5, 0 conflicts |
+| `verify` | ok (`e5d62ebf…`) |
+| Restore | official 0.1.5 reinstalled; exporter gone; device file removed |
+
+The Android exporter emits no conflict records (the app has none), and its handoffs still use
+PBKDF2.
+
+Receipt (local): `agent_os/build/proofh-v11-v5-20261114/receipt.json`.
