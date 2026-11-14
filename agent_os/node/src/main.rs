@@ -951,7 +951,7 @@ fn command_recover(args: &Args) -> NodeResult<String> {
     let mut node = Node::open(Path::new(args.get("dir")?))?;
     let at = now_millis(args)?;
     let bytes = fs::read(args.get("in")?).map_err(|error| format!("read backup: {error}"))?;
-    let plaintext = decrypt_any(args.get("passphrase")?, &bytes)?;
+    let plaintext = decrypt_any(&require_passphrase(args)?, &bytes)?;
     let incoming = SubstrateState::from_bytes(&plaintext).map_err(|error| format!("backup state: {error}"))?;
     let revoke_others = args.optional("revoke-others") == Some("true");
     let (memories, tasks, revoked) = adopt_recovered_state(&mut node, incoming, revoke_others, at)?;
@@ -969,6 +969,36 @@ fn command_recover(args: &Args) -> NodeResult<String> {
 /// Encrypted, device-signed handoff: `TWPH2 | signed_at | spki | sig | salt | nonce | ct`.
 /// The DER signature covers `domain || signed_at || state`; the state itself is encrypted with
 /// PBKDF2-HMAC-SHA256 (600k, the archive KDF) + AES-256-GCM, and the header is the AAD.
+fn passphrase_option(args: &Args) -> NodeResult<Option<String>> {
+    if let Some(passphrase) = args.optional("passphrase") {
+        return Ok(Some(passphrase.to_string()));
+    }
+    if let Some(name) = args.optional("passphrase-env") {
+        let value = std::env::var(name).map_err(|_| format!("environment variable {name} is not set"))?;
+        if value.is_empty() {
+            return Err(format!("environment variable {name} is empty"));
+        }
+        return Ok(Some(value));
+    }
+    if let Some(path) = args.optional("passphrase-file") {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(path).map_err(|error| format!("read passphrase file: {error}"))?.permissions().mode();
+            if mode & 0o077 != 0 {
+                return Err("passphrase file must not be readable by group or others".to_string());
+            }
+        }
+        let value = fs::read_to_string(path).map_err(|error| format!("read passphrase file: {error}"))?;
+        return Ok(Some(value.trim_end_matches(['\r', '\n']).to_string()));
+    }
+    Ok(None)
+}
+
+fn require_passphrase(args: &Args) -> NodeResult<String> {
+    passphrase_option(args)?.ok_or_else(|| "missing --passphrase, --passphrase-env or --passphrase-file".to_string())
+}
+
 fn signed_handoff_bytes(node: &Node, at: i64) -> NodeResult<Vec<u8>> {
     let state = node.state.canonical_bytes().map_err(|error| format!("encode: {error}"))?;
     let mut message = Vec::with_capacity(HANDOFF_DOMAIN.len() + 8 + state.len());
@@ -1142,7 +1172,8 @@ fn sync_once(
 fn command_sync(args: &Args) -> NodeResult<String> {
     let mut node = Node::open(Path::new(args.get("dir")?))?;
     let mailbox = PathBuf::from(args.get("mailbox")?);
-    let passphrase = args.optional("passphrase");
+    let passphrase = passphrase_option(args)?;
+    let passphrase = passphrase.as_deref();
     let accept = args.optional("accept-incoming") == Some("true");
     let watch = args.optional("watch") == Some("true");
     let publish = args.optional("publish") == Some("true");
@@ -1286,8 +1317,16 @@ fn command_serve(args: &Args) -> NodeResult<String> {
             ("GET", "/handoff") => {
                 let node = Node::open(Path::new(args.get("dir")?))?;
                 let at = now_millis(args)?;
-                let bytes = match args.optional("seal-passphrase") {
-                    Some(passphrase) => sealed_handoff_bytes(&node, passphrase, at)?,
+                let seal_passphrase = match args.optional("seal-passphrase") {
+                    Some(value) => Some(value.to_string()),
+                    None => args
+                        .optional("seal-passphrase-env")
+                        .map(|name| std::env::var(name))
+                        .transpose()
+                        .map_err(|_| "seal passphrase environment variable is not set".to_string())?,
+                };
+                let bytes = match seal_passphrase {
+                    Some(passphrase) => sealed_handoff_bytes(&node, &passphrase, at)?,
                     None => signed_handoff_bytes(&node, at)?,
                 };
                 http_write_response(&mut stream, "200 OK", "application/octet-stream", &bytes)?;
@@ -1329,6 +1368,8 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
     let host_port = authority.split('/').next().unwrap_or(authority);
     let mut stream = std::net::TcpStream::connect(host_port).map_err(|error| format!("connect: {error}"))?;
     stream.set_read_timeout(Some(std::time::Duration::from_secs(30))).ok();
+    let passphrase = passphrase_option(args)?;
+    let passphrase = passphrase.as_deref();
     let token = args.optional("token").unwrap_or("");
     let auth = if token.is_empty() { String::new() } else { format!("Authorization: Bearer {token}\r\n") };
     let request = format!("GET /handoff HTTP/1.1\r\nHost: {host_port}\r\n{auth}Connection: close\r\n\r\n");
@@ -1337,7 +1378,7 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
     stream.read_to_end(&mut response).map_err(|error| format!("read: {error}"))?;
     let split = response.windows(4).position(|window| window == b"\r\n\r\n").ok_or("bad response")?;
     let body = &response[split + 4..];
-    let imported = import_handoff_bytes(&mut node, body, args.optional("passphrase"), args.optional("accept-incoming") == Some("true"))?;
+    let imported = import_handoff_bytes(&mut node, body, passphrase, args.optional("accept-incoming") == Some("true"))?;
     let mut pushed = false;
     if args.optional("push") == Some("true") {
         let bytes = signed_handoff_bytes(&node, now_millis(args)?)?;
@@ -1431,7 +1472,7 @@ fn open_sealed_handoff(bytes: &[u8], passphrase: &str) -> NodeResult<(Vec<u8>, i
 fn command_import_sealed(args: &Args) -> NodeResult<String> {
     let mut node = Node::open(Path::new(args.get("dir")?))?;
     let bytes = fs::read(args.get("in")?).map_err(|error| format!("read sealed handoff: {error}"))?;
-    let (spki, signed_at, state) = open_sealed_handoff(&bytes, args.get("passphrase")?)?;
+    let (spki, signed_at, state) = open_sealed_handoff(&bytes, &require_passphrase(args)?)?;
     let device_fingerprint = fingerprint(&spki);
     let identity_book = node.state.identity.clone();
     let device_id = identity_book
@@ -3329,7 +3370,7 @@ fn command_add_task(args: &Args) -> NodeResult<String> {
 fn command_export(args: &Args) -> NodeResult<String> {
     let node = Node::open(Path::new(args.get("dir")?))?;
     let out = PathBuf::from(args.get("out")?);
-    let passphrase = args.get("passphrase")?.to_string();
+    let passphrase = require_passphrase(args)?;
     let plaintext = node.state.canonical_bytes().map_err(|error| format!("encode: {error}"))?;
     let kdf = args.optional("kdf").unwrap_or("pbkdf2");
     let envelope = match kdf {
@@ -3351,7 +3392,8 @@ fn command_export(args: &Args) -> NodeResult<String> {
 /// Verify an encrypted state envelope offline without applying it.
 fn command_verify_state(args: &Args) -> NodeResult<String> {
     let bytes = fs::read(args.get("in")?).map_err(|error| format!("read handoff: {error}"))?;
-    let passphrase = args.optional("passphrase").unwrap_or("");
+    let passphrase_owned = passphrase_option(args)?;
+    let passphrase = passphrase_owned.as_deref().unwrap_or("");
     let sealed = bytes.len() >= 5
         && (&bytes[..5] == SEALED_HANDOFF_MAGIC || &bytes[..5] == SEALED_ARGON2_MAGIC);
     let signed_plain = bytes.len() >= 5 && &bytes[..5] == HANDOFF_MAGIC;
@@ -3425,7 +3467,7 @@ fn command_verify_state(args: &Args) -> NodeResult<String> {
 fn command_preview_import(args: &Args) -> NodeResult<String> {
     let node = Node::open(Path::new(args.get("dir")?))?;
     let bytes = fs::read(args.get("in")?).map_err(|error| format!("read handoff: {error}"))?;
-    let plaintext = decrypt_any(args.get("passphrase")?, &bytes)?;
+    let plaintext = decrypt_any(&require_passphrase(args)?, &bytes)?;
     let incoming = SubstrateState::from_bytes(&plaintext)
         .map_err(|error| format!("incoming state: {error}"))?;
     let mut new_memories = Vec::new();
@@ -3468,7 +3510,7 @@ fn command_preview_import(args: &Args) -> NodeResult<String> {
 fn command_import(args: &Args) -> NodeResult<String> {
     let mut node = Node::open(Path::new(args.get("dir")?))?;
     let input = PathBuf::from(args.get("in")?);
-    let passphrase = args.get("passphrase")?.to_string();
+    let passphrase = require_passphrase(args)?;
     let from_device = args.get("from-device")?.to_string();
     let signed_at: i64 = args.get("signed-at")?.parse().map_err(|_| "--signed-at must be unix milliseconds".to_string())?;
 

@@ -3431,3 +3431,40 @@ fn sync_url_pulls_a_sealed_handoff() {
     server.join().unwrap();
     assert_eq!(json(&ok(&["show", "--dir", b_dir.to_str().unwrap()]))["memories"], 1);
 }
+
+// --- passphrases can come from a 0600 file instead of argv ---
+
+#[test]
+fn passphrase_file_must_be_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let sandbox = Sandbox::new("passphrase-file");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&["add-memory", "--dir", a_dir.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "from file passphrase", "--at", "1200"]);
+    let pass_file = sandbox.file("pass.txt");
+    std::fs::write(&pass_file, "file-passphrase\n").unwrap();
+    std::fs::set_permissions(&pass_file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let envelope = sandbox.file("a.twpn");
+    ok(&["export", "--dir", a_dir.to_str().unwrap(), "--out", envelope.to_str().unwrap(),
+        "--passphrase-file", pass_file.to_str().unwrap(), "--kdf", "argon2"]);
+    let a_key = key(&a_dir);
+    ok(&["trust", "--dir", b_dir.to_str().unwrap(), "--device-id",
+        a_key["device_id"].as_str().unwrap(), "--device-pubkey",
+        a_key["device_pubkey"].as_str().unwrap(), "--at", "1300"]);
+    ok(&["import", "--dir", b_dir.to_str().unwrap(), "--in", envelope.to_str().unwrap(),
+        "--passphrase-file", pass_file.to_str().unwrap(),
+        "--from-device", a_key["device_id"].as_str().unwrap(), "--signed-at", "1200"]);
+    assert_eq!(json(&ok(&["show", "--dir", b_dir.to_str().unwrap()]))["memories"], 1);
+
+    // A world-readable passphrase file is refused.
+    std::fs::set_permissions(&pass_file, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let (success, output) = node(&[
+        "export", "--dir", a_dir.to_str().unwrap(), "--out", sandbox.file("x.twpn").to_str().unwrap(),
+        "--passphrase-file", pass_file.to_str().unwrap(),
+    ]);
+    assert!(!success, "group/other-readable passphrase file must be refused: {output}");
+    assert!(output.contains("must not be readable"), "unexpected error: {output}");
+}

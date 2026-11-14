@@ -933,3 +933,20 @@ The seal passphrase is a server CLI argument (visible in the host process list);
 loopback HTTP with a bearer token.
 
 Receipt (local): `agent_os/build/http-sealed-20261114/receipt.json`.
+
+## Passphrase sources (2026-11-14)
+
+Commands that need a passphrase accept `--passphrase`, `--passphrase-env NAME`, or
+`--passphrase-file PATH`; the file must not be readable by group/others (0600/0400).
+
+| Check | Result |
+| --- | --- |
+| Export with a 0600 file | Argon2id, 1528 bytes |
+| Import with the same file | 1 memory merged |
+| chmod 0644 file | REFUSED: `passphrase file must not be readable by group or others` |
+| `verify` | ok (`ed93da78…`) |
+
+`--passphrase` remains for compatibility and is visible in argv; the environment option exposes the
+secret to the process environment.
+
+Receipt (local): `agent_os/build/passfile-20261114/receipt.json`.
