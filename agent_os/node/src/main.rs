@@ -1496,8 +1496,9 @@ fn handle_http_connection(
         };
         append_http_audit(&cfg.dir, label, &method, &path, &remote, body_digest.as_deref());
         let mut node = Node::open(&cfg.dir)?;
+        let peer = remote.rsplit_once(':').map(|(host, _)| host).unwrap_or(&remote);
         let payload = format!(
-            "http:{label}:{method}:{path}:{remote}:{}",
+            "http:{label}:{method}:{path}:{peer}:{}",
             body_digest.as_deref().unwrap_or("-")
         );
         node.state.audit.append(payload.as_bytes());

@@ -3874,3 +3874,41 @@ fn serve_takes_an_exclusive_node_lock() {
     let _ = third.kill();
     let _ = third.wait();
 }
+
+// --- The canonical HTTP audit payload does not embed the ephemeral port ---
+
+#[test]
+fn http_audit_payload_is_reproducible() {
+    let sandbox = Sandbox::new("audit-repro");
+    let base = sandbox.dir("base");
+    init(&base, "1000");
+    ok(&["add-memory", "--dir", base.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "reproducible", "--at", "1200"]);
+    let a_key = key(&base);
+    let b_dir = sandbox.dir("b");
+    init(&b_dir, "1100");
+    ok(&["trust", "--dir", b_dir.to_str().unwrap(), "--device-id",
+        a_key["device_id"].as_str().unwrap(), "--device-pubkey",
+        a_key["device_pubkey"].as_str().unwrap(), "--at", "1300"]);
+    let mut hashes = Vec::new();
+    for tag in ["one", "two"] {
+        let copy = sandbox.dir(&format!("copy-{tag}"));
+        let status = Command::new("cp").args(["-R", base.to_str().unwrap(), copy.to_str().unwrap()]).status().unwrap();
+        assert!(status.success());
+        let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = probe.local_addr().unwrap().port();
+        drop(probe);
+        let mut child = Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
+            .args(["serve", "--dir", copy.to_str().unwrap(), "--port", &port.to_string(),
+                "--tokens", "client:token-repro-123456"])
+            .spawn()
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        ok(&["sync-url", "--dir", b_dir.to_str().unwrap(),
+            "--url", &format!("http://127.0.0.1:{port}"), "--token", "token-repro-123456"]);
+        let _ = child.kill();
+        let _ = child.wait();
+        hashes.push(json(&ok(&["verify", "--dir", copy.to_str().unwrap()]))["sha256"].as_str().unwrap().to_string());
+    }
+    assert_eq!(hashes[0], hashes[1], "HTTP audit payload must not include the ephemeral port");
+}

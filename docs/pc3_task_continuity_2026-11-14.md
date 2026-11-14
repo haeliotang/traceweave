@@ -1180,3 +1180,18 @@ canonical state audit chain, in addition to the local `http-audit.json`.
 The payload includes the ephemeral remote port, so state differs per run.
 
 Receipt (local): `agent_os/build/http-canonical-audit-20261114/receipt.json`.
+
+## Reproducible HTTP audit (2026-11-14)
+
+The canonical HTTP audit payload records the peer host (`127.0.0.1`) rather than the ephemeral
+port, so identical states produce identical audit history.
+
+| Check | Result |
+| --- | --- |
+| Copy one after one GET | `df18e805…` |
+| Copy two after one GET | `df18e805…` |
+| Equal | yes |
+
+The local `http-audit.json` still keeps the full remote address.
+
+Receipt (local): `agent_os/build/audit-repro-20261114/receipt.json`.
