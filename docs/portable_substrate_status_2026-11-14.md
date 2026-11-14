@@ -124,7 +124,7 @@ agent_os/scripts/portable_recovery_demo.sh
 Or run `agent_os/scripts/portable_verify_all.sh` for both suites and all three demos; it prefers
 `rustup run 1.94.0 cargo` and accepts `TRACEWEAVE_RUST_TOOLCHAIN` as an override.
 
-Last full sweep (2026-11-14): portable 39, node 111, continuity/HTTP/recovery demos PASS
-(`agent_os/build/verify-sweep11-20261114/receipt.json`, local). The HTTP demo writes a pin file
+Last full sweep (2026-11-14): portable 39, node 113, continuity/HTTP/recovery demos PASS
+(`agent_os/build/verify-sweep12-20261114/receipt.json`, local). The HTTP demo writes a pin file
 (device id and key, identity root, audit head, policy digest), rejects wrong identity/head/device/
 policy/key pins, re-captures the pin after those rejected handoffs, then pulls. The three scripts also run in the `portable-core` CI job.
