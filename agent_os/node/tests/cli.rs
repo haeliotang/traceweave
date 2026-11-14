@@ -3135,6 +3135,7 @@ fn verify_state_checks_an_envelope_offline() {
     assert_eq!(info["audit_verified"], true);
     assert_eq!(info["audit_head"].as_str().unwrap().len(), 64);
     assert_eq!(info["signed"], false);
+    assert_eq!(info["identity_fingerprint"].as_str().unwrap().len(), 64);
     let head = info["audit_head"].as_str().unwrap();
     let pinned = json(&ok(&["verify-state", "--in", envelope.to_str().unwrap(),
         "--passphrase", "verify", "--expected-head", head]));
