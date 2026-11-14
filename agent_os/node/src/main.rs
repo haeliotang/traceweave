@@ -797,10 +797,17 @@ fn current_identity_book(node: &Node) -> NodeResult<IdentityBook> {
         .ok_or_else(|| "state has no identity book; run init".to_string())
 }
 
-fn ensure_handoff_device_active(book: Option<&IdentityBook>, device_id: &str) -> NodeResult<()> {
+fn ensure_handoff_device_active(
+    book: Option<&IdentityBook>,
+    device_id: &str,
+    signed_at: i64,
+) -> NodeResult<()> {
     let book = book.ok_or("handoff device has no identity book")?;
     match book.trust(device_id) {
         Trust::Active => Ok(()),
+        // A handoff signed before the revocation is historical data; one signed at or after it is
+        // a post-revocation contribution and is refused.
+        Trust::Revoked { revoked_at } if signed_at < revoked_at => Ok(()),
         Trust::Revoked { revoked_at } => Err(format!(
             "handoff device is revoked at {revoked_at}: {device_id}"
         )),
@@ -945,7 +952,7 @@ fn command_import_sealed(args: &Args) -> NodeResult<String> {
         .and_then(|book| book.device_for_fingerprint(&device_fingerprint))
         .map(|entry| entry.device_id.clone())
         .ok_or_else(|| format!("handoff device is not enrolled: {}", hex_encode(&device_fingerprint)))?;
-    ensure_handoff_device_active(identity_book.as_ref(), &device_id)?;
+    ensure_handoff_device_active(identity_book.as_ref(), &device_id, signed_at)?;
     let incoming = SubstrateState::from_bytes(&state)
         .map_err(|error| format!("incoming state: {error}"))?;
     let (memories, tasks, dropped) = merge_incoming(&mut node, &incoming, &device_id, signed_at)?;
@@ -1693,7 +1700,27 @@ fn command_run_plan(args: &Args) -> NodeResult<String> {
             }
             "builtin.synthesis" => {
                 let text = String::from_utf8_lossy(&step_content).trim().to_string();
-                Ok((hex_encode(&Sha256::digest(&step_content)), Some(format!("synthesis:{}", text))))
+                // Prefer a real local model; fall back to a deterministic record if Ollama is absent.
+                let model = std::env::var("TRACEWEAVE_SYNTHESIS_MODEL")
+                    .unwrap_or_else(|_| "qwen2.5:1.5b".to_string());
+                let ollama_up = std::net::TcpStream::connect("127.0.0.1:11434").is_ok();
+                if ollama_up {
+                    match ollama_generate_with_limit(&model, &text, 128) {
+                        Ok(response) => Ok((
+                            hex_encode(&Sha256::digest(response.as_bytes())),
+                            Some(format!("ollama:{model}:{response}")),
+                        )),
+                        Err(error) => Ok((
+                            hex_encode(&Sha256::digest(&step_content)),
+                            Some(format!("synthesis-fallback:{error}:{text}")),
+                        )),
+                    }
+                } else {
+                    Ok((
+                        hex_encode(&Sha256::digest(&step_content)),
+                        Some(format!("synthesis:{}", text)),
+                    ))
+                }
             }
             "engine.run" => {
                 if scope == "native" {
@@ -2392,7 +2419,7 @@ fn command_import_signed(args: &Args) -> NodeResult<String> {
         .and_then(|book| book.device_for_fingerprint(&device_fingerprint))
         .map(|entry| entry.device_id.clone())
         .ok_or_else(|| format!("handoff device is not enrolled: {}", hex_encode(&device_fingerprint)))?;
-    ensure_handoff_device_active(identity_book.as_ref(), &device_id)?;
+    ensure_handoff_device_active(identity_book.as_ref(), &device_id, signed_at)?;
 
     let incoming = SubstrateState::from_bytes(&state_bytes)
         .map_err(|error| format!("incoming state: {error}"))?;

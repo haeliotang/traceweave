@@ -415,3 +415,18 @@ tests cover signed/sealed imports from a revoked device.
 identity book (`history migrates, authority does not`), so revocation must be repeated per node.
 
 Receipt (local): `agent_os/build/pc2-revoke-e2e-20261114/receipt.json`.
+
+## Real model synthesis for Android steps (2026-11-14)
+
+`builtin.synthesis` now calls a local Ollama model (`TRACEWEAVE_SYNTHESIS_MODEL`, default
+`qwen2.5:1.5b`) when the server is reachable, and records `ollama:<model>:<answer>` as evidence; it
+falls back to a deterministic record when Ollama is absent.
+
+| Task (v9 Android state) | Steps | Status |
+| --- | --- | --- |
+| `5aaf16d3…` | 2/2 executed | `completed` |
+| `cdd3b023…` | 2/2 executed | `completed` |
+
+`verify` passed (`5179d97f…`). `demo.note.read` remains a continuation shim.
+
+Receipt (local): `agent_os/build/pc3-synthesis-model-20261114/receipt.json`.

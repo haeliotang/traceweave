@@ -526,7 +526,7 @@ fn signed_handoff_respects_revocation_time() {
         "import-signed", "--dir", node_dir.to_str().unwrap(), "--in", after.to_str().unwrap(),
     ]);
     assert!(!success, "post-revocation handoff must fail: {output}");
-    assert!(output.contains("untrusted"), "unexpected error: {output}");
+    assert!(output.contains("revoked"), "unexpected error: {output}");
 
     let before = sandbox.file("before.twph");
     std::fs::write(&before, make_signed_handoff(9, 4000, &state)).unwrap();
@@ -2257,7 +2257,10 @@ fn android_demo_steps_continue_on_the_node() {
     assert_eq!(result["skipped"].as_array().unwrap().len(), 0);
     let state = std::fs::read_to_string(dir.join("state.bin")).unwrap();
     assert!(state.contains("note:note body"));
-    assert!(state.contains("synthesis:note body"));
+    assert!(
+        state.contains("synthesis:note body") || state.contains("ollama:"),
+        "synthesis must record either the model answer or the deterministic fallback"
+    );
     assert_eq!(json(&ok(&["task", "--dir", dir.to_str().unwrap(), "--task", "task-1"]))["status"], "completed");
     assert_eq!(json(&ok(&["verify", "--dir", dir.to_str().unwrap()]))["ok"], true);
 }
@@ -2282,7 +2285,7 @@ fn revoked_device_cannot_send_sealed_handoffs() {
     ]);
     ok(&[
         "revoke", "--dir", node_dir.to_str().unwrap(), "--device-id", "android-1",
-        "--reason", "lost", "--at", "5000",
+        "--reason", "lost", "--at", "3000",
     ]);
     let (success, output) = node(&[
         "import-sealed", "--dir", node_dir.to_str().unwrap(), "--in", sealed.to_str().unwrap(),
@@ -2290,4 +2293,32 @@ fn revoked_device_cannot_send_sealed_handoffs() {
     ]);
     assert!(!success, "revoked device must not contribute: {output}");
     assert!(output.contains("revoked"), "unexpected error: {output}");
+}
+
+// --- builtin.synthesis uses a real local model when Ollama is available ---
+
+#[test]
+fn builtin_synthesis_uses_ollama_when_available() {
+    use std::net::TcpStream;
+    if TcpStream::connect("127.0.0.1:11434").is_err() {
+        return;
+    }
+    let sandbox = Sandbox::new("synthesis-ollama");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    ok(&[
+        "add-task", "--dir", dir.to_str().unwrap(), "--task-id", "task-1",
+        "--goal", "synthesize a note", "--steps", "builtin.synthesis:local_inference", "--at", "1100",
+    ]);
+    ok(&["set-payload", "--dir", dir.to_str().unwrap(), "--task", "task-1", "--index", "0",
+        "--text", "Summarize in one word: the build passed.", "--at", "1150"]);
+    ok(&[
+        "authorize", "--dir", dir.to_str().unwrap(), "--task", "task-1",
+        "--capability", "builtin.synthesis", "--scope", "local_inference",
+        "--ttl-ms", "600000", "--at", "1200",
+    ]);
+    ok(&["run-plan", "--dir", dir.to_str().unwrap(), "--task", "task-1", "--at", "1300"]);
+    let state = std::fs::read_to_string(dir.join("state.bin")).unwrap();
+    assert!(state.contains("ollama:qwen2.5:1.5b"), "synthesis should record the model output");
+    assert_eq!(json(&ok(&["task", "--dir", dir.to_str().unwrap(), "--task", "task-1"]))["status"], "completed");
 }
