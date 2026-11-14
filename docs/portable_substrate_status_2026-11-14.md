@@ -110,7 +110,9 @@ Each gap has a stable id for cross-references.
   the canonical chain, so a pin captured before a rejected attempt stays valid.
 - **G8** `--check-protocol` is opt-in: legacy single-shot peers may not answer `/protocol`, so a
   default check would add a request they do not expect. With the flag, a non-JSON answer is an error.
-- **G9** Pin files are unsigned JSON; validation checks shape, not authenticity.
+- **G9** Pin files are shape-validated by default; `pin-sign` signs them with the node identity key
+  and `sync-url --expected-pin-signer` verifies before network access (`--require-signed-pins true`
+  refuses plain files). Offline-root signing and first-use signer trust are still open.
 - ~~**G10** `policies_sha256` was said to miss allowlists.~~ **Retired 2026-11-14**: adapter and model
   allowlists are ordinary policy keys (`allow_adapter.*`, `allow_model.*`, denies and tombstones
   included), so the digest already covers them. There is no separate allowlist store.
