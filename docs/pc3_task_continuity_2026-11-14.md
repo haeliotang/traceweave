@@ -1226,3 +1226,18 @@ complete snapshot.
 Reads see the last renamed snapshot, not in-flight writes; some commands still take the lock.
 
 Receipt (local): `agent_os/build/readonly-lock-20261114/receipt.json`.
+
+## Export and audit during serving (2026-11-14)
+
+`export`, `audit` and `audit-export` now use the read-only open too, so a live served node can be
+snapshotted without stopping it.
+
+| Check | Result |
+| --- | --- |
+| `export` while served | Argon2id, 1102 bytes |
+| `audit` while served | length 0, verified |
+| `verify` | ok (`552975ad…`) |
+
+The snapshot is the last atomically renamed state.
+
+Receipt (local): `agent_os/build/readonly-export-20261114/receipt.json`.

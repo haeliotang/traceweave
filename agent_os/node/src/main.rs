@@ -3793,7 +3793,7 @@ fn command_add_task(args: &Args) -> NodeResult<String> {
 }
 
 fn command_export(args: &Args) -> NodeResult<String> {
-    let node = Node::open(Path::new(args.get("dir")?))?;
+    let node = Node::open_readonly(Path::new(args.get("dir")?))?;
     let out = PathBuf::from(args.get("out")?);
     let passphrase = require_passphrase(args)?;
     let plaintext = node.state.canonical_bytes().map_err(|error| format!("encode: {error}"))?;
@@ -3959,7 +3959,7 @@ const AUDIT_SEGMENT_MAGIC: &[u8; 5] = b"TWAS1";
 const AUDIT_SEGMENT_DOMAIN: &[u8] = b"traceweave-audit-segment-v1";
 
 fn command_audit_export(args: &Args) -> NodeResult<String> {
-    let node = Node::open(Path::new(args.get("dir")?))?;
+    let node = Node::open_readonly(Path::new(args.get("dir")?))?;
     let out = PathBuf::from(args.get("out")?);
     let entries: Vec<serde_json::Value> = node
         .state
@@ -4111,7 +4111,7 @@ fn command_audit_verify(args: &Args) -> NodeResult<String> {
 }
 
 fn command_audit(args: &Args) -> NodeResult<String> {
-    let node = Node::open(Path::new(args.get("dir")?))?;
+    let node = Node::open_readonly(Path::new(args.get("dir")?))?;
     let limit: usize = args.optional("limit").unwrap_or("50").parse().map_err(|_| "--limit must be a number".to_string())?;
     let entries: Vec<serde_json::Value> = node
         .state

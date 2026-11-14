@@ -3936,6 +3936,10 @@ fn commands_cannot_write_a_served_node() {
     // Read-only commands use the atomic snapshot and do not take the lock.
     assert_eq!(json(&ok(&["show", "--dir", dir.to_str().unwrap()]))["memories"], 0);
     assert_eq!(json(&ok(&["status", "--dir", dir.to_str().unwrap()]))["memories"], 0);
+    let exported = sandbox.file("served.twpn");
+    ok(&["export", "--dir", dir.to_str().unwrap(), "--out", exported.to_str().unwrap(),
+        "--passphrase", "served-pass"]);
+    ok(&["audit", "--dir", dir.to_str().unwrap()]);
     let _ = child.kill();
     let _ = child.wait();
     ok(&["add-memory", "--dir", dir.to_str().unwrap(), "--memory-id", "mem-1",
