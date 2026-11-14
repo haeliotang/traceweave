@@ -804,3 +804,21 @@ Receipt (local): `agent_os/build/twph3-20261114/receipt.json`.
 Use sealed/signed handoffs when provenance matters.
 
 Receipt (local): `agent_os/build/verify-state-20261114/receipt.json`.
+
+## Verifying sealed handoffs offline (2026-11-14)
+
+`verify-state` now recognizes `TWPH2`/`TWPH3`: it decrypts, verifies the embedded device
+signature, and (with `--dir`) reports the local trust state of that device.
+
+| Check | Result |
+| --- | --- |
+| Enrolled device | `signed: true`, `active: true`, state v5 |
+| After revoking the device | `active: false`, `revoked: true` |
+| Handoff signed before revocation | import accepted (historical, by design) |
+| Handoff signed after revocation | REFUSED: `handoff device is revoked at …` |
+| `verify` | ok (`bcf1672d…`) |
+
+Verification proves key possession and integrity, not current trust; the `--dir` view is the local
+identity book's opinion.
+
+Receipt (local): `agent_os/build/verify-sealed-20261114/receipt.json`.

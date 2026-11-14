@@ -1015,9 +1015,7 @@ fn command_seal_handoff(args: &Args) -> NodeResult<String> {
     .to_string())
 }
 
-fn command_import_sealed(args: &Args) -> NodeResult<String> {
-    let mut node = Node::open(Path::new(args.get("dir")?))?;
-    let bytes = fs::read(args.get("in")?).map_err(|error| format!("read sealed handoff: {error}"))?;
+fn open_sealed_handoff(bytes: &[u8], passphrase: &str) -> NodeResult<(Vec<u8>, i64, Vec<u8>)> {
     if bytes.len() < 5 + 8 + 4 + 4 + 2 + 2 + 4
         || (&bytes[..5] != SEALED_HANDOFF_MAGIC && &bytes[..5] != SEALED_ARGON2_MAGIC)
     {
@@ -1029,20 +1027,20 @@ fn command_import_sealed(args: &Args) -> NodeResult<String> {
         bytes.get(cursor..cursor + 8).ok_or("truncated signed_at")?.try_into().map_err(|_| "truncated")?,
     );
     cursor += 8;
-    let spki_len = read_u32(&bytes, &mut cursor)?;
+    let spki_len = read_u32(bytes, &mut cursor)?;
     let spki = bytes.get(cursor..cursor + spki_len).ok_or("truncated spki")?.to_vec();
     cursor += spki_len;
-    let sig_len = read_u32(&bytes, &mut cursor)?;
+    let sig_len = read_u32(bytes, &mut cursor)?;
     let signature = bytes.get(cursor..cursor + sig_len).ok_or("truncated signature")?.to_vec();
     cursor += sig_len;
-    let salt_len = read_u16(&bytes, &mut cursor)? as usize;
+    let salt_len = read_u16(bytes, &mut cursor)? as usize;
     let salt = bytes.get(cursor..cursor + salt_len).ok_or("truncated salt")?.to_vec();
     cursor += salt_len;
-    let nonce_len = read_u16(&bytes, &mut cursor)? as usize;
+    let nonce_len = read_u16(bytes, &mut cursor)? as usize;
     let nonce = bytes.get(cursor..cursor + nonce_len).ok_or("truncated nonce")?.to_vec();
     cursor += nonce_len;
     let header = bytes[..cursor].to_vec();
-    let ct_len = read_u32(&bytes, &mut cursor)? as usize;
+    let ct_len = read_u32(bytes, &mut cursor)? as usize;
     let ciphertext = bytes.get(cursor..cursor + ct_len).ok_or("truncated ciphertext")?;
     cursor += ct_len;
     if cursor != bytes.len() {
@@ -1051,19 +1049,17 @@ fn command_import_sealed(args: &Args) -> NodeResult<String> {
     if salt_len != 16 || nonce_len != 12 {
         return Err("unexpected sealed handoff parameters".to_string());
     }
-
     let key: [u8; 32] = if argon2_sealed {
-        argon2_key(args.get("passphrase")?, &salt)?
+        argon2_key(passphrase, &salt)?
     } else {
         let mut key = [0u8; 32];
-        pbkdf2::pbkdf2_hmac::<Sha256>(args.get("passphrase")?.as_bytes(), &salt, ARCHIVE_ITERATIONS, &mut key);
+        pbkdf2::pbkdf2_hmac::<Sha256>(passphrase.as_bytes(), &salt, ARCHIVE_ITERATIONS, &mut key);
         key
     };
     let cipher = Aes256Gcm::new_from_slice(&key).map_err(|_| "cipher init".to_string())?;
     let state = cipher
         .decrypt(Nonce::from_slice(&nonce), Payload { msg: ciphertext, aad: &header })
         .map_err(|_| "wrong passphrase or corrupted sealed handoff".to_string())?;
-
     let mut message = Vec::with_capacity(HANDOFF_DOMAIN.len() + 8 + state.len());
     message.extend_from_slice(HANDOFF_DOMAIN);
     message.extend_from_slice(&signed_at.to_be_bytes());
@@ -1071,7 +1067,13 @@ fn command_import_sealed(args: &Args) -> NodeResult<String> {
     if !verify_der(&spki, &message, &signature) {
         return Err("sealed handoff signature does not verify".to_string());
     }
+    Ok((spki, signed_at, state))
+}
 
+fn command_import_sealed(args: &Args) -> NodeResult<String> {
+    let mut node = Node::open(Path::new(args.get("dir")?))?;
+    let bytes = fs::read(args.get("in")?).map_err(|error| format!("read sealed handoff: {error}"))?;
+    let (spki, signed_at, state) = open_sealed_handoff(&bytes, args.get("passphrase")?)?;
     let device_fingerprint = fingerprint(&spki);
     let identity_book = node.state.identity.clone();
     let device_id = identity_book
@@ -2992,7 +2994,15 @@ fn command_export(args: &Args) -> NodeResult<String> {
 /// Verify an encrypted state envelope offline without applying it.
 fn command_verify_state(args: &Args) -> NodeResult<String> {
     let bytes = fs::read(args.get("in")?).map_err(|error| format!("read handoff: {error}"))?;
-    let plaintext = decrypt_any(args.get("passphrase")?, &bytes)?;
+    let passphrase = args.get("passphrase")?;
+    let sealed = bytes.len() >= 5
+        && (&bytes[..5] == SEALED_HANDOFF_MAGIC || &bytes[..5] == SEALED_ARGON2_MAGIC);
+    let (plaintext, signed, spki, signed_at) = if sealed {
+        let (spki, signed_at, state) = open_sealed_handoff(&bytes, passphrase)?;
+        (state, true, Some(spki), Some(signed_at))
+    } else {
+        (decrypt_any(passphrase, &bytes)?, false, None, None)
+    };
     let state = SubstrateState::from_bytes(&plaintext)
         .map_err(|error| format!("incoming state: {error}"))?;
     let live = state
@@ -3000,6 +3010,29 @@ fn command_verify_state(args: &Args) -> NodeResult<String> {
         .keys()
         .filter(|id| !state.is_tombstoned(id))
         .count();
+    let device = spki.as_ref().and_then(|spki| {
+        let fingerprint = fingerprint(spki);
+        Some(serde_json::json!({
+            "fingerprint": hex_encode(&fingerprint),
+            "enrollment": args.optional("dir").and_then(|dir| {
+                Node::open(Path::new(dir)).ok().and_then(|node| {
+                    node.state.identity.as_ref().and_then(|book| {
+                        book.device_for_fingerprint(&fingerprint).map(|entry| {
+                            (
+                                entry.device_id.clone(),
+                                matches!(book.trust(&entry.device_id), Trust::Active),
+                                matches!(book.trust(&entry.device_id), Trust::Revoked { .. }),
+                            )
+                        })
+                    })
+                }).map(|(device_id, active, revoked)| serde_json::json!({
+                    "device_id": device_id,
+                    "active": active,
+                    "revoked": revoked,
+                }))
+            }),
+        }))
+    });
     Ok(serde_json::json!({
         "state_version": state.version,
         "plaintext_sha256": hex_encode(&Sha256::digest(&plaintext)),
@@ -3010,8 +3043,14 @@ fn command_verify_state(args: &Args) -> NodeResult<String> {
         "policies": state.policies,
         "audit_entries": state.audit.len(),
         "audit_verified": state.audit.verify(),
-        "signed": false,
-        "note": "TWPN exports are encrypted but not signed; use sealed/signed handoffs for provenance",
+        "signed": signed,
+        "signed_at": signed_at,
+        "device": device,
+        "note": if signed {
+            "signed handoff: signature verified against the embedded device key"
+        } else {
+            "TWPN exports are encrypted but not signed; use sealed/signed handoffs for provenance"
+        },
     })
     .to_string())
 }

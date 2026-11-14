@@ -3087,6 +3087,14 @@ fn argon2_sealed_handoff_roundtrips() {
     assert_eq!(exported["magic"], "TWPH3");
     let bytes = std::fs::read(&sealed).unwrap();
     assert_eq!(&bytes[..5], b"TWPH3");
+    let verified = json(&ok(&[
+        "verify-state", "--in", sealed.to_str().unwrap(), "--passphrase", "argon2-pass",
+        "--dir", b_dir.to_str().unwrap(),
+    ]));
+    assert_eq!(verified["signed"], true);
+    assert_eq!(verified["audit_verified"], true);
+    assert_eq!(verified["device"]["fingerprint"], key(&a_dir)["device_fingerprint"]);
+    assert_eq!(verified["device"]["enrollment"]["active"], true);
     let imported = json(&ok(&[
         "import-sealed", "--dir", b_dir.to_str().unwrap(), "--in", sealed.to_str().unwrap(),
         "--passphrase", "argon2-pass",
