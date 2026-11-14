@@ -151,6 +151,30 @@ real capability was executed.
 - Archive conversion loses plan step detail and uses synthetic clocks; a real Proof H run must
   document that limitation. The archive version accepted is the frozen 0.1.5 one (v1–v3 header).
 
+## Sync pins
+
+`sync-url` can pin the peer before it trusts anything:
+
+```
+traceweave-node sync-url --dir B --url http://127.0.0.1:PORT --token TOKEN \
+  --pin-file pin.json
+```
+
+```json
+{
+  "version": 1,
+  "expected_device_id": "node-…",
+  "expected_identity": "<64 hex identity-root fingerprint>",
+  "expected_audit_head": "<64 hex audit head>"
+}
+```
+
+All three fields are optional, but any field present is enforced. Explicit flags
+(`--expected-device-id`, `--expected-identity`, `--expected-audit-head`) override the file. The file is
+validated before any network access: unknown keys, non-string values, a version other than `1`, or an
+`expected_identity` that is not 64 hex characters fail immediately. Pins are checked against `/status`
+and cross-checked again inside the handoff import.
+
 ## Policies and adapter allowlists
 
 Policies travel with the state (v4+) and merge with **true-wins**: a `true` seen anywhere is kept.

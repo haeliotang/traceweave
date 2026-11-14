@@ -39,7 +39,7 @@ Track B, host-side research.
 | loopback HTTP transport + tokens + challenges | done | `serve`, `sync-url`, `--max-connections` |
 | pinned remote/device/head checks | done | `--expected-device-id`, `--expected-audit-head` |
 | pinned identity root | done | `--expected-identity` |
-| pins from one JSON file | done | `--pin-file` |
+| pins from one JSON file | done | `--pin-file`, versioned and validated |
 | sealed push and read-only status | done | `sealed_push_is_accepted`, `sync_url_pins_the_remote_audit_head` |
 | protocol introspection and negotiation | done | `protocol`, `X-Traceweave-Protocol` |
 | node-directory lock, atomic saves, read-only snapshots | done | `flock`, `Node::open_readonly` |
