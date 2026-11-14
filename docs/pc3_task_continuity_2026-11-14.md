@@ -996,3 +996,18 @@ Receipt (local): `agent_os/build/token-file-20261114/receipt.json`.
 Tokens are plain strings over loopback HTTP; there is no per-token revocation or identity binding.
 
 Receipt (local): `agent_os/build/multi-token-20261114/receipt.json`.
+
+## Labeled tokens (2026-11-14)
+
+Token entries may be `label:secret`; `serve` records the matching label in `http-audit.json`
+(`at`, `token_label`, `method`, `path`), without storing the secret.
+
+| Check | Result |
+| --- | --- |
+| Tokens file | `phone:…`, `laptop:…` |
+| Request | `GET /handoff` with label `phone` |
+| `verify` | ok (`57f29c77…`) |
+
+Labels are local metadata, not bound to a device identity.
+
+Receipt (local): `agent_os/build/token-labels-20261114/receipt.json`.

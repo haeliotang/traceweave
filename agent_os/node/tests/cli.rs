@@ -3584,3 +3584,40 @@ fn serve_accepts_multiple_tokens() {
     assert_eq!(imported["imported"]["memories_merged"], 1);
     let _ = child.wait();
 }
+
+// --- serve records which labeled token served a request ---
+
+#[test]
+fn serve_audits_token_labels() {
+    use std::os::unix::fs::PermissionsExt;
+    let sandbox = Sandbox::new("token-labels");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&["add-memory", "--dir", a_dir.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "labeled token", "--at", "1200"]);
+    let a_key = key(&a_dir);
+    ok(&["trust", "--dir", b_dir.to_str().unwrap(), "--device-id",
+        a_key["device_id"].as_str().unwrap(), "--device-pubkey",
+        a_key["device_pubkey"].as_str().unwrap(), "--at", "1300"]);
+    let tokens_file = sandbox.file("tokens.txt");
+    std::fs::write(&tokens_file, "phone:token-phone-123456\nlaptop:token-laptop-123456\n").unwrap();
+    std::fs::set_permissions(&tokens_file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
+        .args(["serve", "--dir", a_dir.to_str().unwrap(), "--port", &port.to_string(),
+            "--once", "true", "--tokens-file", tokens_file.to_str().unwrap()])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    ok(&["sync-url", "--dir", b_dir.to_str().unwrap(),
+        "--url", &format!("http://127.0.0.1:{port}"), "--token", "token-phone-123456"]);
+    let _ = child.wait();
+    let audit: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(a_dir.join("http-audit.json")).unwrap()).unwrap();
+    assert_eq!(audit[0]["token_label"], "phone");
+    assert_eq!(audit[0]["path"], "/handoff");
+}

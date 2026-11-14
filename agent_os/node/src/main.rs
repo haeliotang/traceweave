@@ -1040,6 +1040,21 @@ fn tokens_option(args: &Args) -> NodeResult<Vec<String>> {
     Ok(tokens)
 }
 
+fn labeled_tokens(args: &Args) -> NodeResult<Vec<(String, String)>> {
+    let mut pairs = Vec::new();
+    for entry in tokens_option(args)? {
+        let (label, secret) = match entry.split_once(':') {
+            Some((label, secret)) if !label.is_empty() => (label.to_string(), secret.to_string()),
+            _ => ("default".to_string(), entry),
+        };
+        if secret.len() < 16 {
+            return Err("tokens must be at least 16 characters".to_string());
+        }
+        pairs.push((label, secret));
+    }
+    Ok(pairs)
+}
+
 fn passphrase_option(args: &Args) -> NodeResult<Option<String>> {
     if let Some(passphrase) = args.optional("passphrase") {
         return Ok(Some(passphrase.to_string()));
@@ -1371,7 +1386,7 @@ fn command_serve(args: &Args) -> NodeResult<String> {
     use std::net::TcpListener;
     let port: u16 = args.get("port")?.parse().map_err(|_| "--port must be a number".to_string())?;
     let once = args.optional("once") == Some("true");
-    let tokens = tokens_option(args)?;
+    let tokens = labeled_tokens(args)?;
     if tokens.is_empty() {
         return Err("missing --token/--tokens/--tokens-file".to_string());
     }
@@ -1392,8 +1407,17 @@ fn command_serve(args: &Args) -> NodeResult<String> {
             .lines()
             .any(|line| {
                 let line = line.trim();
-                tokens.iter().any(|token| line == format!("authorization: bearer {}", token.to_ascii_lowercase()))
+                tokens.iter().any(|(_, token)| {
+                    line == format!("authorization: bearer {}", token.to_ascii_lowercase())
+                })
             });
+        let matched_label = headers.to_ascii_lowercase().lines().find_map(|line| {
+            let line = line.trim();
+            tokens.iter().find_map(|(label, token)| {
+                (line == format!("authorization: bearer {}", token.to_ascii_lowercase()))
+                    .then(|| label.clone())
+            })
+        });
         if !authorized {
             http_write_response(&mut stream, "401 Unauthorized", "application/json", b"{\"error\":\"unauthorized\"}")?;
             served += 1;
@@ -1403,6 +1427,21 @@ fn command_serve(args: &Args) -> NodeResult<String> {
         let mut parts = request_line.split_whitespace();
         let method = parts.next().unwrap_or("");
         let path = parts.next().unwrap_or("");
+        if let Some(label) = matched_label {
+            let audit_path = Path::new(args.get("dir")?).join("http-audit.json");
+            let mut records: Vec<serde_json::Value> = if audit_path.exists() {
+                serde_json::from_slice(&fs::read(&audit_path).unwrap_or_default()).unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            records.push(serde_json::json!({
+                "at": now_millis(args)?,
+                "token_label": label,
+                "method": method,
+                "path": path,
+            }));
+            let _ = fs::write(&audit_path, serde_json::to_vec_pretty(&records).unwrap_or_default());
+        }
         match (method, path) {
             ("GET", "/handoff") => {
                 let node = Node::open(Path::new(args.get("dir")?))?;
