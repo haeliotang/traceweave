@@ -2199,3 +2199,33 @@ fn signed_adapter_manifest_is_tamper_evident() {
     assert!(!success, "foreign signature must be refused: {output}");
     assert!(output.contains("does not verify"), "unexpected error: {output}");
 }
+
+// --- A node can require signed adapter manifests ---
+
+#[test]
+fn require_signed_adapters_refuses_unsigned_manifests() {
+    let sandbox = Sandbox::new("adapter-require");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    std::fs::write(
+        dir.join("adapters.json"),
+        r#"[{"id":"custom.echo","command":"/bin/echo","args":["{{content}}"],"scopes":"text"}]"#,
+    )
+    .unwrap();
+    ok(&["require-signed-adapters", "--dir", dir.to_str().unwrap()]);
+    let (success, output) = node(&["capabilities", "--dir", dir.to_str().unwrap()]);
+    assert!(!success, "unsigned manifest must be refused: {output}");
+    assert!(output.contains("requires a signed adapters.json"), "unexpected error: {output}");
+
+    ok(&["sign-adapters", "--dir", dir.to_str().unwrap()]);
+    let signed = json(&ok(&["capabilities", "--dir", dir.to_str().unwrap()]));
+    assert_eq!(signed["capabilities"].as_array().unwrap().iter()
+        .find(|entry| entry["id"] == "custom.echo").unwrap()["signed"], true);
+
+    // Turning the requirement off accepts an unsigned manifest again.
+    ok(&["require-signed-adapters", "--dir", dir.to_str().unwrap(), "--on", "false"]);
+    std::fs::remove_file(dir.join("adapters.sig")).unwrap();
+    let unsigned = json(&ok(&["capabilities", "--dir", dir.to_str().unwrap()]));
+    assert_eq!(unsigned["capabilities"].as_array().unwrap().iter()
+        .find(|entry| entry["id"] == "custom.echo").unwrap()["signed"], false);
+}

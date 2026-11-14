@@ -361,3 +361,18 @@ Receipt (local): `agent_os/build/adapter-stream-20261114/receipt.json`.
 Unsigned manifests remain accepted for development.
 
 Receipt (local): `agent_os/build/adapter-signed-20261114/receipt.json`.
+
+## Requiring signed manifests (2026-11-14)
+
+`require-signed-adapters --dir D [--on false]` writes `.require-signed-adapters`; while present,
+`load_adapters` refuses an unsigned `adapters.json`.
+
+| Check | Result |
+| --- | --- |
+| requirement on, unsigned manifest | REFUSED: `this node requires a signed adapters.json (run sign-adapters)` |
+| `sign-adapters` | 84-byte manifest, 70-byte signature; `signed: true` |
+| requirement off + signature removed | unsigned manifest accepted again (`signed: false`) |
+
+The marker is a local file, so anyone who can write the node directory can disable it.
+
+Receipt (local): `agent_os/build/adapter-require-20261114/receipt.json`.

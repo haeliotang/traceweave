@@ -1291,6 +1291,9 @@ fn load_adapters(dir: &Path) -> NodeResult<(Vec<ExternalAdapter>, bool)> {
     }
     let adapters: Vec<ExternalAdapter> =
         serde_json::from_slice(&bytes).map_err(|error| format!("adapters.json: {error}"))?;
+    if dir.join(".require-signed-adapters").exists() && !signed {
+        return Err("this node requires a signed adapters.json (run sign-adapters)".to_string());
+    }
     for adapter in &adapters {
         if adapter.id.is_empty() || !adapter.command.starts_with('/') {
             return Err("adapters need a non-empty id and an absolute command path".to_string());
@@ -1326,6 +1329,18 @@ fn capability_specs() -> Vec<CapabilitySpec> {
 
 fn capability_available(id: &str) -> bool {
     capability_specs().iter().any(|spec| spec.id == id && spec.available)
+}
+
+fn command_require_signed_adapters(args: &Args) -> NodeResult<String> {
+    let dir = PathBuf::from(args.get("dir")?);
+    let marker = dir.join(".require-signed-adapters");
+    let required = args.optional("on").unwrap_or("true") != "false";
+    if required {
+        fs::write(&marker, b"1\n").map_err(|error| format!("write marker: {error}"))?;
+    } else if marker.exists() {
+        fs::remove_file(&marker).map_err(|error| format!("remove marker: {error}"))?;
+    }
+    Ok(serde_json::json!({"require_signed_adapters": required}).to_string())
 }
 
 fn command_sign_adapters(args: &Args) -> NodeResult<String> {
@@ -2559,6 +2574,7 @@ fn run(args: Args) -> NodeResult<String> {
         "complete-step" => command_complete_step(&args),
         "capabilities" => command_capabilities(&args),
         "sign-adapters" => command_sign_adapters(&args),
+        "require-signed-adapters" => command_require_signed_adapters(&args),
         "effect-execute" => command_effect_execute(&args),
         "http-effect" => command_http_effect(&args),
         "clipboard-effect" => command_clipboard_effect(&args),
