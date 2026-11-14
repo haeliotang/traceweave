@@ -5027,3 +5027,72 @@ fn preview_import_reads_a_signed_handoff() {
     assert_eq!(preview["signer_status"], "revoked_before_signed_at");
     assert_eq!(preview["signer_would_be_refused"], false);
 }
+
+// --- TWPH3 layout: Argon2id sealing with the header bound as AAD ---
+
+fn make_sealed_handoff_argon2(seed: u8, passphrase: &str, signed_at: i64, state: &[u8]) -> Vec<u8> {
+    use aes_gcm::aead::{Aead, KeyInit, Payload};
+    use aes_gcm::{Aes256Gcm, Nonce};
+    use argon2::{Algorithm, Argon2, Params, Version};
+    use p256::ecdsa::signature::Signer;
+
+    let key_signing = fake_device_signing_key(seed);
+    let mut message = b"traceweave-portable-handoff-v1".to_vec();
+    message.extend_from_slice(&signed_at.to_be_bytes());
+    message.extend_from_slice(state);
+    let signature: p256::ecdsa::Signature = key_signing.sign(&message);
+    let signature = signature.to_der().as_bytes().to_vec();
+    let spki = fake_device_spki(seed);
+
+    let salt = [7u8; 16];
+    let nonce = [9u8; 12];
+    let mut header = Vec::new();
+    header.extend_from_slice(b"TWPH3");
+    header.extend_from_slice(&signed_at.to_be_bytes());
+    header.extend_from_slice(&(spki.len() as u32).to_be_bytes());
+    header.extend_from_slice(&spki);
+    header.extend_from_slice(&(signature.len() as u32).to_be_bytes());
+    header.extend_from_slice(&signature);
+    header.extend_from_slice(&16u16.to_be_bytes());
+    header.extend_from_slice(&salt);
+    header.extend_from_slice(&12u16.to_be_bytes());
+    header.extend_from_slice(&nonce);
+
+    let params = Params::new(19_456, 2, 1, Some(32)).unwrap();
+    let argon = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
+    let mut key = [0u8; 32];
+    argon.hash_password_into(passphrase.as_bytes(), &salt, &mut key).unwrap();
+    let cipher = Aes256Gcm::new_from_slice(&key).unwrap();
+    let ciphertext = cipher
+        .encrypt(Nonce::from_slice(&nonce), Payload { msg: state, aad: &header })
+        .unwrap();
+    let mut envelope = header;
+    envelope.extend_from_slice(&(ciphertext.len() as u32).to_be_bytes());
+    envelope.extend_from_slice(&ciphertext);
+    envelope
+}
+
+#[test]
+fn twph3_layout_roundtrips_and_binds_the_header() {
+    let sandbox = Sandbox::new("twph3-layout");
+    let node_dir = sandbox.dir("node");
+    init(&node_dir, "1000");
+    ok(&["trust", "--dir", node_dir.to_str().unwrap(),
+        "--device-id", "android-1", "--device-pubkey", &hex(&fake_device_spki(9)), "--at", "2000"]);
+    let state = portable_state_with_memory("mem-1", "twph3");
+    let handoff = sandbox.file("handoff.twph3");
+    std::fs::write(&handoff, make_sealed_handoff_argon2(9, "argon2-pass", 4000, &state)).unwrap();
+    let imported = json(&ok(&["import-sealed", "--dir", node_dir.to_str().unwrap(),
+        "--in", handoff.to_str().unwrap(), "--passphrase", "argon2-pass"]));
+    assert_eq!(imported["memories_merged"], 1);
+
+    let mut tampered = std::fs::read(&handoff).unwrap();
+    assert_eq!(&tampered[..5], b"TWPH3");
+    tampered[10] ^= 1; // inside signed_at, covered by the header AAD
+    let tampered_file = sandbox.file("tampered.twph3");
+    std::fs::write(&tampered_file, tampered).unwrap();
+    let (success, output) = node(&["import-sealed", "--dir", node_dir.to_str().unwrap(),
+        "--in", tampered_file.to_str().unwrap(), "--passphrase", "argon2-pass"]);
+    assert!(!success);
+    assert!(output.contains("wrong passphrase or corrupted"), "unexpected: {output}");
+}

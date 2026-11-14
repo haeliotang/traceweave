@@ -51,7 +51,10 @@ version `0x13`.
 1. **JVM vector test** (no device): build a fixed state, salt, nonce and passphrase in a unit test,
    emit TWPH3, then verify the bytes with the host:
    `traceweave-node verify-state --in handoff.twph3 --passphrase ...` must report `signed: true`
-   and the same `state_sha256`.
+   and the same `state_sha256`. The host side of this vector already exists:
+   `twph3_layout_roundtrips_and_binds_the_header` in `agent_os/node/tests/cli.rs` constructs the
+   exact layout with fixed salt `[7u8; 16]` and nonce `[9u8; 12]`, imports it, then proves a header
+   edit fails the AAD check. The Android test should reproduce those bytes.
 2. **Round-trip on the Pixel**: export TWPH3 from the branch app, import on the Mac node with
    `import-sealed`, and check memories/tasks/policies and zero grants.
 3. **Negative**: wrong passphrase, one flipped ciphertext byte, one flipped header byte, truncated
