@@ -1,10 +1,10 @@
 # Android TWPH3 plan (G1)
 
-Status: design plus a branch implementation. No Android code changes on `main`; the frozen 0.1.5 app
-keeps PBKDF2. The writer lives on `trackb/production-export` (commit `0f06486`) and does not change the
-0.1.5 database schema. It compiles with JDK 17 against `android.jar` + BouncyCastle, and the branch build produced a 2.0 MB
-APK with v2/v3 signatures using a throwaway development keystore. It has not been exercised on the
-Pixel yet.
+Status: implemented and device-tested on an isolated variant. No Android code changes on `main`; the
+frozen 0.1.5 app keeps PBKDF2. The writer lives on `trackb/production-export` (`0f06486`, isolated
+variant `f8b6b2b`) and does not change the 0.1.5 database schema. A Pixel 6a round-trip passed with
+synthetic data: TWPH3 export → macOS verify/import → post-revocation refusal; the 0.1.5 install was
+left untouched. See [the device record](proof_trackb_twph3_device_2026-11-14.md).
 
 ## Goal
 
@@ -82,7 +82,9 @@ user's real tasks and memories. Two safe options, neither taken yet:
    beside 0.1.5; aapt2's `--rename-manifest-package` alone is not enough because relative activity
    names would point at classes in the old package.
 
-Until one of these is chosen, the on-device TWPH3 round-trip stays open and Proof 1 stays
+Resolved on 2026-11-14 by option 2: the isolated `com.inceptless.traceweave.trackb` variant was
+installed beside 0.1.5 and passed the round-trip (see
+[the device record](proof_trackb_twph3_device_2026-11-14.md)). Proof 1 itself remains
 `BLOCKED_BY_HARDWARE`.
 
 ## Tests

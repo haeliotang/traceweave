@@ -16,7 +16,7 @@ model choices are replaceable; history migrates but authority does not.
 | Portable core (`agent_os/portable`) | vector-clock memories, tombstones, task checkpoints, true-wins policies, audit chain, canonical envelope, migrations v1–v4 | 39 tests; `STATE_FORMAT_VERSION = 5` |
 | Reference node (`agent_os/node`) | identity root + device keys, sessions, trust/revoke, grants, signed and sealed handoffs, recovery, policies, HTTP loopback transport, pins (including signed pin files), timestamps, audit segments, previews | 119 tests; three demos |
 | Heterogeneous proof (Proof H) | Android → macOS archive, Keystore/device-key signatures, v1–v12 | `docs/proof_h_heterogeneous_2026-11-13.md` |
-| Android Track B (branch) | TWPH3 writer (Argon2id), policy table + minimal editor, APK build with BouncyCastle | `trackb/production-export` commits `0f06486`, `f0cebce`, `abc2467` |
+| Android Track B (branch) | TWPH3 writer (Argon2id), policy table + minimal editor, isolated `applicationId` variant, real-device round-trip with synthetic data | `trackb/production-export` commits `0f06486`, `f0cebce`, `abc2467`, `f8b6b2b`; [device record](proof_trackb_twph3_device_2026-11-14.md) |
 
 ## What is proven
 
@@ -49,7 +49,8 @@ model choices are replaceable; history migrates but authority does not.
 
 - HTTP is loopback research code; there is no remote transport.
 - Demos are loopback and single-machine.
-- Android branch work is compile/packaging verified; no on-device round-trip.
+- Android branch work is device-tested only through the isolated variant with synthetic data; the
+  0.1.5 schema migration and release signing path are not tested.
 - Test counts are manual and can drift; the sweep receipts are the anchor.
 - The frozen 0.1.5 release is untouched by Track B.
 
@@ -67,14 +68,14 @@ model choices are replaceable; history migrates but authority does not.
 
 - Latest full sweep: `agent_os/build/verify-sweep30-20261114/receipt.json` — portable 39, node 119,
   three demos, Java TWPH3 vector, REUSE 2104/2104.
-- Track B branch: `trackb/production-export` at `abc2467` (TWPH3 writer `0f06486`, policy export
-  `f0cebce`, policy editor `abc2467`); local only, not merged, not pushed.
+- Track B branch: `trackb/production-export` at `f8b6b2b` (TWPH3 writer `0f06486`, policy export
+  `f0cebce`, policy editor `abc2467`, isolated variant `f8b6b2b`); local only, not merged, not pushed.
 - Frozen Track A: untouched; 0.1.5 acceptance remains `BLOCKED_BY_HARDWARE`.
 - Snapshot: `main` at `c10d85f` (before this note); Track B branch `trackb/production-export` at
-  `abc2467`. Nothing is pushed; no tag or release was created.
-- Decisions needed: (1) device round-trip signing path (release dev key or separate
-  `applicationId`); (2) whether to build a real task-conflict model for G2; (3) whether to implement
-  TRPT/1 before or after Proof 1.
+  `f8b6b2b`. Nothing is pushed; no tag or release was created.
+- Decisions taken 2026-11-14: isolated `applicationId` device path (done, see the device record);
+  next priority TWPH3 device round-trip (done) → TRPT/1 → G2. Track B push allowed conditionally,
+  no release/tag.
 
 ## Where to look
 

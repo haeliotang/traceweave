@@ -47,25 +47,22 @@ also carries the state audit head observed when it was written.
 
 ## Next bounded pieces
 
-1. **Android TWPH3** (G1): port Argon2id sealing to the Android exporter without touching the
-   frozen 0.1.5 database schema. The wire format, provider choice, test plan and rollout are in
-   [the Android TWPH3 plan](android_twph3_plan_2026-11-14.md). This is the largest remaining parity
-   gap.
-2. **Android conflict and policy export** (G2): policies are implementable on the branch with a
-   `policies` table and exporter change; memory candidates are *not* v5 task conflicts, so conflict
-   export needs a product decision. See
+1. **TRPT/1 minimal two-node transport**: implement the signed-envelope handshake from
+   [the TRPT/1 draft](transport_protocol_draft_2026-11-14.md) behind a flag, keeping loopback HTTP
+   as research code. First version must pin both device keys, bind the channel, reject replays and
+   handle revocation; G9 offline-root trust stays a documented limitation.
+2. **Android conflict and policy export** (G2): policies are implemented on the branch; memory
+   candidates are *not* v5 task conflicts, so conflict export still needs a product decision. See
    [the G2 plan](android_conflict_policy_export_plan_2026-11-14.md).
-3. **Transport hardening design** (G3): the threat model is written in
-   [the transport threat model](transport_threat_model_2026-11-14.md); the next step is a protocol
-   draft, not code. TLS/Noise with device-key mutual auth, channel binding, replay windows and token
-   rotation are the required pieces; the message-level draft is in
-   [the TRPT/1 draft](transport_protocol_draft_2026-11-14.md).
-4. **Proof 1**: the release gate, unchanged. It needs the second physical Android device; the
+3. **Proof 1**: the release gate, unchanged. It needs the second physical Android device; the
    Track B work does not substitute for it.
-5. Smaller follow-ups: pin-file signatures (G9; design in
-   [the pin-signing plan](pin_file_signing_plan_2026-11-14.md)), keep-alive `/protocol` so the check
-   can become default (G8), and a negative `max_age_ms` case in the HTTP demo. Device key rotation is sketched in
-   [the rotation plan](device_key_rotation_plan_2026-11-14.md).
+4. Smaller follow-ups: keep-alive `/protocol` so the check can become default (G8), a negative
+   `max_age_ms` case in the HTTP demo, and the offline-root signing path for G9. Device key rotation
+   is sketched in [the rotation plan](device_key_rotation_plan_2026-11-14.md).
+
+Android TWPH3 is no longer a pending piece: the isolated variant passed a synthetic-data round-trip
+([device record](proof_trackb_twph3_device_2026-11-14.md)). The 0.1.5 schema migration is still
+unverified and is part of the future release work, not this branch test.
 
 ## Boundaries that should not move
 

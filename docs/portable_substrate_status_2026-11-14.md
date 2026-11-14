@@ -88,8 +88,8 @@ For a one-page orientation, see the [phase summary](portable_substrate_phase_sum
 | --- | --- | --- |
 | state v5 export | yes (Track B branch) | yes |
 | `TWPH1` / `TWPH2` | yes | yes |
-| `TWPH3` (Argon2id) | no | yes |
-| policy allowlists in export | partial | yes |
+| `TWPH3` (Argon2id) | yes (branch, device-tested isolated variant) | yes |
+| policy allowlists in export | yes (branch) | yes |
 | canonical conflict records | no | yes |
 | signed HTTP client | no | yes |
 
