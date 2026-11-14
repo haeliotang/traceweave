@@ -2614,6 +2614,27 @@ fn command_policy_set(args: &Args) -> NodeResult<String> {
     Ok(serde_json::json!({"policy": name, "value": value, "at": at}).to_string())
 }
 
+fn command_policy_unset(args: &Args) -> NodeResult<String> {
+    let mut node = Node::open(Path::new(args.get("dir")?))?;
+    let name = args.get("name")?.to_string();
+    let at = now_millis(args)?;
+    let reason = args.optional("reason").unwrap_or("").to_string();
+    let removed = node.state.policies.remove(&name).is_some();
+    node.state.audit.append(format!("policy-unset:{name}").as_bytes());
+    let path = node.dir.join("policy-history.json");
+    let mut history: Vec<serde_json::Value> = if path.exists() {
+        serde_json::from_slice(&fs::read(&path).map_err(|error| format!("read policy history: {error}"))?)
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    history.push(serde_json::json!({"at": at, "policy": name, "value": null, "unset": true, "reason": reason}));
+    fs::write(&path, serde_json::to_vec_pretty(&history).map_err(|error| format!("policy history: {error}"))?)
+        .map_err(|error| format!("write policy history: {error}"))?;
+    node.save()?;
+    Ok(serde_json::json!({"policy": name, "removed": removed, "at": at}).to_string())
+}
+
 fn command_policy_history(args: &Args) -> NodeResult<String> {
     let dir = PathBuf::from(args.get("dir")?);
     let path = dir.join("policy-history.json");
@@ -4423,6 +4444,7 @@ fn run(args: Args) -> NodeResult<String> {
         "require-signed-adapters" => command_require_signed_adapters(&args),
         "require-strict-synthesis" => command_require_strict_synthesis(&args),
         "policy-set" => command_policy_set(&args),
+        "policy-unset" => command_policy_unset(&args),
         "policy-show" => command_policy_show(&args),
         "policy-history" => command_policy_history(&args),
         "effect-execute" => command_effect_execute(&args),

@@ -4356,3 +4356,32 @@ fn adapter_denylist_overrides_allow_after_merge() {
     assert!(!ids.contains(&"alpha"), "denied adapter must stay hidden");
     assert!(!ids.contains(&"beta"), "allowlist still restricts other adapters");
 }
+
+// --- policy-unset removes a local deny so a denied adapter can return ---
+
+#[test]
+fn policy_unset_removes_a_local_deny() {
+    let sandbox = Sandbox::new("policy-unset");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    std::fs::write(
+        dir.join("adapters.json"),
+        r#"[{"id":"alpha","command":"/bin/echo","args":["{{content}}"]}]"#,
+    )
+    .unwrap();
+    ok(&["policy-set", "--dir", dir.to_str().unwrap(), "--name", "allow_adapter.alpha",
+        "--value", "true", "--reason", "test", "--at", "1100"]);
+    ok(&["policy-set", "--dir", dir.to_str().unwrap(), "--name", "deny_adapter.alpha",
+        "--value", "true", "--reason", "test", "--at", "1200"]);
+    let hidden = json(&ok(&["capabilities", "--dir", dir.to_str().unwrap()]));
+    assert!(!hidden["capabilities"].as_array().unwrap().iter().any(|c| c["id"] == "alpha"));
+    let unset = json(&ok(&["policy-unset", "--dir", dir.to_str().unwrap(),
+        "--name", "deny_adapter.alpha", "--reason", "test", "--at", "1300"]));
+    assert_eq!(unset["removed"], true);
+    let visible = json(&ok(&["capabilities", "--dir", dir.to_str().unwrap()]));
+    assert!(visible["capabilities"].as_array().unwrap().iter().any(|c| c["id"] == "alpha"));
+    let status = json(&ok(&["status", "--dir", dir.to_str().unwrap()]));
+    assert!(status["policies"].get("deny_adapter.alpha").is_none());
+    let history = json(&ok(&["policy-history", "--dir", dir.to_str().unwrap()]));
+    assert!(history["history"].as_array().unwrap().iter().any(|entry| entry["unset"] == true));
+}
