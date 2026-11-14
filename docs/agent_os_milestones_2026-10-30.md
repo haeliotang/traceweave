@@ -422,6 +422,7 @@
 - 2026-10-31：内容质量实验（严格提示 vs 修复回路）——同一 10 例、grammar + 512 token：基线内容 **5/10**，加“不要复述示例/用真实日期/类型匹配”的严格提示升到 **6/10**，再加一轮“把失败项写回提示重生成”的修复后升到 **10/10**（4 例被修复）。结论：**校验 + 定向重生成**比单纯加强提示有效得多。数据 [json7_strict_prompt](../artifacts/agent_os/next_stage/json7_strict_prompt_20261031.json)、[json8_repair](../artifacts/agent_os/next_stage/json8_repair_20261031.json)。
 - 2026-10-31：**Edge 应用同步改名**——`android/` 的 Traceform 应用改为 `com.inceptless.traceweave.edge`：97 个 Java 源文件迁移、清单与签名权限、`knownCerts` 引用、跨应用调用方白名单（`com.inceptless.traceweave` / `.actionsvalidation`）、JNI 符号（11 处）、security probe 包名、以及 `scripts/` 与 `tests/` 中 62 个文件。验证：agent_os 宿主测试 58 项通过；根 pytest **597 passed / 1 failed（既有问题，见下）/ 11 skipped**。
 - 2026-11-14：**第四次全量 sweep**——策略摘要固定之后运行 `portable_verify_all.sh`：portable 38、node 109、三个演练全 PASS。状态矩阵更新；收据 `agent_os/build/verify-sweep4-20261114/receipt.json`（本地）。
+- 2026-11-14：**质量检查记录**——阶段总览新增：REUSE 2104/2104、portable 39/node 118、`cargo fmt --check` 存在既有格式漂移但刻意不在冻结期做全库重排。收据 `agent_os/build/quality-checks-20261114/receipt.json`（本地）。
 - 2026-11-14：**第二十八次全量 sweep**——REUSE 与签名 pin 演练之后：portable 39、node 118、三个演练 + Java TWPH3 向量全 PASS。状态矩阵更新；收据 `agent_os/build/verify-sweep28-20261114/receipt.json`（本地）。
 - 2026-11-14：**REUSE 合规复查**——`reuse lint`：2104/2104 文件带版权与许可信息，读取错误 0，符合 REUSE 3.3（新增的 Java/脚本/文档均含 SPDX 头）。收据 `agent_os/build/reuse-2104-20261114/receipt.json`（本地）。
 - 2026-11-14：**第二十七次全量 sweep**——签名 pin 演练之后：portable 39、node 118、三个演练 + Java TWPH3 向量全 PASS。状态矩阵更新；收据 `agent_os/build/verify-sweep27-20261114/receipt.json`（本地）。

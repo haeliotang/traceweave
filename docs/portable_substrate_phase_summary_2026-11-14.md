@@ -53,6 +53,16 @@ model choices are replaceable; history migrates but authority does not.
 - Test counts are manual and can drift; the sweep receipts are the anchor.
 - The frozen 0.1.5 release is untouched by Track B.
 
+## Quality checks (2026-11-14)
+
+- `reuse lint`: 2104 / 2104 files with copyright and license information, 0 read errors.
+- `cargo test --locked`: portable 39, node 118.
+- `cargo fmt --check` reports pre-existing drift in both crates. It is not enforced here; a
+  repository-wide reformat is deliberately deferred to avoid a large diff next to the frozen 0.1.5
+  release and the Track B branch.
+- No generated receipt is authoritative on its own; the sweep receipts under
+  `agent_os/build/verify-sweep*/` are the anchors.
+
 ## Where to look
 
 - architecture: `docs/portable_substrate_architecture_2026-11-14.md`
