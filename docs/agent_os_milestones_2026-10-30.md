@@ -424,6 +424,7 @@
 - 2026-11-14：**第四次全量 sweep**——策略摘要固定之后运行 `portable_verify_all.sh`：portable 38、node 109、三个演练全 PASS。状态矩阵更新；收据 `agent_os/build/verify-sweep4-20261114/receipt.json`（本地）。
 - 2026-11-14：**第三十次全量 sweep**——封签整状态固定之后：portable 39、node 119、三个演练 + Java TWPH3 向量全 PASS。状态矩阵更新；收据 `agent_os/build/verify-sweep30-20261114/receipt.json`（本地）。
 - 2026-11-14：**封签导入也固定整状态**——新增 `import_sealed_checks_the_state_hash`：TWPH3 封签导入的正/负 state pin 两例（node 119 项）。收据 `agent_os/build/sealed-state-pin-20261114/receipt.json`（本地），计数与阶段总览已更新。
+- 2026-11-14：**Track B 隔离安装真机往返 PASS**——按裁决采用独立 `applicationId`（`com.inceptless.traceweave.trackb`，仅一个导出 activity，无 provider/服务/权限），Pixel 6a 与 0.1.5 并存；合成记忆经 TWPH3 导出 368 字节，Mac `preview-import` 识别 signer `pixel-trackb` 与 `synthetic-1`，`import-sealed` 合并 1 条；随后撤销该设备，第二次导出（signed_at 更晚）被拒（`handoff device is revoked`）。0.1.5 未读未改，测试包已卸载。**schema 20→21 迁移与发布签名未验证。** 记录 `docs/proof_trackb_twph3_device_2026-11-14.md`，分支 `f8b6b2b`。收据 `agent_os/build/trackb-device-20261114/receipt.json`（本地）。
 - 2026-11-14：**阶段收束**——阶段总览新增 Phase close：sweep29 收据、portable 39/node 118、REUSE 2104/2104；分支 `trackb/production-export@abc2467`（仅本地）；0.1.5 未动；列出三个待决事项（真机签名路径、G2 冲突模型、TRPT/1 实施顺序）。收据 `agent_os/build/phase-close-20261114/receipt.json`（本地）。
 - 2026-11-14：**第二十九次全量 sweep**——质量检查之后：portable 39、node 118、三个演练 + Java TWPH3 向量全 PASS。状态矩阵更新；收据 `agent_os/build/verify-sweep29-20261114/receipt.json`（本地）。
 - 2026-11-14：**质量检查记录**——阶段总览新增：REUSE 2104/2104、portable 39/node 118、`cargo fmt --check` 存在既有格式漂移但刻意不在冻结期做全库重排。收据 `agent_os/build/quality-checks-20261114/receipt.json`（本地）。
