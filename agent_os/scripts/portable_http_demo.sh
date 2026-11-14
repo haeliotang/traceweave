@@ -64,7 +64,7 @@ PY
 done
 "$NODE" key --dir "$A" > "$WORK/key.json"
 "$NODE" status --dir "$A" > "$WORK/status.json"
-python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); k=json.load(open(sys.argv[2])); json.dump({"version":1,"max_age_ms":600000,"expected_device_id":s["device_id"],"expected_device_pubkey":k["device_pubkey"],"expected_identity":s["identity_fingerprint"],"expected_audit_head":s["audit_head"],"expected_policies_sha256":s["policies_sha256"]}, open(sys.argv[3],"w"))' "$WORK/status.json" "$WORK/key.json" "$WORK/pin.json"
+python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); k=json.load(open(sys.argv[2])); json.dump({"version":1,"max_age_ms":600000,"expected_device_id":s["device_id"],"expected_device_pubkey":k["device_pubkey"],"expected_identity":s["identity_fingerprint"],"expected_audit_head":s["audit_head"],"expected_policies_sha256":s["policies_sha256"],"expected_state_sha256":s["state_sha256"]}, open(sys.argv[3],"w"))' "$WORK/status.json" "$WORK/key.json" "$WORK/pin.json"
 python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); s["expected_identity"]="0"*64; json.dump(s, open(sys.argv[2],"w"))' "$WORK/pin.json" "$WORK/bad-pin.json"
 if "$NODE" sync-url --dir "$B" --url "http://127.0.0.1:$PORT" --token "$TOKEN" --sign-requests true --push true --pin-file "$WORK/bad-pin.json" >/dev/null 2>&1; then
   echo "FAIL: a wrong identity pin was accepted"
@@ -83,6 +83,11 @@ fi
 python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); s["expected_policies_sha256"]="0"*64; json.dump(s, open(sys.argv[2],"w"))' "$WORK/pin.json" "$WORK/bad-policies.json"
 if "$NODE" sync-url --dir "$B" --url "http://127.0.0.1:$PORT" --token "$TOKEN" --sign-requests true --push true --pin-file "$WORK/bad-policies.json" >/dev/null 2>&1; then
   echo "FAIL: a wrong policy digest pin was accepted"
+  exit 1
+fi
+python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); s["expected_state_sha256"]="0"*64; json.dump(s, open(sys.argv[2],"w"))' "$WORK/pin.json" "$WORK/bad-state.json"
+if "$NODE" sync-url --dir "$B" --url "http://127.0.0.1:$PORT" --token "$TOKEN" --sign-requests true --push true --pin-file "$WORK/bad-state.json" >/dev/null 2>&1; then
+  echo "FAIL: a wrong state pin was accepted"
   exit 1
 fi
 python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); s["expected_device_pubkey"]="00"; json.dump(s, open(sys.argv[2],"w"))' "$WORK/pin.json" "$WORK/bad-key.json"
@@ -117,7 +122,7 @@ PROBE
   sleep 0.1
 done
 if "$NODE" status --dir "$A" > "$WORK/status.json"
-python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); json.dump({"version":1,"max_age_ms":600000,"expected_device_id":s["device_id"],"expected_identity":s["identity_fingerprint"],"expected_audit_head":s["audit_head"],"expected_policies_sha256":s["policies_sha256"]}, open(sys.argv[2],"w"))' "$WORK/status.json" "$WORK/pin.json"
+python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); json.dump({"version":1,"max_age_ms":600000,"expected_device_id":s["device_id"],"expected_identity":s["identity_fingerprint"],"expected_audit_head":s["audit_head"],"expected_policies_sha256":s["policies_sha256"],"expected_state_sha256":s["state_sha256"]}, open(sys.argv[2],"w"))' "$WORK/status.json" "$WORK/pin.json"
 "$NODE" sync-url --dir "$B" --url "http://127.0.0.1:$PORT" --token "$TOKEN" --sign-requests true --push true --pin-file "$WORK/pin.json" >/dev/null 2>&1; then
   echo "FAIL: push from a revoked device succeeded"
   exit 1
