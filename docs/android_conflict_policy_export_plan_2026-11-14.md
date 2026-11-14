@@ -1,7 +1,7 @@
 # Android conflict and policy export plan (G2)
 
-Status: policy export is implemented on `trackb/production-export` (commit `f0cebce`); conflict
-export remains a design decision. The frozen 0.1.5 database and wire format stay untouched.
+Status: policy export is implemented on `trackb/production-export` (commits `f0cebce`,
+`abc2467`), including a minimal policy editor; conflict export remains a design decision. The frozen 0.1.5 database and wire format stay untouched.
 
 ## What the host accepts
 
@@ -21,7 +21,7 @@ The current branch exporter already emits exactly one policy:
    `name TEXT PRIMARY KEY, value INTEGER NOT NULL, updated_at INTEGER NOT NULL`.
 2. The `strict_synthesis` checkbox still overrides the table entry to `true` for that name; other
    policies come straight from the table.
-3. Add a small settings screen or command for:
+3. Added a minimal editor to the export screen: name + value fields and a Save button for
    `require_signed_adapters`, `strict_synthesis`, `allow_model.<model>`, `allow_adapter.<id>`,
    `deny_adapter.<id>`.
 4. Validate names with the same rules as the node (`policy-set`), reject unknown keys with a visible
