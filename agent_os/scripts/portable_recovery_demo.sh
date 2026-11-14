@@ -54,7 +54,15 @@ PY
 
 echo "== re-authorize and continue the recovered task"
 "$NODE" authorize --dir "$B" --task task-1 --capability file.write --scope note.md --at 3500 >/dev/null
-"$NODE" complete-step --dir "$B" --task task-1 --index 0 --at 3600 >/dev/null
+"$NODE" effect-execute --dir "$B" --task task-1 --operation write-note --capability file.write \
+  --scope note.md --content "recovered note" --at 3600 >/dev/null
+[[ -f "$B/effects/note.md" ]] || { echo "FAIL: effect file was not written"; exit 1; }
+if "$NODE" effect-execute --dir "$B" --task task-1 --operation write-note --capability file.write \
+  --scope note.md --content "recovered note" --at 3650 >/dev/null 2>&1; then
+  echo "FAIL: duplicate effect was accepted"
+  exit 1
+fi
+"$NODE" complete-step --dir "$B" --task task-1 --index 0 --at 3700 >/dev/null
 TASK2="$("$NODE" task --dir "$B" --task task-1)"
 python3 - "$TASK2" <<'JSON'
 import json, sys
