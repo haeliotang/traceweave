@@ -8,7 +8,7 @@ actually proven, what is deliberately absent, and what the next bounded pieces o
 | Layer | Evidence |
 | :--- | :--- |
 | PC-0 portable core | canonical state v5, vector-clock memories and tombstones, checkpoints, effect records, policy merge, audit chain; 39 tests including a canonical policy round-trip |
-| PC-1 reference node | headless CLI, P-256 device identity, signed and sealed handoffs, loopback HTTP serve/sync, trust pins (device, identity, audit head, policy digest, max age), effect reconciliation; 110 CLI tests |
+| PC-1 reference node | headless CLI, P-256 device identity, signed and sealed handoffs, loopback HTTP serve/sync, trust pins (device id and key, identity, audit head, policy digest, max age), effect reconciliation, HTTP audit correlated to the state head; 112 CLI tests |
 | PC-2 identity and recovery | personal identity root separate from device keys, enrollment and revocation, encrypted recovery that keeps history and drops grants |
 | PC-3 task continuity | checkpoints resume on another node without replaying external effects; a changed model needs its own grant |
 | Proof H | Android → macOS continuity passed with a real Pixel archive and a Keystore-signed handoff |
@@ -20,7 +20,7 @@ One command runs both suites and all three demos:
 agent_os/scripts/portable_verify_all.sh
 ```
 
-The last full sweep was portable 39 / node 110 / three demos PASS
+The last full sweep was portable 39 / node 112 / three demos PASS
 (`agent_os/build/verify-sweep8-20261114/receipt.json`, local).
 
 ## What is deliberately absent
@@ -35,7 +35,8 @@ G1–G10. The ones that matter most for the next step:
   `BLOCKED_BY_HARDWARE` until then.
 
 G7 was resolved on 2026-11-14: `/handoff` GETs record into `http-audit.json` only, so they no longer
-advance the canonical chain and pins stay valid across rejected pulls.
+advance the canonical chain and pins stay valid across rejected pulls. Each HTTP audit record now
+also carries the state audit head observed when it was written.
 
 ## Next bounded pieces
 
@@ -48,7 +49,7 @@ advance the canonical chain and pins stay valid across rejected pulls.
 4. **Proof 1**: the release gate, unchanged. It needs the second physical Android device; the
    Track B work does not substitute for it.
 5. Smaller follow-ups: pin-file signatures (G9), keep-alive `/protocol` so the check can become
-   default (G8), and `max_age_ms` coverage in the HTTP demo.
+   default (G8), and a negative `max_age_ms` case in the HTTP demo.
 
 ## Boundaries that should not move
 
