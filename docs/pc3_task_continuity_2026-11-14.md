@@ -866,3 +866,20 @@ deduplicated by file SHA-256 in `sync-seen.json`.
 It is one-shot (no watch loop or network daemon); refused handoffs are reported but not marked seen.
 
 Receipt (local): `agent_os/build/sync-20261114/receipt.json`.
+
+## Watch mode (2026-11-14)
+
+`sync --watch true --interval-seconds N [--max-runs N]` repeats the mailbox import loop; files are
+still deduplicated by SHA-256.
+
+| Check | Result |
+| --- | --- |
+| Runs | 2 (`--max-runs 2`) |
+| Imported total | 1 |
+| Second run | `already_seen` |
+| `verify` | ok (`0e85c972…`) |
+
+It watches a local directory only; there is no network transport, and refused handoffs are retried
+each loop.
+
+Receipt (local): `agent_os/build/sync-watch-20261114/receipt.json`.

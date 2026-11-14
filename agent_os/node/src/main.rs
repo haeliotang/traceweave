@@ -1039,12 +1039,13 @@ fn import_handoff_bytes(
     }))
 }
 
-/// Import signed/sealed handoffs from a mailbox directory, once (dedup by file hash).
-fn command_sync(args: &Args) -> NodeResult<String> {
-    let mut node = Node::open(Path::new(args.get("dir")?))?;
-    let mailbox = PathBuf::from(args.get("mailbox")?);
-    let passphrase = args.optional("passphrase");
-    let accept = args.optional("accept-incoming") == Some("true");
+/// Import signed/sealed handoffs from a mailbox directory once (dedup by file hash).
+fn sync_once(
+    node: &mut Node,
+    mailbox: &Path,
+    passphrase: Option<&str>,
+    accept: bool,
+) -> NodeResult<serde_json::Value> {
     let seen_path = node.dir.join("sync-seen.json");
     let mut seen: Vec<String> = if seen_path.exists() {
         serde_json::from_slice(&fs::read(&seen_path).map_err(|error| format!("read seen index: {error}"))?)
@@ -1053,7 +1054,7 @@ fn command_sync(args: &Args) -> NodeResult<String> {
         Vec::new()
     };
     let mut results = Vec::new();
-    let mut entries: Vec<PathBuf> = fs::read_dir(&mailbox)
+    let mut entries: Vec<PathBuf> = fs::read_dir(mailbox)
         .map_err(|error| format!("read mailbox: {error}"))?
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
         .filter(|path| path.is_file() && path.extension().map(|ext| ext == "twph" || ext == "twph3").unwrap_or(false))
@@ -1072,7 +1073,7 @@ fn command_sync(args: &Args) -> NodeResult<String> {
             results.push(serde_json::json!({"file": path.file_name().and_then(|n| n.to_str()), "status": "already_seen"}));
             continue;
         }
-        match import_handoff_bytes(&mut node, &bytes, passphrase, accept) {
+        match import_handoff_bytes(node, &bytes, passphrase, accept) {
             Ok(imported) => {
                 seen.push(digest);
                 results.push(serde_json::json!({"file": path.file_name().and_then(|n| n.to_str()), "status": "imported", "result": imported}));
@@ -1090,8 +1091,31 @@ fn command_sync(args: &Args) -> NodeResult<String> {
         "processed": results.len(),
         "imported": imported,
         "results": results,
-    })
-    .to_string())
+    }))
+}
+
+fn command_sync(args: &Args) -> NodeResult<String> {
+    let mut node = Node::open(Path::new(args.get("dir")?))?;
+    let mailbox = PathBuf::from(args.get("mailbox")?);
+    let passphrase = args.optional("passphrase");
+    let accept = args.optional("accept-incoming") == Some("true");
+    let watch = args.optional("watch") == Some("true");
+    if !watch {
+        return Ok(sync_once(&mut node, &mailbox, passphrase, accept)?.to_string());
+    }
+    let interval: u64 = args.optional("interval-seconds").unwrap_or("5").parse().map_err(|_| "--interval-seconds must be a number".to_string())?;
+    let max_runs: u64 = args.optional("max-runs").unwrap_or("0").parse().map_err(|_| "--max-runs must be a number".to_string())?;
+    let mut runs = 0u64;
+    let mut imported = 0usize;
+    loop {
+        let report = sync_once(&mut node, &mailbox, passphrase, accept)?;
+        imported += report["imported"].as_u64().unwrap_or(0) as usize;
+        runs += 1;
+        if max_runs > 0 && runs >= max_runs {
+            return Ok(serde_json::json!({"runs": runs, "imported": imported, "last": report}).to_string());
+        }
+        std::thread::sleep(std::time::Duration::from_secs(interval));
+    }
 }
 
 fn command_seal_handoff(args: &Args) -> NodeResult<String> {

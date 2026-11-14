@@ -3291,3 +3291,32 @@ fn sync_imports_mailbox_handoffs_once() {
     assert_eq!(second["results"][0]["status"], "already_seen");
     assert_eq!(json(&ok(&["verify", "--dir", b_dir.to_str().unwrap()]))["ok"], true);
 }
+
+// --- sync --watch loops, bounded by --max-runs ---
+
+#[test]
+fn sync_watch_runs_bounded() {
+    let sandbox = Sandbox::new("sync-watch");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    let mailbox = sandbox.file("mailbox");
+    std::fs::create_dir_all(&mailbox).unwrap();
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&["add-memory", "--dir", a_dir.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "watched", "--at", "1200"]);
+    let a_key = key(&a_dir);
+    ok(&["trust", "--dir", b_dir.to_str().unwrap(), "--device-id",
+        a_key["device_id"].as_str().unwrap(), "--device-pubkey",
+        a_key["device_pubkey"].as_str().unwrap(), "--at", "1300"]);
+    ok(&["sign-handoff", "--dir", a_dir.to_str().unwrap(), "--out",
+        mailbox.join("a.twph").to_str().unwrap(), "--at", "1400"]);
+    let report = json(&ok(&[
+        "sync", "--dir", b_dir.to_str().unwrap(), "--mailbox", mailbox.to_str().unwrap(),
+        "--watch", "true", "--interval-seconds", "0", "--max-runs", "2",
+    ]));
+    assert_eq!(report["runs"], 2);
+    assert_eq!(report["imported"], 1);
+    assert_eq!(report["last"]["imported"], 0);
+    assert_eq!(json(&ok(&["show", "--dir", b_dir.to_str().unwrap()]))["memories"], 1);
+}
