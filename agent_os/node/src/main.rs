@@ -439,7 +439,13 @@ fn merge_incoming(
     }
     let mut tasks = 0usize;
     for (task_id, checkpoint) in &incoming.tasks {
-        if !node.state.tasks.contains_key(task_id) {
+        let newer = node
+            .state
+            .tasks
+            .get(task_id)
+            .map(|local| checkpoint.updated_at > local.updated_at)
+            .unwrap_or(true);
+        if newer {
             // Authority never travels with the checkpoint: the receiving device must authorize
             // again, even if the sender had already done so.
             let mut local = checkpoint.clone();

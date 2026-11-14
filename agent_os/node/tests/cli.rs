@@ -1444,7 +1444,7 @@ fn http_effect_is_sent_once_across_nodes() {
     let (success, output) = node(&[
         "http-effect", "--dir", a_dir.to_str().unwrap(), "--task", "task-1",
         "--operation", "notify", "--url", &format!("http://{authority}/inbox"),
-        "--body", "hello once", "--crash-after-send", "true", "--at", "1400",
+        "--body", "hello once", "--crash-after-write", "true", "--at", "1400",
     ]);
     assert!(!success, "crash path must fail: {output}");
     assert_eq!(requests.load(Ordering::SeqCst), 1, "one request must have reached the fixture");
@@ -1567,7 +1567,7 @@ fn clipboard_effect_is_written_once_across_nodes() {
     clipboard_write("sentinel-before");
     let (success, output) = node(&[
         "clipboard-effect", "--dir", a_dir.to_str().unwrap(), "--task", "task-1",
-        "--operation", "copy", "--text", "one clipboard write", "--crash-after-send", "true", "--at", "1400",
+        "--operation", "copy", "--text", "one clipboard write", "--crash-after-write", "true", "--at", "1400",
     ]);
     assert!(!success, "crash path must fail: {output}");
     assert_eq!(clipboard_read(), "one clipboard write");
@@ -1658,7 +1658,7 @@ fn reminder_effect_is_created_once_across_nodes() {
     ]);
     let (success, output) = node(&[
         "reminder-effect", "--dir", a_dir.to_str().unwrap(), "--task", "task-1",
-        "--operation", "create-reminder", "--name", &name, "--crash-after-send", "true", "--at", "1400",
+        "--operation", "create-reminder", "--name", &name, "--crash-after-write", "true", "--at", "1400",
     ]);
     assert!(!success, "crash path must fail: {output}");
     assert_eq!(reminder_count(&name), 1, "exactly one reminder after A");
@@ -1748,7 +1748,7 @@ fn calendar_effect_is_created_once_across_nodes() {
     ]);
     let (success, output) = node(&[
         "calendar-effect", "--dir", a_dir.to_str().unwrap(), "--task", "task-1",
-        "--operation", "create-event", "--name", &name, "--crash-after-send", "true", "--at", "1400",
+        "--operation", "create-event", "--name", &name, "--crash-after-write", "true", "--at", "1400",
     ]);
     assert!(!success, "crash path must fail: {output}");
     assert_eq!(calendar_count(&name), 1, "exactly one event after A");
@@ -2642,4 +2642,69 @@ fn memory_deletion_travels_as_a_tombstone() {
     assert_eq!(b_resurrect["merged"], "Tombstoned");
     assert_eq!(json(&ok(&["show", "--dir", b_dir.to_str().unwrap()]))["memories"], 0);
     assert_eq!(json(&ok(&["verify", "--dir", b_dir.to_str().unwrap()]))["ok"], true);
+}
+
+// --- A reconciled task travels back: two-way continuity without replaying the effect ---
+
+#[test]
+fn reconciled_task_flows_back_to_the_originating_node() {
+    let sandbox = Sandbox::new("two-way");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&[
+        "add-task", "--dir", a_dir.to_str().unwrap(), "--task-id", "task-1",
+        "--goal", "write a note", "--steps", "file.write:note.md", "--at", "1200",
+    ]);
+    ok(&[
+        "authorize", "--dir", a_dir.to_str().unwrap(), "--task", "task-1",
+        "--capability", "file.write", "--scope", "note.md", "--ttl-ms", "600000", "--at", "1300",
+    ]);
+    let (success, _) = node(&[
+        "effect-execute", "--dir", a_dir.to_str().unwrap(), "--task", "task-1",
+        "--operation", "op-1", "--capability", "file.write", "--scope", "note.md",
+        "--content", "hello", "--crash-after-write", "true", "--at", "1400",
+    ]);
+    assert!(!success, "crash path must fail");
+    let a_key = key(&a_dir);
+    ok(&[
+        "trust", "--dir", b_dir.to_str().unwrap(),
+        "--device-id", a_key["device_id"].as_str().unwrap(),
+        "--device-pubkey", a_key["device_pubkey"].as_str().unwrap(), "--at", "1500",
+    ]);
+    let first = sandbox.file("a.twpn");
+    ok(&["export", "--dir", a_dir.to_str().unwrap(), "--out", first.to_str().unwrap(),
+        "--passphrase", "two-way"]);
+    ok(&["import", "--dir", b_dir.to_str().unwrap(), "--in", first.to_str().unwrap(),
+        "--passphrase", "two-way", "--from-device", a_key["device_id"].as_str().unwrap(),
+        "--signed-at", "1400"]);
+    let b_view = json(&ok(&["task", "--dir", b_dir.to_str().unwrap(), "--task", "task-1"]));
+    assert_eq!(b_view["effects_needing_reconciliation"][0], "op-1");
+
+    ok(&[
+        "reconcile-effect", "--dir", b_dir.to_str().unwrap(), "--task", "task-1",
+        "--operation", "op-1", "--outcome", "succeeded", "--at", "1600",
+    ]);
+    ok(&["complete-step", "--dir", b_dir.to_str().unwrap(), "--task", "task-1", "--index", "0", "--at", "1700"]);
+
+    // B's newer checkpoint travels back to A.
+    let b_key = key(&b_dir);
+    ok(&[
+        "trust", "--dir", a_dir.to_str().unwrap(),
+        "--device-id", b_key["device_id"].as_str().unwrap(),
+        "--device-pubkey", b_key["device_pubkey"].as_str().unwrap(), "--at", "1800",
+    ]);
+    let second = sandbox.file("b.twpn");
+    ok(&["export", "--dir", b_dir.to_str().unwrap(), "--out", second.to_str().unwrap(),
+        "--passphrase", "two-way"]);
+    ok(&["import", "--dir", a_dir.to_str().unwrap(), "--in", second.to_str().unwrap(),
+        "--passphrase", "two-way", "--from-device", b_key["device_id"].as_str().unwrap(),
+        "--signed-at", "1700"]);
+    let a_view = json(&ok(&["task", "--dir", a_dir.to_str().unwrap(), "--task", "task-1"]));
+    assert_eq!(a_view["status"], "completed", "A must see B's reconciled completion");
+    assert_eq!(a_view["effects_needing_reconciliation"].as_array().unwrap().len(), 0);
+    assert_eq!(json(&ok(&["verify", "--dir", a_dir.to_str().unwrap()]))["ok"], true);
+    // The note exists exactly once on A (the effect was not replayed).
+    assert_eq!(std::fs::read_to_string(a_dir.join("effects/note.md")).unwrap(), "hello");
 }

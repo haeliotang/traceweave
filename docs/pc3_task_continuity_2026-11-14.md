@@ -578,3 +578,21 @@ later local or remote write cannot resurrect the memory.
 Only deletion is exposed; there is no undelete, and Android has no delete command yet.
 
 Receipt (local): `agent_os/build/tombstone-20261114/receipt.json`.
+
+## Two-way continuity (2026-11-14)
+
+`merge_incoming` now replaces a local task when the incoming checkpoint is newer, so a task
+reconciled on one node travels back.
+
+| Stage | Result |
+| --- | --- |
+| A writes `note.md`, crashes before recording | effect in flight |
+| B imports, sees `effects_needing_reconciliation: [op-1]` | — |
+| B reconciles succeeded + completes step | — |
+| B exports back; A imports | A sees `completed`, no pending effects |
+| Effect files on A | exactly one `note.md` |
+| `verify` | ok (`3cc33a03…`) |
+
+Task merge is last-updated-wins; concurrent field-level merges are not attempted.
+
+Receipt (local): `agent_os/build/two-way-20261114/receipt.json`.
