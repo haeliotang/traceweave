@@ -247,14 +247,14 @@ fn task_status_follows_steps_and_effects() {
 }
 
 #[test]
-fn version_two_envelopes_migrate_and_version_three_is_required_canonical() {
+fn old_envelopes_migrate_and_the_current_version_is_required_canonical() {
     // A minimal v2 envelope (no step payload field) as the previous release wrote it.
     let v2 = r#"{"version":2,"memories":{},"tasks":{},"grants":[],"audit":{"entries":[]}}"#;
     let state = SubstrateState::from_bytes(v2.as_bytes()).expect("v2 migrates");
     assert_eq!(state.version, traceweave_portable::STATE_FORMAT_VERSION);
     assert!(SubstrateState::from_canonical_bytes(v2.as_bytes()).is_err());
     let v3 = state.canonical_bytes().unwrap();
-    assert_eq!(SubstrateState::from_canonical_bytes(&v3).unwrap().version, 3);
+    assert_eq!(SubstrateState::from_canonical_bytes(&v3).unwrap().version, 4);
     // Reordered or spaced v2 bytes are not canonical and must not migrate silently.
     let padded = r#"{ "version":2, "memories":{}, "tasks":{},"grants":[],"audit":{"entries":[]}}"#;
     assert!(SubstrateState::from_bytes(padded.as_bytes()).is_err());
@@ -264,7 +264,8 @@ fn version_two_envelopes_migrate_and_version_three_is_required_canonical() {
 fn version_three_exporter_payload_is_canonical() {
     // Literal emitted by the Track B Android exporter (v3, step payload from the plan prompt).
     let json = r#"{"version":3,"memories":{},"tasks":{"task-1":{"task_id":"task-1","goal":"write it","status":"waiting_for_user","steps":[{"index":0,"capability":"file.write","scope":"note.md","status":"pending","evidence":[],"payload":"do it"}],"effects":{},"updated_at":0,"needs_authorization":true}},"grants":[],"audit":{"entries":[]}}"#;
-    let state = SubstrateState::from_canonical_bytes(json.as_bytes()).expect("v3 exporter JSON is canonical");
+    let state = SubstrateState::from_bytes(json.as_bytes()).expect("v3 exporter JSON migrates");
+    assert_eq!(state.version, traceweave_portable::STATE_FORMAT_VERSION);
     assert_eq!(state.tasks["task-1"].steps[0].payload.as_deref(), Some("do it"));
     assert_eq!(state.tasks["task-1"].resume_view().open_steps, vec![0]);
 }

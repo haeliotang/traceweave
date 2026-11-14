@@ -509,3 +509,20 @@ Android's `synthetic.welcome` scope has no local note, so Android tasks still us
 fallback. Notes are unencrypted files under the node directory.
 
 Receipt (local): `agent_os/build/pc3-note-read-20261114/receipt.json`.
+
+## Policies travel with the state (state v4, 2026-11-14)
+
+`policy-set` stores `require_signed_adapters` / `strict_synthesis` in the canonical state
+(`STATE_FORMAT_VERSION = 4`); `policy-show` prints them plus the local markers.
+
+| Check | Result |
+| --- | --- |
+| A sets `strict_synthesis=true` | A's run-plan refuses synthesis without a model grant |
+| Argon2 export → B import | B's state is v4 and B's policy is `strict_synthesis=true` |
+| B run-plan | refused for the same reason |
+| `verify` | ok (`ad20cd23…`) |
+
+Imports merge policies with **true-wins** semantics: a receiving node never relaxes a requirement
+sent by a peer. v1/v2/v3 states migrate in memory.
+
+Receipt (local): `agent_os/build/state-v4-policy-20261114/receipt.json`.

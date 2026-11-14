@@ -449,6 +449,14 @@ fn merge_incoming(
             tasks += 1;
         }
     }
+    // Policies travel with the state and never relax: a true policy wins over a local false.
+    for (name, value) in &incoming.policies {
+        if *value {
+            node.state.policies.insert(name.clone(), true);
+        } else {
+            node.state.policies.entry(name.clone()).or_insert(false);
+        }
+    }
     // Grants are deliberately not imported: history migrates, authority does not.
     let dropped = incoming.grants.len();
     node.state.audit.append(format!("imported:{from_device}").as_bytes());
@@ -1310,7 +1318,17 @@ fn load_adapters(dir: &Path) -> NodeResult<(Vec<ExternalAdapter>, bool)> {
     }
     let adapters: Vec<ExternalAdapter> =
         serde_json::from_slice(&bytes).map_err(|error| format!("adapters.json: {error}"))?;
-    if dir.join(".require-signed-adapters").exists() && !signed {
+    let mut state_policy = false;
+    if let Ok(state_bytes) = fs::read(dir.join("state.bin")) {
+        if let Ok(state) = SubstrateState::from_bytes(&state_bytes) {
+            state_policy = state
+                .policies
+                .get("require_signed_adapters")
+                .copied()
+                .unwrap_or(false);
+        }
+    }
+    if (state_policy || dir.join(".require-signed-adapters").exists()) && !signed {
         return Err("this node requires a signed adapters.json (run sign-adapters)".to_string());
     }
     for adapter in &adapters {
@@ -1350,6 +1368,31 @@ fn capability_specs() -> Vec<CapabilitySpec> {
 
 fn capability_available(id: &str) -> bool {
     capability_specs().iter().any(|spec| spec.id == id && spec.available)
+}
+
+fn command_policy_set(args: &Args) -> NodeResult<String> {
+    let mut node = Node::open(Path::new(args.get("dir")?))?;
+    let name = args.get("name")?.to_string();
+    if !matches!(name.as_str(), "require_signed_adapters" | "strict_synthesis") {
+        return Err("unknown policy name".to_string());
+    }
+    let value = args.get("value")?.parse::<bool>().map_err(|_| "--value must be true or false".to_string())?;
+    node.state.policies.insert(name.clone(), value);
+    node.state.audit.append(format!("policy:{name}:{value}").as_bytes());
+    node.save()?;
+    Ok(serde_json::json!({"policy": name, "value": value}).to_string())
+}
+
+fn command_policy_show(args: &Args) -> NodeResult<String> {
+    let node = Node::open(Path::new(args.get("dir")?))?;
+    Ok(serde_json::json!({
+        "policies": node.state.policies,
+        "markers": {
+            "require_signed_adapters": node.dir.join(".require-signed-adapters").exists(),
+            "strict_synthesis": node.dir.join(".strict-synthesis").exists()
+        }
+    })
+    .to_string())
 }
 
 fn command_require_strict_synthesis(args: &Args) -> NodeResult<String> {
@@ -1757,7 +1800,13 @@ fn command_run_plan(args: &Args) -> NodeResult<String> {
                 );
                 let ollama_up = std::net::TcpStream::connect("127.0.0.1:11434").is_ok();
                 let strict = args.optional("strict") == Some("true")
-                    || node.dir.join(".strict-synthesis").exists();
+                    || node.dir.join(".strict-synthesis").exists()
+                    || node
+                        .state
+                        .policies
+                        .get("strict_synthesis")
+                        .copied()
+                        .unwrap_or(false);
                 if !model_allowed {
                     if strict {
                         return Err("builtin.synthesis requires an engine.run model grant".to_string());
@@ -2688,6 +2737,8 @@ fn run(args: Args) -> NodeResult<String> {
         "sign-adapters" => command_sign_adapters(&args),
         "require-signed-adapters" => command_require_signed_adapters(&args),
         "require-strict-synthesis" => command_require_strict_synthesis(&args),
+        "policy-set" => command_policy_set(&args),
+        "policy-show" => command_policy_show(&args),
         "effect-execute" => command_effect_execute(&args),
         "http-effect" => command_http_effect(&args),
         "clipboard-effect" => command_clipboard_effect(&args),

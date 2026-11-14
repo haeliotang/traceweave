@@ -2494,3 +2494,73 @@ fn demo_note_read_uses_a_real_note_or_the_payload() {
     let state = std::fs::read_to_string(dir.join("state.bin")).unwrap();
     assert!(state.contains("note-payload:fallback payload"));
 }
+
+// --- Policies live in the personal state and migrate with it (state v4) ---
+
+#[test]
+fn policies_migrate_with_the_state() {
+    let sandbox = Sandbox::new("policy-state");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    let set = json(&ok(&["policy-set", "--dir", a_dir.to_str().unwrap(),
+        "--name", "strict_synthesis", "--value", "true", "--at", "1150"]));
+    assert_eq!(set["value"], true);
+    let shown = json(&ok(&["policy-show", "--dir", a_dir.to_str().unwrap()]));
+    assert_eq!(shown["policies"]["strict_synthesis"], true);
+
+    ok(&[
+        "add-task", "--dir", a_dir.to_str().unwrap(), "--task-id", "task-1",
+        "--goal", "policy task", "--steps", "builtin.synthesis:local_inference", "--at", "1200",
+    ]);
+    ok(&["set-payload", "--dir", a_dir.to_str().unwrap(), "--task", "task-1", "--index", "0",
+        "--text", "Say hello.", "--at", "1250"]);
+    ok(&[
+        "authorize", "--dir", a_dir.to_str().unwrap(), "--task", "task-1",
+        "--capability", "builtin.synthesis", "--scope", "local_inference",
+        "--ttl-ms", "600000", "--at", "1300",
+    ]);
+    let a_run = json(&ok(&["run-plan", "--dir", a_dir.to_str().unwrap(), "--task", "task-1", "--at", "1400"]));
+    assert_eq!(a_run["executed"].as_array().unwrap().len(), 0, "strict policy must apply on A");
+
+    let a_key = key(&a_dir);
+    ok(&[
+        "trust", "--dir", b_dir.to_str().unwrap(),
+        "--device-id", a_key["device_id"].as_str().unwrap(),
+        "--device-pubkey", a_key["device_pubkey"].as_str().unwrap(), "--at", "1500",
+    ]);
+    let envelope = sandbox.file("a.twpn");
+    ok(&[
+        "export", "--dir", a_dir.to_str().unwrap(), "--out", envelope.to_str().unwrap(),
+        "--passphrase", "policy", "--kdf", "argon2",
+    ]);
+    ok(&[
+        "import", "--dir", b_dir.to_str().unwrap(), "--in", envelope.to_str().unwrap(),
+        "--passphrase", "policy", "--from-device", a_key["device_id"].as_str().unwrap(),
+        "--signed-at", "1200",
+    ]);
+    ok(&[
+        "authorize", "--dir", b_dir.to_str().unwrap(), "--task", "task-1",
+        "--capability", "builtin.synthesis", "--scope", "local_inference",
+        "--ttl-ms", "600000", "--at", "1600",
+    ]);
+    let b_run = json(&ok(&["run-plan", "--dir", b_dir.to_str().unwrap(), "--task", "task-1", "--at", "1700"]));
+    assert_eq!(b_run["executed"].as_array().unwrap().len(), 0, "strict policy must migrate to B");
+    let b_state: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(b_dir.join("state.bin")).unwrap()).unwrap();
+    assert_eq!(b_state["version"], 4);
+    assert_eq!(b_state["policies"]["strict_synthesis"], true);
+
+    // require_signed_adapters as a state policy also gates adapter loading.
+    std::fs::write(
+        a_dir.join("adapters.json"),
+        r#"[{"id":"custom.echo","command":"/bin/echo","args":["{{content}}"]}]"#,
+    )
+    .unwrap();
+    ok(&["policy-set", "--dir", a_dir.to_str().unwrap(),
+        "--name", "require_signed_adapters", "--value", "true", "--at", "1800"]);
+    let (success, output) = node(&["capabilities", "--dir", a_dir.to_str().unwrap()]);
+    assert!(!success, "unsigned adapters must be refused by policy: {output}");
+    assert!(output.contains("requires a signed adapters.json"), "unexpected error: {output}");
+}

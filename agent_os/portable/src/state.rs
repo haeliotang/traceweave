@@ -20,10 +20,11 @@ use crate::record::{merge, MergeResult, Version};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub const STATE_FORMAT_VERSION: u16 = 3;
+pub const STATE_FORMAT_VERSION: u16 = 4;
 /// Older formats this module upgrades: v1 (no identity) and v2 (no step payloads).
 pub const LEGACY_STATE_FORMAT_VERSION: u16 = 1;
 pub const V2_STATE_FORMAT_VERSION: u16 = 2;
+pub const V3_STATE_FORMAT_VERSION: u16 = 3;
 const MAX_STATE_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,6 +33,9 @@ pub struct SubstrateState {
     pub memories: BTreeMap<String, Vec<Version>>,
     pub tasks: BTreeMap<String, TaskCheckpoint>,
     pub grants: Vec<Grant>,
+    /// Node/substrate policies that travel with the personal state (v4+).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub policies: BTreeMap<String, bool>,
     /// Identity records (root history + devices). `None` means "not managed by this state
     /// yet"; a book with no root is invalid, so the absence is explicit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -88,6 +92,7 @@ impl SubstrateState {
             memories: BTreeMap::new(),
             tasks: BTreeMap::new(),
             grants: Vec::new(),
+            policies: BTreeMap::new(),
             identity: None,
             audit: AuditChain::new(),
         }
@@ -271,6 +276,23 @@ impl SubstrateState {
                 normalized.normalize();
                 Ok(normalized)
             }
+            V3_STATE_FORMAT_VERSION => {
+                let mut state: SubstrateState = serde_json::from_slice(bytes)
+                    .map_err(|error| StateError::Encoding(error.to_string()))?;
+                if state.version != V3_STATE_FORMAT_VERSION {
+                    return Err(StateError::UnsupportedVersion(state.version));
+                }
+                state.version = STATE_FORMAT_VERSION;
+                state.validate()?;
+                let expected = String::from_utf8_lossy(bytes)
+                    .replacen("\"version\":3", "\"version\":4", 1);
+                if state.canonical_bytes()? != expected.as_bytes() {
+                    return Err(StateError::NonCanonical);
+                }
+                let mut normalized = state;
+                normalized.normalize();
+                Ok(normalized)
+            }
             V2_STATE_FORMAT_VERSION => {
                 let mut state: SubstrateState = serde_json::from_slice(bytes)
                     .map_err(|error| StateError::Encoding(error.to_string()))?;
@@ -279,10 +301,10 @@ impl SubstrateState {
                 }
                 state.version = STATE_FORMAT_VERSION;
                 state.validate()?;
-                // The v2 bytes must be exactly the v3 bytes with the version bumped; that keeps
-                // the migration from accepting hand-written or reordered JSON.
+                // The v2 bytes must be exactly the v4 bytes with the version bumped (policies are
+                // empty for v2, so the encoded layout is unchanged).
                 let expected = String::from_utf8_lossy(bytes)
-                    .replacen("\"version\":2", "\"version\":3", 1);
+                    .replacen("\"version\":2", "\"version\":4", 1);
                 if state.canonical_bytes()? != expected.as_bytes() {
                     return Err(StateError::NonCanonical);
                 }
@@ -301,6 +323,7 @@ impl SubstrateState {
                     memories: legacy.memories,
                     tasks: legacy.tasks,
                     grants: legacy.grants,
+                    policies: BTreeMap::new(),
                     identity: None,
                     audit: legacy.audit,
                 };
