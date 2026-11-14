@@ -2024,8 +2024,32 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
     let pin: Option<serde_json::Value> = match args.optional("pin-file") {
         Some(path) => {
             let bytes = fs::read(path).map_err(|error| format!("read pin file: {error}"))?;
-            let value: serde_json::Value =
+            let mut value: serde_json::Value =
                 serde_json::from_slice(&bytes).map_err(|error| format!("pin file: {error}"))?;
+            if value.get("pin").is_some() {
+                let signer = value["signer_spki"]
+                    .as_str()
+                    .ok_or("signed pin file is missing signer_spki")?;
+                let signature = value["signature"]
+                    .as_str()
+                    .ok_or("signed pin file is missing signature")?;
+                let expected_signer = args
+                    .optional("expected-pin-signer")
+                    .ok_or("signed pin file requires --expected-pin-signer")?;
+                if !signer.eq_ignore_ascii_case(expected_signer) {
+                    return Err("pin signer mismatch".to_string());
+                }
+                let pin = value["pin"].clone();
+                let encoded = serde_json::to_vec(&pin).map_err(|error| format!("pin encode: {error}"))?;
+                let mut message = PIN_SIGNING_DOMAIN.to_vec();
+                message.extend_from_slice(&encoded);
+                if !verify_der(&hex_decode(signer)?, &message, &hex_decode(signature)?) {
+                    return Err("pin signature does not verify".to_string());
+                }
+                value = pin;
+            } else if args.optional("require-signed-pins") == Some("true") {
+                return Err("pin file is not signed".to_string());
+            }
             let object = value.as_object().ok_or("pin file must be a JSON object")?;
             for (key, item) in object {
                 if !matches!(key.as_str(), "version" | "max_age_ms" | "expected_device_id" | "expected_device_pubkey" | "expected_identity" | "expected_audit_head" | "expected_policies_sha256" | "expected_state_sha256") {
@@ -4292,6 +4316,36 @@ fn command_import_signed(args: &Args) -> NodeResult<String> {
     .to_string())
 }
 
+const PIN_SIGNING_DOMAIN: &[u8] = b"traceweave-pin-file-v1";
+
+fn command_pin_sign(args: &Args) -> NodeResult<String> {
+    let node = Node::open_readonly(Path::new(args.get("dir")?))?;
+    let bytes = fs::read(args.get("in")?).map_err(|error| format!("read pin: {error}"))?;
+    let pin: serde_json::Value = serde_json::from_slice(&bytes).map_err(|error| format!("pin: {error}"))?;
+    if !pin.is_object() {
+        return Err("pin file must be a JSON object".to_string());
+    }
+    let encoded = serde_json::to_vec(&pin).map_err(|error| format!("pin encode: {error}"))?;
+    let mut message = PIN_SIGNING_DOMAIN.to_vec();
+    message.extend_from_slice(&encoded);
+    let signature = node.identity.sign(&message)?;
+    let envelope = serde_json::json!({
+        "version": 1,
+        "pin": pin,
+        "signer_spki": hex_encode(&node.identity.public_der()),
+        "signature": hex_encode(&signature),
+    });
+    let out = args.get("out")?;
+    write_atomic(Path::new(out), &serde_json::to_vec_pretty(&envelope).map_err(|error| format!("envelope: {error}"))?)
+        .map_err(|error| format!("write {out}: {error}"))?;
+    Ok(serde_json::json!({
+        "out": out,
+        "signer_fingerprint": hex_encode(&fingerprint(&node.identity.public_der())),
+        "pin_keys": envelope["pin"].as_object().map(|object| object.len()).unwrap_or(0),
+    })
+    .to_string())
+}
+
 fn command_key(args: &Args) -> NodeResult<String> {
     let node = Node::open_readonly(Path::new(args.get("dir")?))?;
     Ok(serde_json::json!({
@@ -4913,6 +4967,7 @@ fn run(args: Args) -> NodeResult<String> {
         "init" => command_init(&args),
         "show" => command_show(&args),
         "key" => command_key(&args),
+        "pin-sign" => command_pin_sign(&args),
         "trust" => command_trust(&args),
         "revoke" => command_revoke(&args),
         "add-memory" => command_add_memory(&args),

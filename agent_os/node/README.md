@@ -15,7 +15,7 @@ traceweave-node recover --dir D --in BACKUP --passphrase TEXT --revoke-others tr
 traceweave-node session-create --dir D --agent NAME --capability C --scope S [--ttl-ms N]
 traceweave-node session-list   --dir D
 traceweave-node session-revoke --dir D --session ID
-traceweave-node key     --dir D
+traceweave-node pin-sign --dir D --in PIN.json --out SIGNED.json
 traceweave-node show    --dir D
 traceweave-node status  --dir D [--pending-only true]
 # status reports device_fingerprint, identity_fingerprint and the canonical state_sha256

@@ -5167,3 +5167,74 @@ fn import_signed_checks_the_audit_head() {
         "--in", handoff.to_str().unwrap(), "--expected-audit-head", &zeros]));
     assert_eq!(imported["memories_merged"], 1);
 }
+
+// --- signed pin files are verified before any network access ---
+
+#[test]
+fn sync_url_verifies_signed_pin_files() {
+    let sandbox = Sandbox::new("sync-signed-pin");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&["add-memory", "--dir", a_dir.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "signed pin", "--at", "1200"]);
+    let status = json(&ok(&["status", "--dir", a_dir.to_str().unwrap()]));
+    let a_key = key(&a_dir);
+    let identity_pubkey = a_key["identity_pubkey"].as_str().unwrap().to_string();
+    ok(&["trust", "--dir", b_dir.to_str().unwrap(), "--device-id",
+        a_key["device_id"].as_str().unwrap(), "--device-pubkey",
+        a_key["device_pubkey"].as_str().unwrap(), "--at", "1300"]);
+    let plain = sandbox.file("pin.json");
+    std::fs::write(&plain, serde_json::json!({
+        "version": 1,
+        "max_age_ms": 600000,
+        "expected_device_id": a_key["device_id"],
+        "expected_identity": status["identity_fingerprint"],
+        "expected_state_sha256": status["state_sha256"],
+    }).to_string()).unwrap();
+    let signed = sandbox.file("pin.signed.json");
+    ok(&["pin-sign", "--dir", a_dir.to_str().unwrap(), "--in", plain.to_str().unwrap(),
+        "--out", signed.to_str().unwrap()]);
+    let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
+        .args(["serve", "--dir", a_dir.to_str().unwrap(), "--port", &port.to_string(),
+            "--tokens", "client:token-signed-pin-123456"])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let url = format!("http://127.0.0.1:{port}");
+    let imported = json(&ok(&["sync-url", "--dir", b_dir.to_str().unwrap(),
+        "--url", &url, "--token", "token-signed-pin-123456",
+        "--pin-file", signed.to_str().unwrap(), "--expected-pin-signer", &identity_pubkey]));
+    assert_eq!(imported["imported"]["memories_merged"], 1);
+
+    // A different announced signer is refused before the handoff is requested.
+    let (success, output) = node(&["sync-url", "--dir", b_dir.to_str().unwrap(),
+        "--url", &url, "--token", "token-signed-pin-123456",
+        "--pin-file", signed.to_str().unwrap(), "--expected-pin-signer", &"0".repeat(130)]);
+    assert!(!success);
+    assert!(output.contains("pin signer mismatch"), "unexpected: {output}");
+
+    // A tampered signed pin fails signature verification.
+    let mut tampered: serde_json::Value = serde_json::from_slice(&std::fs::read(&signed).unwrap()).unwrap();
+    tampered["pin"]["expected_identity"] = serde_json::json!("1".repeat(64));
+    let tampered_path = sandbox.file("pin.tampered.json");
+    std::fs::write(&tampered_path, tampered.to_string()).unwrap();
+    let (success, output) = node(&["sync-url", "--dir", b_dir.to_str().unwrap(),
+        "--url", &url, "--token", "token-signed-pin-123456",
+        "--pin-file", tampered_path.to_str().unwrap(), "--expected-pin-signer", &identity_pubkey]);
+    assert!(!success);
+    assert!(output.contains("pin signature does not verify"), "unexpected: {output}");
+
+    // Unsigned pins can be refused explicitly.
+    let (success, output) = node(&["sync-url", "--dir", b_dir.to_str().unwrap(),
+        "--url", &url, "--token", "token-signed-pin-123456",
+        "--pin-file", plain.to_str().unwrap(), "--require-signed-pins", "true"]);
+    assert!(!success);
+    assert!(output.contains("pin file is not signed"), "unexpected: {output}");
+    let _ = child.kill();
+    let _ = child.wait();
+}
