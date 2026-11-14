@@ -131,7 +131,7 @@ Or run `agent_os/scripts/portable_verify_all.sh` for both suites and all three d
 `rustup run 1.94.0 cargo` and accepts `TRACEWEAVE_RUST_TOOLCHAIN` as an override.
 
 Last full sweep (2026-11-14): portable 39, node 116, continuity/HTTP/recovery demos PASS
-(`agent_os/build/verify-sweep29-20261114/receipt.json`, local). The sweep also runs the Java TWPH3
+(`agent_os/build/verify-sweep30-20261114/receipt.json`, local). The sweep also runs the Java TWPH3
 vector when `javac` and a BouncyCastle jar are present (skipped otherwise). The HTTP demo writes a pin file
 (device id and key, identity root, audit head, policy digest), rejects wrong identity/head/device/
 policy/key pins, then pulls (rejected pulls no longer advance the canonical chain, so the pin stays valid). The three scripts also run in the `portable-core` CI job.
