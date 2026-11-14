@@ -212,3 +212,21 @@ The passphrase is still a plain field in a dev build (no keychain-backed secret,
 and the KDF remains PBKDF2, not Argon2.
 
 Receipt (local): `agent_os/build/proofh-v8-ui-pass-20261114/receipt.json`.
+
+## Proof H v9 — Android state v3 with step payloads (2026-11-14)
+
+The Track B exporter now writes canonical state **version 3** and includes each plan step's
+`payload` (the step prompt).
+
+| Step | Result |
+| --- | --- |
+| Sealed export from the production build (`trackb/production-export`, commit `c0e6596`) | 1563 B, state sha256 `2eec9a32…`, fingerprint `544a9e2e…` |
+| macOS `import-sealed` | 2 memories + 2 tasks, state version 3, payloads preserved |
+| Payloads | `本地规则兜底规划：读取本地便笺`, `使用本地规则整理多步观察` |
+| `verify` | ok (`13f18630…`) |
+| Restore | official 0.1.5 APK reinstalled; exporter gone; device file removed |
+
+The payloads are the plan prompts; the Mac node does not execute the Android demo/builtin
+capabilities yet. Android handoffs still use PBKDF2 for `TWPH2`.
+
+Receipt (local): `agent_os/build/proofh-v9-v3-20261114/receipt.json`.

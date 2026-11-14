@@ -259,3 +259,12 @@ fn version_two_envelopes_migrate_and_version_three_is_required_canonical() {
     let padded = r#"{ "version":2, "memories":{}, "tasks":{},"grants":[],"audit":{"entries":[]}}"#;
     assert!(SubstrateState::from_bytes(padded.as_bytes()).is_err());
 }
+
+#[test]
+fn version_three_exporter_payload_is_canonical() {
+    // Literal emitted by the Track B Android exporter (v3, step payload from the plan prompt).
+    let json = r#"{"version":3,"memories":{},"tasks":{"task-1":{"task_id":"task-1","goal":"write it","status":"waiting_for_user","steps":[{"index":0,"capability":"file.write","scope":"note.md","status":"pending","evidence":[],"payload":"do it"}],"effects":{},"updated_at":0,"needs_authorization":true}},"grants":[],"audit":{"entries":[]}}"#;
+    let state = SubstrateState::from_canonical_bytes(json.as_bytes()).expect("v3 exporter JSON is canonical");
+    assert_eq!(state.tasks["task-1"].steps[0].payload.as_deref(), Some("do it"));
+    assert_eq!(state.tasks["task-1"].resume_view().open_steps, vec![0]);
+}
