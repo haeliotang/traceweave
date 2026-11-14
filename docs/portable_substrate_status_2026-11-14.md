@@ -9,6 +9,8 @@ This page records what the device-independent core actually does today, with the
 that demonstrate it. Track A (0.1.5) remains frozen and `BLOCKED_BY_HARDWARE`; every claim below is
 Track B, host-side research.
 
+For a one-page orientation, see the [phase summary](portable_substrate_phase_summary_2026-11-14.md).
+
 ## PC-0 — platform-neutral core
 
 | Item | Status | Evidence |
