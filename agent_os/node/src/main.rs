@@ -30,7 +30,7 @@ use traceweave_portable::{
     fingerprint, authorize, CheckpointStep, Clock, Decision, DeviceEnrollment, DeviceRevocation,
     AuditChain, ConflictRecord, EffectOutcome, Grant, GrantRequest, IdentityBook, StepStatus,
     SubstrateState, TaskCheckpoint, Trust,
-    Version, IDENTITY_FORMAT_VERSION,
+    Version, IDENTITY_FORMAT_VERSION, STATE_FORMAT_VERSION,
 };
 
 const MAGIC: &[u8; 5] = b"TWPN1";
@@ -2490,6 +2490,34 @@ fn command_sign_adapters(args: &Args) -> NodeResult<String> {
     Ok(serde_json::json!({"signed": true, "bytes": bytes.len(), "signature_bytes": signature.len()}).to_string())
 }
 
+fn command_protocol(_args: &Args) -> NodeResult<String> {
+    let capabilities: Vec<String> = capability_specs().into_iter().map(|spec| spec.id.to_string()).collect();
+    Ok(serde_json::json!({
+        "state_format_version": STATE_FORMAT_VERSION,
+        "identity_format_version": IDENTITY_FORMAT_VERSION,
+        "state_magic": "TWPN",
+        "envelopes": ["TWPN1", "TWPN2"],
+        "handoffs": ["TWPH1", "TWPH2", "TWPH3"],
+        "audit_segments": ["TWAS1"],
+        "features": [
+            "vector-clock-memory",
+            "tombstones",
+            "task-checkpoints",
+            "effect-records",
+            "policy-merge",
+            "signed-handoffs",
+            "sealed-handoffs",
+            "audit-segments",
+            "signed-http-challenge",
+            "device-bound-tokens",
+            "recovery-identity-root",
+            "atomic-state-save"
+        ],
+        "capabilities": capabilities,
+    })
+    .to_string())
+}
+
 fn command_capabilities(args: &Args) -> NodeResult<String> {
     let _ = args;
     let mut capabilities: Vec<serde_json::Value> = capability_specs()
@@ -4182,6 +4210,7 @@ fn run(args: Args) -> NodeResult<String> {
         "reconcile-effect" => command_reconcile_effect(&args),
         "complete-step" => command_complete_step(&args),
         "capabilities" => command_capabilities(&args),
+        "protocol" => command_protocol(&args),
         "sign-adapters" => command_sign_adapters(&args),
         "require-signed-adapters" => command_require_signed_adapters(&args),
         "require-strict-synthesis" => command_require_strict_synthesis(&args),

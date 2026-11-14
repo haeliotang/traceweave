@@ -1241,3 +1241,20 @@ snapshotted without stopping it.
 The snapshot is the last atomically renamed state.
 
 Receipt (local): `agent_os/build/readonly-export-20261114/receipt.json`.
+
+## Protocol introspection (2026-11-14)
+
+`traceweave-node protocol` prints state/identity versions, envelope/handoff/audit formats, feature
+flags and capability ids.
+
+| Check | Value |
+| --- | --- |
+| state format | 5 |
+| handoffs | `TWPH1`, `TWPH2`, `TWPH3` |
+| envelopes | `TWPN1`, `TWPN2` |
+| audit segments | `TWAS1` |
+| capabilities | file.write, http.post, engine.run, clipboard.write, reminders.create, calendar.create, demo.note.read, builtin.synthesis |
+
+Static introspection only; it does not negotiate or include Android adapter capabilities.
+
+Receipt (local): `agent_os/build/protocol-20261114/receipt.json`.

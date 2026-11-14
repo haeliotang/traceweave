@@ -3946,3 +3946,16 @@ fn commands_cannot_write_a_served_node() {
         "--content", "after stop", "--at", "1300"]);
     assert_eq!(json(&ok(&["show", "--dir", dir.to_str().unwrap()]))["memories"], 1);
 }
+
+// --- protocol introspection lists the wire contracts this node implements ---
+
+#[test]
+fn protocol_lists_wire_contracts() {
+    let value = json(&ok(&["protocol"]));
+    assert_eq!(value["state_format_version"], 5);
+    let handoffs: Vec<&str> = value["handoffs"].as_array().unwrap().iter().map(|item| item.as_str().unwrap()).collect();
+    assert_eq!(handoffs, ["TWPH1", "TWPH2", "TWPH3"]);
+    assert!(value["envelopes"].as_array().unwrap().iter().any(|item| item == "TWPN2"));
+    assert!(value["features"].as_array().unwrap().iter().any(|item| item == "atomic-state-save"));
+    assert!(value["capabilities"].as_array().unwrap().iter().any(|item| item == "file.write"));
+}

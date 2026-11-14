@@ -83,3 +83,9 @@ Android app and the headless Rust node are two adapters over the same contracts.
 Traceweave owns identity, device trust, task execution control and authorization boundaries.
 Epiweave owns long-term cognitive structures. They exchange stable records and capabilities; they do
 not share internal databases.
+
+## Introspection
+
+`traceweave-node protocol` prints the wire contracts this node implements (state format, envelopes,
+handoffs, audit segments, features and capability ids) so other adapters can check compatibility
+without reading the source.
