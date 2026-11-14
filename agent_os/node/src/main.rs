@@ -2955,15 +2955,45 @@ fn command_audit_import(args: &Args) -> NodeResult<String> {
         return Err("audit segment chain does not verify".to_string());
     }
     let fingerprint = hex_encode(&fingerprint(&spki));
-    let head = value["head"].as_str().unwrap_or("none");
-    let record = format!("audit-segment:{fingerprint}:{head}");
+    let head = value["head"].as_str().unwrap_or("none").to_string();
+
+    let index_path = node.dir.join("audit-segments.json");
+    let mut imported: Vec<serde_json::Value> = if index_path.exists() {
+        serde_json::from_slice(&fs::read(&index_path).map_err(|error| format!("read index: {error}"))?)
+            .map_err(|error| format!("audit-segments.json: {error}"))?
+    } else {
+        Vec::new()
+    };
+    if imported.iter().any(|entry| {
+        entry["fingerprint"] == fingerprint && entry["head"] == head
+    }) {
+        return Ok(serde_json::json!({
+            "device_fingerprint": fingerprint,
+            "entries": chain.len(),
+            "head": head,
+            "already_imported": true,
+            "local_audit_entries": node.state.audit.len(),
+        })
+        .to_string());
+    }
+    let imported_seq = imported.len() as u64 + 1;
+    let record = format!("audit-segment:{imported_seq}:{fingerprint}:{head}");
     node.state.audit.append(record.as_bytes());
-    node.state.audit.append(b"audit-segment-imported");
+    imported.push(serde_json::json!({
+        "seq": imported_seq,
+        "fingerprint": fingerprint,
+        "head": head,
+        "entries": chain.len(),
+    }));
+    fs::write(&index_path, serde_json::to_vec_pretty(&imported).map_err(|error| format!("index: {error}"))?)
+        .map_err(|error| format!("write index: {error}"))?;
     node.save()?;
     Ok(serde_json::json!({
         "device_fingerprint": fingerprint,
         "entries": chain.len(),
         "head": head,
+        "already_imported": false,
+        "imported_seq": imported_seq,
         "local_audit_entries": node.state.audit.len(),
     })
     .to_string())

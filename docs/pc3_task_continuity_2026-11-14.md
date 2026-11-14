@@ -675,3 +675,19 @@ fingerprint and head.
 The local chain records receipt, not the foreign entries; re-importing appends again.
 
 Receipt (local): `agent_os/build/audit-import-20261114/receipt.json`.
+
+## Deduplicating imported audit segments (2026-11-14)
+
+`audit-import` keeps `audit-segments.json` (`seq`, `fingerprint`, `head`, `entries`); importing the
+same segment again returns `already_imported: true` without touching the chain.
+
+| Check | Result |
+| --- | --- |
+| First import | `imported_seq: 1`, one local audit entry |
+| Second import | `already_imported: true`, still one entry |
+| Index file | one record |
+| `verify` | ok (`1bbde087…`) |
+
+Dedup keys on `(fingerprint, head)`; the index is a local file, not canonical state.
+
+Receipt (local): `agent_os/build/audit-dedup-20261114/receipt.json`.

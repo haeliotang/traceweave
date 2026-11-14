@@ -2858,7 +2858,14 @@ fn audit_import_records_a_foreign_segment() {
     let imported = json(&ok(&["audit-import", "--dir", b_dir.to_str().unwrap(),
         "--in", segment.to_str().unwrap()]));
     assert_eq!(imported["entries"], 1);
-    assert_eq!(imported["local_audit_entries"], before + 2);
+    assert_eq!(imported["already_imported"], false);
+    assert_eq!(imported["imported_seq"], 1);
+    assert_eq!(imported["local_audit_entries"], before + 1);
+    // Importing the same segment again is a no-op.
+    let again = json(&ok(&["audit-import", "--dir", b_dir.to_str().unwrap(),
+        "--in", segment.to_str().unwrap()]));
+    assert_eq!(again["already_imported"], true);
+    assert_eq!(again["local_audit_entries"], before + 1);
     assert_eq!(json(&ok(&["verify", "--dir", b_dir.to_str().unwrap()]))["ok"], true);
 
     let mut bytes = std::fs::read(&segment).unwrap();
