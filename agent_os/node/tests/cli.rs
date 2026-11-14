@@ -3788,3 +3788,40 @@ fn oversized_request_body_is_rejected() {
     let _ = child.kill();
     let _ = child.wait();
 }
+
+// --- serve handles connections concurrently, so an idle client no longer blocks it ---
+
+#[test]
+fn serve_handles_connections_concurrently() {
+    let sandbox = Sandbox::new("concurrent");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&["add-memory", "--dir", a_dir.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "concurrent", "--at", "1200"]);
+    let a_key = key(&a_dir);
+    ok(&["trust", "--dir", b_dir.to_str().unwrap(), "--device-id",
+        a_key["device_id"].as_str().unwrap(), "--device-pubkey",
+        a_key["device_pubkey"].as_str().unwrap(), "--at", "1300"]);
+    let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
+        .args(["serve", "--dir", a_dir.to_str().unwrap(), "--port", &port.to_string(),
+            "--tokens", "client:token-concurrent-123456"])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    // Hold an idle connection with the default 10s timeout.
+    let idle = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let started = std::time::Instant::now();
+    let imported = json(&ok(&["sync-url", "--dir", b_dir.to_str().unwrap(),
+        "--url", &format!("http://127.0.0.1:{port}"), "--token", "token-concurrent-123456"]));
+    let elapsed = started.elapsed();
+    assert_eq!(imported["imported"]["memories_merged"], 1);
+    assert!(elapsed.as_secs() < 5, "request was serialized behind the idle connection: {elapsed:?}");
+    drop(idle);
+    let _ = child.kill();
+    let _ = child.wait();
+}

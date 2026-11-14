@@ -1120,3 +1120,18 @@ identity root from a recovery secret; B recovers A's encrypted backup and revoke
 History migrates; authority does not. The recovery secret must match to derive the same root.
 
 Receipt (local): `agent_os/build/recovery-demo-20261114/receipt.json`.
+
+## Concurrent serving (2026-11-14)
+
+`serve` now handles each connection on its own thread, serializing node state with an in-process
+mutex; challenges are shared under a lock.
+
+| Check | Result |
+| --- | --- |
+| Idle connection held | a request still completed in 27 ms |
+| Import | 1 memory merged |
+| `verify` | ok (`f93c357d…`) |
+
+Threads are unbounded and there is no cross-process file lock yet.
+
+Receipt (local): `agent_os/build/concurrent-20261114/receipt.json`.

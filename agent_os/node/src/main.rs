@@ -1407,184 +1407,248 @@ fn http_write_response(stream: &mut std::net::TcpStream, status: &str, content_t
 }
 
 /// Serve a signed handoff over loopback HTTP (research transport, no authentication).
+#[derive(Clone)]
+struct ServeConfig {
+    dir: PathBuf,
+    tokens: Vec<(String, String, Option<String>)>,
+    require_device: bool,
+    seal_passphrase: Option<String>,
+    max_body: usize,
+    io_timeout: std::time::Duration,
+}
+
+fn serve_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn append_http_audit(dir: &Path, label: &str, method: &str, path: &str) {
+    let audit_path = dir.join("http-audit.json");
+    let mut records: Vec<serde_json::Value> = if audit_path.exists() {
+        serde_json::from_slice(&fs::read(&audit_path).unwrap_or_default()).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    records.push(serde_json::json!({
+        "at": serve_now(),
+        "token_label": label,
+        "method": method,
+        "path": path,
+    }));
+    let _ = fs::write(&audit_path, serde_json::to_vec_pretty(&records).unwrap_or_default());
+}
+
+fn handle_http_connection(
+    mut stream: std::net::TcpStream,
+    cfg: &ServeConfig,
+    challenges: &std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>>,
+    node_lock: &std::sync::Arc<std::sync::Mutex<()>>,
+) -> NodeResult<()> {
+    let _ = stream.set_read_timeout(Some(cfg.io_timeout));
+    let _ = stream.set_write_timeout(Some(cfg.io_timeout));
+    let (request_line, headers, body) = match http_read_request(&mut stream, cfg.max_body) {
+        Ok(value) => value,
+        Err(error) => {
+            if error.contains("too large") {
+                let _ = http_write_response(&mut stream, "413 Payload Too Large", "application/json", b"{\"error\":\"request body too large\"}");
+            }
+            return Ok(());
+        }
+    };
+    let authorized = headers
+        .to_ascii_lowercase()
+        .lines()
+        .any(|line| {
+            let line = line.trim();
+            cfg.tokens.iter().any(|(_, token, _)| {
+                line == format!("authorization: bearer {}", token.to_ascii_lowercase())
+            })
+        });
+    let matched = headers.to_ascii_lowercase().lines().find_map(|line| {
+        let line = line.trim();
+        cfg.tokens.iter().find_map(|(label, token, device)| {
+            (line == format!("authorization: bearer {}", token.to_ascii_lowercase()))
+                .then(|| (label.clone(), device.clone()))
+        })
+    });
+    if !authorized {
+        let _ = http_write_response(&mut stream, "401 Unauthorized", "application/json", b"{\"error\":\"unauthorized\"}");
+        return Ok(());
+    }
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next().unwrap_or("").to_string();
+    let path = parts.next().unwrap_or("").to_string();
+    let label = matched.as_ref().map(|(label, _)| label.clone());
+    if let Some(label) = &label {
+        let _guard = node_lock.lock().map_err(|_| "node lock poisoned".to_string())?;
+        append_http_audit(&cfg.dir, label, &method, &path);
+    }
+    match (method.as_str(), path.as_str()) {
+        ("GET", "/challenge") => {
+            let nonce = hex_encode(&random_bytes::<32>()?);
+            challenges
+                .lock()
+                .map_err(|_| "challenge lock poisoned".to_string())?
+                .insert(nonce.clone(), std::time::Instant::now());
+            let _ = http_write_response(&mut stream, "200 OK", "application/json", serde_json::json!({"nonce": nonce}).to_string().as_bytes());
+        }
+        ("GET", "/handoff") => {
+            if cfg.require_device {
+                let device_id = header_value(&headers, "x-traceweave-device");
+                let nonce = header_value(&headers, "x-traceweave-nonce");
+                let signature = header_value(&headers, "x-traceweave-signature")
+                    .map(|value| hex_decode(&value))
+                    .transpose();
+                let valid = match (device_id, nonce, signature) {
+                    (Some(device_id), Some(nonce), Ok(Some(signature))) => {
+                        let fresh = challenges
+                            .lock()
+                            .map_err(|_| "challenge lock poisoned".to_string())?
+                            .remove(&nonce)
+                            .map(|created| created.elapsed().as_secs() < 60)
+                            .unwrap_or(false);
+                        let _guard = node_lock.lock().map_err(|_| "node lock poisoned".to_string())?;
+                        let node = Node::open(&cfg.dir)?;
+                        let entry = node.state.identity.as_ref().and_then(|book| book.devices.get(&device_id).cloned());
+                        let allowed_bound = matched
+                            .as_ref()
+                            .and_then(|(_, bound)| bound.clone())
+                            .map(|bound| bound == device_id)
+                            .unwrap_or(true);
+                        let signature_ok = entry.as_ref().map(|entry| {
+                            let mut message = b"traceweave-http-challenge-v1".to_vec();
+                            message.extend_from_slice(nonce.as_bytes());
+                            verify_der(&entry.device_pubkey, &message, &signature)
+                        }).unwrap_or(false);
+                        let active = node.state.identity.as_ref()
+                            .map(|book| matches!(book.trust(&device_id), Trust::Active))
+                            .unwrap_or(false);
+                        fresh && allowed_bound && signature_ok && active
+                    }
+                    _ => false,
+                };
+                if !valid {
+                    let _ = http_write_response(&mut stream, "403 Forbidden", "application/json", b"{\"error\":\"signed device request required\"}");
+                    return Ok(());
+                }
+            }
+            let _guard = node_lock.lock().map_err(|_| "node lock poisoned".to_string())?;
+            let node = Node::open(&cfg.dir)?;
+            let bytes = match &cfg.seal_passphrase {
+                Some(passphrase) => sealed_handoff_bytes(&node, passphrase, serve_now())?,
+                None => signed_handoff_bytes(&node, serve_now())?,
+            };
+            let _ = http_write_response(&mut stream, "200 OK", "application/octet-stream", &bytes);
+        }
+        ("POST", "/handoff") => {
+            let _guard = node_lock.lock().map_err(|_| "node lock poisoned".to_string())?;
+            let mut node = Node::open(&cfg.dir)?;
+            if let Some(bound) = matched.as_ref().and_then(|(_, device)| device.clone()) {
+                match open_signed_handoff(&body) {
+                    Ok((spki, _, _)) => {
+                        let fingerprint = fingerprint(&spki);
+                        let sender = node
+                            .state
+                            .identity
+                            .as_ref()
+                            .and_then(|book| book.device_for_fingerprint(&fingerprint))
+                            .map(|entry| entry.device_id.clone());
+                        if sender.as_deref() != Some(bound.as_str()) {
+                            let _ = http_write_response(&mut stream, "403 Forbidden", "application/json", b"{\"error\":\"token is bound to another device\"}");
+                            return Ok(());
+                        }
+                    }
+                    Err(_) => {
+                        let _ = http_write_response(&mut stream, "403 Forbidden", "application/json", b"{\"error\":\"bound token requires a signed handoff\"}");
+                        return Ok(());
+                    }
+                }
+            }
+            match import_handoff_bytes(&mut node, &body, cfg.seal_passphrase.as_deref(), false) {
+                Ok(value) => {
+                    let _ = http_write_response(&mut stream, "200 OK", "application/json", value.to_string().as_bytes());
+                }
+                Err(error) => {
+                    let _ = http_write_response(&mut stream, "400 Bad Request", "application/json", serde_json::json!({"error": error}).to_string().as_bytes());
+                }
+            }
+        }
+        ("GET", "/status") => {
+            let _guard = node_lock.lock().map_err(|_| "node lock poisoned".to_string())?;
+            let node = Node::open(&cfg.dir)?;
+            let value = serde_json::json!({
+                "device_id": node.device_id,
+                "memories": node.state.memories.len(),
+                "tasks": node.state.tasks.len(),
+                "state_version": node.state.version,
+            });
+            let _ = http_write_response(&mut stream, "200 OK", "application/json", value.to_string().as_bytes());
+        }
+        _ => {
+            let _ = http_write_response(&mut stream, "404 Not Found", "application/json", b"{\"error\":\"not found\"}");
+        }
+    }
+    Ok(())
+}
+
 fn command_serve(args: &Args) -> NodeResult<String> {
     use std::net::TcpListener;
+    use std::sync::{Arc, Mutex};
     let port: u16 = args.get("port")?.parse().map_err(|_| "--port must be a number".to_string())?;
     let once = args.optional("once") == Some("true");
-    let require_device = args.optional("require-device") == Some("true");
-    let io_timeout: u64 = args.optional("io-timeout-seconds").unwrap_or("10").parse().map_err(|_| "--io-timeout-seconds must be a number".to_string())?;
-    let io_timeout = std::time::Duration::from_secs(io_timeout.max(1));
-    let max_body: usize = args.optional("max-body-bytes").unwrap_or("1048576").parse().map_err(|_| "--max-body-bytes must be a number".to_string())?;
-    let mut challenges: std::collections::HashMap<String, std::time::Instant> = std::collections::HashMap::new();
     let tokens = labeled_tokens(args)?;
     if tokens.is_empty() {
         return Err("missing --token/--tokens/--tokens-file".to_string());
     }
+    let io_timeout_seconds: u64 = args
+        .optional("io-timeout-seconds")
+        .unwrap_or("10")
+        .parse()
+        .map_err(|_| "--io-timeout-seconds must be a number".to_string())?;
+    let max_body: usize = args
+        .optional("max-body-bytes")
+        .unwrap_or("1048576")
+        .parse()
+        .map_err(|_| "--max-body-bytes must be a number".to_string())?;
+    let seal_passphrase = match args.optional("seal-passphrase") {
+        Some(value) => Some(value.to_string()),
+        None => args
+            .optional("seal-passphrase-env")
+            .map(|name| std::env::var(name))
+            .transpose()
+            .map_err(|_| "seal passphrase environment variable is not set".to_string())?,
+    };
+    let cfg = ServeConfig {
+        dir: PathBuf::from(args.get("dir")?),
+        tokens,
+        require_device: args.optional("require-device") == Some("true"),
+        seal_passphrase,
+        max_body,
+        io_timeout: std::time::Duration::from_secs(io_timeout_seconds.max(1)),
+    };
     let listener = TcpListener::bind(("127.0.0.1", port)).map_err(|error| format!("bind: {error}"))?;
     let local = listener.local_addr().map_err(|error| format!("addr: {error}"))?;
+    let challenges = Arc::new(Mutex::new(std::collections::HashMap::new()));
+    let node_lock = Arc::new(Mutex::new(()));
     let mut served = 0usize;
     for stream in listener.incoming() {
-        let mut stream = match stream {
+        let stream = match stream {
             Ok(stream) => stream,
             Err(error) => return Err(format!("accept: {error}")),
         };
-        let _ = stream.set_read_timeout(Some(io_timeout));
-        let _ = stream.set_write_timeout(Some(io_timeout));
-        let (request_line, headers, body) = match http_read_request(&mut stream, max_body) {
-            Ok(value) => value,
-            Err(error) => {
-                if error.contains("too large") {
-                    let _ = http_write_response(&mut stream, "413 Payload Too Large", "application/json", b"{\"error\":\"request body too large\"}");
-                }
-                continue;
-            }
-        };
-        let authorized = headers
-            .to_ascii_lowercase()
-            .lines()
-            .any(|line| {
-                let line = line.trim();
-                tokens.iter().any(|(_, token, _)| {
-                    line == format!("authorization: bearer {}", token.to_ascii_lowercase())
-                })
-            });
-        let matched_label = headers.to_ascii_lowercase().lines().find_map(|line| {
-            let line = line.trim();
-            tokens.iter().find_map(|(label, token, device)| {
-                (line == format!("authorization: bearer {}", token.to_ascii_lowercase()))
-                    .then(|| (label.clone(), device.clone()))
-            })
-        });
-        if !authorized {
-            http_write_response(&mut stream, "401 Unauthorized", "application/json", b"{\"error\":\"unauthorized\"}")?;
-            served += 1;
-            if once { break; }
-            continue;
-        }
-        let mut parts = request_line.split_whitespace();
-        let method = parts.next().unwrap_or("");
-        let path = parts.next().unwrap_or("");
-        if let Some((label, _)) = matched_label.clone() {
-            let audit_path = Path::new(args.get("dir")?).join("http-audit.json");
-            let mut records: Vec<serde_json::Value> = if audit_path.exists() {
-                serde_json::from_slice(&fs::read(&audit_path).unwrap_or_default()).unwrap_or_default()
-            } else {
-                Vec::new()
-            };
-            records.push(serde_json::json!({
-                "at": now_millis(args)?,
-                "token_label": label,
-                "method": method,
-                "path": path,
-            }));
-            let _ = fs::write(&audit_path, serde_json::to_vec_pretty(&records).unwrap_or_default());
-        }
-        match (method, path) {
-            ("GET", "/challenge") => {
-                let nonce = hex_encode(&random_bytes::<32>()?);
-                challenges.insert(nonce.clone(), std::time::Instant::now());
-                http_write_response(&mut stream, "200 OK", "application/json", serde_json::json!({"nonce": nonce}).to_string().as_bytes())?;
-            }
-            ("GET", "/handoff") => {
-                let node = Node::open(Path::new(args.get("dir")?))?;
-                let bound = matched_label.as_ref().and_then(|(_, device)| device.clone());
-                let needs_signature = require_device;
-                if needs_signature {
-                    let device_id = header_value(&headers, "x-traceweave-device");
-                    let nonce = header_value(&headers, "x-traceweave-nonce");
-                    let signature = header_value(&headers, "x-traceweave-signature")
-                        .map(|value| hex_decode(&value))
-                        .transpose();
-                    let valid = match (device_id, nonce, signature) {
-                        (Some(device_id), Some(nonce), Ok(Some(signature))) => {
-                            let fresh = challenges.remove(&nonce)
-                                .map(|created| created.elapsed().as_secs() < 60)
-                                .unwrap_or(false);
-                            let entry = node.state.identity.as_ref().and_then(|book| book.devices.get(&device_id).cloned());
-                            let allowed_bound = bound.as_deref().map(|bound| bound == device_id).unwrap_or(true);
-                            let signature_ok = entry.as_ref().map(|entry| {
-                                let mut message = b"traceweave-http-challenge-v1".to_vec();
-                                message.extend_from_slice(nonce.as_bytes());
-                                verify_der(&entry.device_pubkey, &message, &signature)
-                            }).unwrap_or(false);
-                            let active = node.state.identity.as_ref()
-                                .map(|book| matches!(book.trust(&device_id), Trust::Active))
-                                .unwrap_or(false);
-                            fresh && allowed_bound && signature_ok && active
-                        }
-                        _ => false,
-                    };
-                    if !valid {
-                        http_write_response(&mut stream, "403 Forbidden", "application/json", b"{\"error\":\"signed device request required\"}")?;
-                        served += 1;
-                        if once { break; }
-                        continue;
-                    }
-                }
-                let at = now_millis(args)?;
-                let seal_passphrase = match args.optional("seal-passphrase") {
-                    Some(value) => Some(value.to_string()),
-                    None => args
-                        .optional("seal-passphrase-env")
-                        .map(|name| std::env::var(name))
-                        .transpose()
-                        .map_err(|_| "seal passphrase environment variable is not set".to_string())?,
-                };
-                let bytes = match seal_passphrase {
-                    Some(passphrase) => sealed_handoff_bytes(&node, &passphrase, at)?,
-                    None => signed_handoff_bytes(&node, at)?,
-                };
-                http_write_response(&mut stream, "200 OK", "application/octet-stream", &bytes)?;
-            }
-            ("POST", "/handoff") => {
-                let mut node = Node::open(Path::new(args.get("dir")?))?;
-                let bound = matched_label.as_ref().and_then(|(_, device)| device.clone());
-                if let Some(bound) = bound {
-                    match open_signed_handoff(&body) {
-                        Ok((spki, _, _)) => {
-                            let fingerprint = fingerprint(&spki);
-                            let sender = node
-                                .state
-                                .identity
-                                .as_ref()
-                                .and_then(|book| book.device_for_fingerprint(&fingerprint))
-                                .map(|entry| entry.device_id.clone());
-                            if sender.as_deref() != Some(bound.as_str()) {
-                                http_write_response(&mut stream, "403 Forbidden", "application/json", b"{\"error\":\"token is bound to another device\"}")?;
-                                served += 1;
-                                if once { break; }
-                                continue;
-                            }
-                        }
-                        Err(_) => {
-                            http_write_response(&mut stream, "403 Forbidden", "application/json", b"{\"error\":\"bound token requires a signed handoff\"}")?;
-                            served += 1;
-                            if once { break; }
-                            continue;
-                        }
-                    }
-                }
-                match import_handoff_bytes(&mut node, &body, args.optional("passphrase"), args.optional("accept-incoming") == Some("true")) {
-                    Ok(value) => http_write_response(&mut stream, "200 OK", "application/json", value.to_string().as_bytes())?,
-                    Err(error) => http_write_response(&mut stream, "400 Bad Request", "application/json", serde_json::json!({"error": error}).to_string().as_bytes())?,
-                }
-            }
-            ("GET", "/status") => {
-                let node = Node::open(Path::new(args.get("dir")?))?;
-                let value = serde_json::json!({
-                    "device_id": node.device_id,
-                    "memories": node.state.memories.len(),
-                    "tasks": node.state.tasks.len(),
-                    "state_version": node.state.version,
-                });
-                http_write_response(&mut stream, "200 OK", "application/json", value.to_string().as_bytes())?;
-            }
-            _ => http_write_response(&mut stream, "404 Not Found", "application/json", b"{\"error\":\"not found\"}")?,
-        }
         served += 1;
         if once {
+            let _ = handle_http_connection(stream, &cfg, &challenges, &node_lock);
             break;
         }
+        let cfg = cfg.clone();
+        let challenges = Arc::clone(&challenges);
+        let node_lock = Arc::clone(&node_lock);
+        std::thread::spawn(move || {
+            let _ = handle_http_connection(stream, &cfg, &challenges, &node_lock);
+        });
     }
     Ok(serde_json::json!({"served": served, "port": local.port()}).to_string())
 }
