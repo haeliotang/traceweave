@@ -2357,3 +2357,37 @@ fn synthesis_without_model_grant_does_not_call_the_model() {
     assert!(!state.contains("ollama:qwen2.5"), "no model output should be recorded");
     assert_eq!(json(&ok(&["task", "--dir", dir.to_str().unwrap(), "--task", "task-1"]))["status"], "completed");
 }
+
+// --- The step scope selects the synthesis model, and the grant must match it ---
+
+#[test]
+fn synthesis_model_comes_from_the_step_scope() {
+    use std::net::TcpStream;
+    if TcpStream::connect("127.0.0.1:11434").is_err() {
+        return;
+    }
+    let sandbox = Sandbox::new("synthesis-scope");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    ok(&[
+        "add-task", "--dir", dir.to_str().unwrap(), "--task-id", "task-1",
+        "--goal", "synthesize with a chosen model", "--steps", "builtin.synthesis:ollama:qwen2.5:3b",
+        "--at", "1100",
+    ]);
+    ok(&["set-payload", "--dir", dir.to_str().unwrap(), "--task", "task-1", "--index", "0",
+        "--text", "Say hello in one word.", "--at", "1150"]);
+    for (capability, scope) in [
+        ("builtin.synthesis", "ollama:qwen2.5:3b"),
+        ("engine.run", "ollama:qwen2.5:3b"),
+    ] {
+        ok(&[
+            "authorize", "--dir", dir.to_str().unwrap(), "--task", "task-1",
+            "--capability", capability, "--scope", scope,
+            "--ttl-ms", "600000", "--at", "1200",
+        ]);
+    }
+    ok(&["run-plan", "--dir", dir.to_str().unwrap(), "--task", "task-1", "--at", "1300"]);
+    let state = std::fs::read_to_string(dir.join("state.bin")).unwrap();
+    assert!(state.contains("ollama:qwen2.5:3b"), "scope must select the model");
+    assert!(!state.contains("ollama:qwen2.5:1.5b"), "default model must not be used");
+}

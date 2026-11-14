@@ -445,3 +445,19 @@ Receipt (local): `agent_os/build/pc3-synthesis-model-20261114/receipt.json`.
 Without a grant the step still completes with a deterministic record rather than failing.
 
 Receipt (local): `agent_os/build/pc3-model-grant-20261114/receipt.json`.
+
+## The step scope selects the model (2026-11-14)
+
+A `builtin.synthesis` step with scope `ollama:<model>` uses that model; the task must hold a
+matching `engine.run` grant (`ollama:<model>`).
+
+| Check | Result |
+| --- | --- |
+| Step scope | `ollama:qwen2.5:3b` |
+| Grants | `builtin.synthesis` and `engine.run` on `ollama:qwen2.5:3b` |
+| Evidence | `ollama:qwen2.5:3b:Hello` |
+| `verify` | ok (`4fd6802b…`) |
+
+Without the matching grant the step degrades to `synthesis:model-grant-missing`.
+
+Receipt (local): `agent_os/build/pc3-scope-model-20261114/receipt.json`.

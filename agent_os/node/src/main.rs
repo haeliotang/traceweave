@@ -1700,9 +1700,12 @@ fn command_run_plan(args: &Args) -> NodeResult<String> {
             }
             "builtin.synthesis" => {
                 let text = String::from_utf8_lossy(&step_content).trim().to_string();
-                // Prefer a real local model; fall back to a deterministic record if Ollama is absent.
-                let model = std::env::var("TRACEWEAVE_SYNTHESIS_MODEL")
-                    .unwrap_or_else(|_| "qwen2.5:1.5b".to_string());
+                // The step scope can name the model (`ollama:<model>`); otherwise use the node default.
+                let model = match scope.strip_prefix("ollama:") {
+                    Some(model) if !model.is_empty() => model.to_string(),
+                    _ => std::env::var("TRACEWEAVE_SYNTHESIS_MODEL")
+                        .unwrap_or_else(|_| "qwen2.5:1.5b".to_string()),
+                };
                 let model_grant = GrantRequest {
                     agent_id: args.optional("agent").unwrap_or("node-agent"),
                     task_id: &task_id,
