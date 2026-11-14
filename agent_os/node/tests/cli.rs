@@ -4502,6 +4502,14 @@ fn serve_status_supports_pending_only() {
     let split = response.windows(4).position(|window| window == b"\r\n\r\n").unwrap();
     let value: serde_json::Value = serde_json::from_slice(&response[split + 4..]).unwrap();
     assert_eq!(value["pending_only"], true);
+    let mut full = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    full.write_all(b"GET /status HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer token-pending-123456\r\nConnection: close\r\n\r\n").unwrap();
+    let mut full_response = Vec::new();
+    full.read_to_end(&mut full_response).unwrap();
+    let full_split = full_response.windows(4).position(|window| window == b"\r\n\r\n").unwrap();
+    let full_value: serde_json::Value = serde_json::from_slice(&full_response[full_split + 4..]).unwrap();
+    assert_eq!(full_value["device_fingerprint"].as_str().unwrap().len(), 64);
+    assert_eq!(full_value["identity_fingerprint"].as_str().unwrap().len(), 64);
     assert_eq!(value["pending_tasks"][0]["task_id"], "task-1");
     assert_eq!(value["effects_needing_reconciliation"], 1);
     let _ = child.kill();

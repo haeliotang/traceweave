@@ -1779,6 +1779,8 @@ fn handle_http_connection(
                     .map(|entry| hex_encode(&entry.hash));
                 serde_json::json!({
                     "device_id": node.device_id,
+                    "device_fingerprint": node.fingerprint_hex(),
+                    "identity_fingerprint": hex_encode(&fingerprint(&node.identity.public_der())),
                     "memories": node.state.memories.len(),
                     "tasks": node.state.tasks.len(),
                     "state_version": node.state.version,
