@@ -1313,8 +1313,9 @@ device is enrolled in the backup's identity book.
 | Check | Result |
 | --- | --- |
 | Valid recovery demo | PASS |
-| Handoff signed by a foreign key | REFUSED: `backup signer is not enrolled in the backup` |
+| Handoff signed by a foreign key | REFUSED: `backup signer is not an active device of the backup` |
+| Handoff signed by a self-revoked device | REFUSED (same check) |
 
-Enrollment is checked, not the signer's current trust state; envelopes carry no signer.
+Trust is evaluated in the backup's own book; envelopes carry no signer.
 
 Receipt (local): `agent_os/build/recover-checks-20261114/receipt.json`.

@@ -990,9 +990,12 @@ fn command_recover(args: &Args) -> NodeResult<String> {
             .identity
             .as_ref()
             .and_then(|book| book.device_for_fingerprint(&device_fingerprint));
-        let enrolled = entry.is_some();
-        if !enrolled {
-            return Err("backup signer is not enrolled in the backup".to_string());
+        let trusted = match (incoming.identity.as_ref(), entry.as_ref()) {
+            (Some(book), Some(entry)) => matches!(book.trust(&entry.device_id), Trust::Active),
+            _ => false,
+        };
+        if !trusted {
+            return Err("backup signer is not an active device of the backup".to_string());
         }
     }
     let revoke_others = args.optional("revoke-others") == Some("true");

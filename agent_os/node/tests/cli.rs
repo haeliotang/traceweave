@@ -502,7 +502,7 @@ fn signed_handoff_is_verified_against_the_enrolled_device_key() {
         "import-signed", "--dir", node_dir.to_str().unwrap(), "--in", stranger.to_str().unwrap(),
     ]);
     assert!(!success, "unenrolled key must fail: {output}");
-    assert!(output.contains("not enrolled"), "unexpected error: {output}");
+    assert!(output.contains("not an active device"), "unexpected error: {output}");
 }
 
 #[test]
@@ -4073,5 +4073,5 @@ fn recovery_refuses_an_unenrolled_signer() {
     let (success, output) = node(&["recover", "--dir", b_dir.to_str().unwrap(),
         "--in", handoff.to_str().unwrap(), "--at", "4000"]);
     assert!(!success, "recovery must refuse an unenrolled signer: {output}");
-    assert!(output.contains("not enrolled"), "unexpected error: {output}");
+    assert!(output.contains("not an active device"), "unexpected error: {output}");
 }
