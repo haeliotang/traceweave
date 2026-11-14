@@ -63,7 +63,7 @@ PY
   sleep 0.1
 done
 "$NODE" status --dir "$A" > "$WORK/status.json"
-python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); json.dump({"version":1,"expected_device_id":s["device_id"],"expected_identity":s["identity_fingerprint"],"expected_audit_head":s["audit_head"]}, open(sys.argv[2],"w"))' "$WORK/status.json" "$WORK/pin.json"
+python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); json.dump({"version":1,"max_age_ms":600000,"expected_device_id":s["device_id"],"expected_identity":s["identity_fingerprint"],"expected_audit_head":s["audit_head"]}, open(sys.argv[2],"w"))' "$WORK/status.json" "$WORK/pin.json"
 python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); s["expected_identity"]="0"*64; json.dump(s, open(sys.argv[2],"w"))' "$WORK/pin.json" "$WORK/bad-pin.json"
 if "$NODE" sync-url --dir "$B" --url "http://127.0.0.1:$PORT" --token "$TOKEN" --sign-requests true --push true --pin-file "$WORK/bad-pin.json" >/dev/null 2>&1; then
   echo "FAIL: a wrong identity pin was accepted"
@@ -106,7 +106,7 @@ PROBE
   sleep 0.1
 done
 if "$NODE" status --dir "$A" > "$WORK/status.json"
-python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); json.dump({"version":1,"expected_device_id":s["device_id"],"expected_identity":s["identity_fingerprint"],"expected_audit_head":s["audit_head"]}, open(sys.argv[2],"w"))' "$WORK/status.json" "$WORK/pin.json"
+python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); json.dump({"version":1,"max_age_ms":600000,"expected_device_id":s["device_id"],"expected_identity":s["identity_fingerprint"],"expected_audit_head":s["audit_head"]}, open(sys.argv[2],"w"))' "$WORK/status.json" "$WORK/pin.json"
 "$NODE" sync-url --dir "$B" --url "http://127.0.0.1:$PORT" --token "$TOKEN" --sign-requests true --push true --pin-file "$WORK/pin.json" >/dev/null 2>&1; then
   echo "FAIL: push from a revoked device succeeded"
   exit 1
