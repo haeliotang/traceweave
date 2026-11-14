@@ -1278,6 +1278,7 @@ fn import_handoff_bytes(
     expected_audit_head: Option<&str>,
     expected_identity: Option<&str>,
     max_age_ms: Option<&str>,
+    expected_policies: Option<&str>,
 ) -> NodeResult<serde_json::Value> {
     let sealed = bytes.len() >= 5
         && (&bytes[..5] == SEALED_HANDOFF_MAGIC || &bytes[..5] == SEALED_ARGON2_MAGIC);
@@ -1318,6 +1319,14 @@ fn import_handoff_bytes(
             return Err(format!(
                 "handoff identity mismatch: expected {expected}, got {}",
                 root.unwrap_or_else(|| "none".to_string())
+            ));
+        }
+    }
+    if let Some(expected) = expected_policies {
+        let actual = policies_digest(&incoming.policies);
+        if actual != expected {
+            return Err(format!(
+                "handoff policies mismatch: expected {expected}, got {actual}"
             ));
         }
     }
@@ -1398,7 +1407,7 @@ fn sync_once(
             results.push(serde_json::json!({"file": path.file_name().and_then(|n| n.to_str()), "status": "already_seen"}));
             continue;
         }
-        match import_handoff_bytes(node, &bytes, passphrase, accept, None, None, None, None) {
+        match import_handoff_bytes(node, &bytes, passphrase, accept, None, None, None, None, None) {
             Ok(imported) => {
                 seen.push(digest);
                 results.push(serde_json::json!({"file": path.file_name().and_then(|n| n.to_str()), "status": "imported", "result": imported}));
@@ -1766,7 +1775,7 @@ fn handle_http_connection(
                     return Ok(());
                 }
             }
-            let imported = import_handoff_bytes(&mut node, &body, cfg.seal_passphrase.as_deref(), false, None, None, None, None);
+            let imported = import_handoff_bytes(&mut node, &body, cfg.seal_passphrase.as_deref(), false, None, None, None, None, None);
             drop(_guard);
             if imported.is_ok() {
                 if let Some(label) = &label {
@@ -2104,6 +2113,7 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
         expected_head,
         expected_identity,
         expected_max_age.as_deref(),
+        expected_policies,
     )?;
     let mut pushed = false;
     if args.optional("push") == Some("true") {
@@ -2218,6 +2228,12 @@ fn command_import_sealed(args: &Args) -> NodeResult<String> {
     let incoming = SubstrateState::from_bytes(&state)
         .map_err(|error| format!("incoming state: {error}"))?;
     let (identity_fingerprint, identity_matches) = identity_match_fields(&node, &incoming);
+    if let Some(expected) = args.optional("expected-policies-sha256") {
+        let actual = policies_digest(&incoming.policies);
+        if actual != expected {
+            return Err(format!("policies mismatch: expected {expected}, got {actual}"));
+        }
+    }
     let (memories, tasks, dropped, conflicts) = merge_incoming(&mut node, &incoming, &device_id, signed_at, args.optional("accept-incoming") == Some("true"))?;
     node.save()?;
     Ok(serde_json::json!({
@@ -4146,6 +4162,12 @@ fn command_import_signed(args: &Args) -> NodeResult<String> {
     let incoming = SubstrateState::from_bytes(&state_bytes)
         .map_err(|error| format!("incoming state: {error}"))?;
     let (identity_fingerprint, identity_matches) = identity_match_fields(&node, &incoming);
+    if let Some(expected) = args.optional("expected-policies-sha256") {
+        let actual = policies_digest(&incoming.policies);
+        if actual != expected {
+            return Err(format!("policies mismatch: expected {expected}, got {actual}"));
+        }
+    }
     let (memories, tasks, dropped, conflicts) = merge_incoming(&mut node, &incoming, &device_id, signed_at, args.optional("accept-incoming") == Some("true"))?;
     node.save()?;
     Ok(serde_json::json!({

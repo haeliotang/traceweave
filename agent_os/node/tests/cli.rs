@@ -4891,3 +4891,28 @@ fn sync_url_pins_the_remote_policies() {
     let _ = child.kill();
     let _ = child.wait();
 }
+
+// --- import-signed can pin the incoming policy digest ---
+
+#[test]
+fn import_signed_checks_the_policy_digest() {
+    let sandbox = Sandbox::new("signed-policies");
+    let node_dir = sandbox.dir("node");
+    init(&node_dir, "1000");
+    ok(&["trust", "--dir", node_dir.to_str().unwrap(),
+        "--device-id", "android-1", "--device-pubkey", &hex(&fake_device_spki(9)), "--at", "2000"]);
+    let digest = json(&ok(&["status", "--dir", node_dir.to_str().unwrap()]))["policies_sha256"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let state = portable_state_with_memory("mem-1", "policies");
+    let handoff = sandbox.file("handoff.twph");
+    std::fs::write(&handoff, make_signed_handoff(9, 4000, &state)).unwrap();
+    let (success, output) = node(&["import-signed", "--dir", node_dir.to_str().unwrap(),
+        "--in", handoff.to_str().unwrap(), "--expected-policies-sha256", &"0".repeat(64)]);
+    assert!(!success);
+    assert!(output.contains("policies mismatch"), "unexpected: {output}");
+    let imported = json(&ok(&["import-signed", "--dir", node_dir.to_str().unwrap(),
+        "--in", handoff.to_str().unwrap(), "--expected-policies-sha256", &digest]));
+    assert_eq!(imported["memories_merged"], 1);
+}
