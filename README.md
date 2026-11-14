@@ -42,6 +42,7 @@ It is a headless, cross-platform Rust node with the same state semantics on macO
 | **Proof 1** | still `BLOCKED_BY_HARDWARE` — it needs a second physical Android device |
 
 Run the whole thing with `agent_os/scripts/portable_verify_all.sh` (tests plus three demos), and read
+[the phase summary](docs/portable_substrate_phase_summary_2026-11-14.md) for a one-page orientation,
 [the status matrix](docs/portable_substrate_status_2026-11-14.md) for what is proven, simulated, or
 still missing, or [the next-steps report](docs/portable_substrate_next_steps_2026-11-14.md) for the
 short version and the bounded follow-ups. Track A (0.1.5) stays frozen; Track B works on a local branch and does not change the
