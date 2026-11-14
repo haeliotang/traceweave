@@ -279,3 +279,10 @@ fn version_four_envelopes_migrate_to_version_five() {
     let v5 = state.canonical_bytes().unwrap();
     assert_eq!(SubstrateState::from_canonical_bytes(&v5).unwrap().version, 5);
 }
+
+#[test]
+fn version_five_policy_state_is_canonical() {
+    let json = r#"{"version":5,"memories":{},"tasks":{},"grants":[],"policies":{"strict_synthesis":true},"audit":{"entries":[]}}"#;
+    let state = SubstrateState::from_canonical_bytes(json.as_bytes()).expect("v5 policy JSON is canonical");
+    assert_eq!(state.policies.get("strict_synthesis"), Some(&true));
+}

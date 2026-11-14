@@ -263,3 +263,20 @@ The Android exporter emits no conflict records (the app has none), and its hando
 PBKDF2.
 
 Receipt (local): `agent_os/build/proofh-v11-v5-20261114/receipt.json`.
+
+## Proof H v12 — Android policy in v5 (2026-11-14)
+
+The Track B exporter has a checkbox **“Require a model grant on resume (strict synthesis)”**; when
+checked, the canonical state carries `policies.strict_synthesis=true`.
+
+| Step | Result |
+| --- | --- |
+| Sealed export (`ea7f797`) | 1601 B, state sha256 `ad69ca66…`, file sha256 `d5af1d2c…` |
+| macOS `import-sealed` | state v5, `policies.strict_synthesis=true`, 2 memories + 2 tasks |
+| `verify` | ok (`48bb19b1…`) |
+| Restore | official 0.1.5 reinstalled; exporter gone; device file removed |
+
+Only `strict_synthesis` is exposed; adapter/model allowlists are not in the Android UI. The checkbox
+is a resume preference, not Android-side enforcement.
+
+Receipt (local): `agent_os/build/proofh-v12-policy-20261114/receipt.json`.
