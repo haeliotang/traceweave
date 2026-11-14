@@ -4467,6 +4467,7 @@ fn status_counts_effects_needing_reconciliation() {
     assert_eq!(status["pending_tasks"][0]["effects_needing_reconciliation"][0], "write-note");
     let compact = json(&ok(&["status", "--dir", dir.to_str().unwrap(), "--pending-only", "true"]));
     assert_eq!(compact["pending_tasks"][0]["task_id"], "task-1");
+    assert_eq!(compact["policies_sha256"].as_str().unwrap().len(), 64);
     assert!(compact.get("memories").is_none());
 }
 
@@ -4504,6 +4505,7 @@ fn serve_status_supports_pending_only() {
     let split = response.windows(4).position(|window| window == b"\r\n\r\n").unwrap();
     let value: serde_json::Value = serde_json::from_slice(&response[split + 4..]).unwrap();
     assert_eq!(value["pending_only"], true);
+    assert_eq!(value["policies_sha256"].as_str().unwrap().len(), 64);
     let mut full = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
     full.write_all(b"GET /status HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer token-pending-123456\r\nConnection: close\r\n\r\n").unwrap();
     let mut full_response = Vec::new();

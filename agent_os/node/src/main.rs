@@ -1806,6 +1806,7 @@ fn handle_http_connection(
                 serde_json::json!({
                     "pending_only": true,
                     "state_version": node.state.version,
+                    "policies_sha256": policies_digest(&node.state.policies),
                     "open_steps": open_steps,
                     "retryable_effects": retryable_effects,
                     "effects_needing_reconciliation": effects_needing_reconciliation,
@@ -2427,6 +2428,7 @@ fn command_status(args: &Args) -> NodeResult<String> {
     if args.optional("pending-only") == Some("true") {
         return Ok(serde_json::json!({
             "state_version": value["state_version"],
+            "policies_sha256": value["policies_sha256"],
             "open_steps": value["open_steps"],
             "retryable_effects": value["retryable_effects"],
             "effects_needing_reconciliation": value["effects_needing_reconciliation"],
