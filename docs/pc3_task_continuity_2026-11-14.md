@@ -376,3 +376,22 @@ Receipt (local): `agent_os/build/adapter-signed-20261114/receipt.json`.
 The marker is a local file, so anyone who can write the node directory can disable it.
 
 Receipt (local): `agent_os/build/adapter-require-20261114/receipt.json`.
+
+## Android tasks continue on the Mac (2026-11-14)
+
+Using the Proof H v9 handoff state (two Android tasks with payloads), the node executed both steps
+of each task and completed them:
+
+| Step | Capability | Scope | Result |
+| --- | --- | --- | --- |
+| 0 | `demo.note.read` | `synthetic.welcome` | executed |
+| 1 | `builtin.synthesis` | `local_inference` | executed |
+
+Both tasks ended `completed` with no open steps; `verify` passed (`414df19d…`). A first attempt with
+`user_selected_document` was refused (`ScopeMismatch`), confirming scope enforcement.
+
+**Caveat:** the node's `demo.note.read` / `builtin.synthesis` are continuation shims: they consume
+the step payload and record a digest as evidence; they do not reproduce Android's local-model
+inference.
+
+Receipt (local): `agent_os/build/pc3-android-continue-20261114/receipt.json`.

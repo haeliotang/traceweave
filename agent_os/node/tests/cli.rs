@@ -2229,3 +2229,35 @@ fn require_signed_adapters_refuses_unsigned_manifests() {
     assert_eq!(unsigned["capabilities"].as_array().unwrap().iter()
         .find(|entry| entry["id"] == "custom.echo").unwrap()["signed"], false);
 }
+
+// --- Android demo/builtin steps can continue on the Mac node ---
+
+#[test]
+fn android_demo_steps_continue_on_the_node() {
+    let sandbox = Sandbox::new("android-steps");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    ok(&[
+        "add-task", "--dir", dir.to_str().unwrap(), "--task-id", "task-1",
+        "--goal", "read and synthesize a note", "--steps",
+        "demo.note.read:user_selected_document,builtin.synthesis:user_selected_document",
+        "--at", "1100",
+    ]);
+    ok(&["set-payload", "--dir", dir.to_str().unwrap(), "--task", "task-1", "--index", "0", "--text", "note body", "--at", "1150"]);
+    ok(&["set-payload", "--dir", dir.to_str().unwrap(), "--task", "task-1", "--index", "1", "--text", "note body", "--at", "1160"]);
+    for capability in ["demo.note.read", "builtin.synthesis"] {
+        ok(&[
+            "authorize", "--dir", dir.to_str().unwrap(), "--task", "task-1",
+            "--capability", capability, "--scope", "user_selected_document",
+            "--ttl-ms", "600000", "--at", "1200",
+        ]);
+    }
+    let result = json(&ok(&["run-plan", "--dir", dir.to_str().unwrap(), "--task", "task-1", "--at", "1300"]));
+    assert_eq!(result["executed"].as_array().unwrap().len(), 2);
+    assert_eq!(result["skipped"].as_array().unwrap().len(), 0);
+    let state = std::fs::read_to_string(dir.join("state.bin")).unwrap();
+    assert!(state.contains("note:note body"));
+    assert!(state.contains("synthesis:note body"));
+    assert_eq!(json(&ok(&["task", "--dir", dir.to_str().unwrap(), "--task", "task-1"]))["status"], "completed");
+    assert_eq!(json(&ok(&["verify", "--dir", dir.to_str().unwrap()]))["ok"], true);
+}

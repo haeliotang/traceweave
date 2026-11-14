@@ -1324,6 +1324,8 @@ fn capability_specs() -> Vec<CapabilitySpec> {
         CapabilitySpec { id: "clipboard.write", scopes: "clipboard (macOS pbcopy)", available: macos },
         CapabilitySpec { id: "reminders.create", scopes: "Reminders (macOS osascript)", available: macos },
         CapabilitySpec { id: "calendar.create", scopes: "Calendar (macOS osascript)", available: macos },
+        CapabilitySpec { id: "demo.note.read", scopes: "Android demo note capability, continued on the node with the step payload", available: true },
+        CapabilitySpec { id: "builtin.synthesis", scopes: "Android builtin synthesis capability, continued on the node with the step payload", available: true },
     ]
 }
 
@@ -1672,6 +1674,14 @@ fn command_run_plan(args: &Args) -> NodeResult<String> {
                     return Err(format!("osascript failed: {}", String::from_utf8_lossy(&output.stderr).trim()));
                 }
                 Ok((hex_encode(&Sha256::digest(&step_content)), None))
+            }
+            "demo.note.read" => {
+                let text = String::from_utf8_lossy(&step_content).trim().to_string();
+                Ok((hex_encode(&Sha256::digest(&step_content)), Some(format!("note:{}", text))))
+            }
+            "builtin.synthesis" => {
+                let text = String::from_utf8_lossy(&step_content).trim().to_string();
+                Ok((hex_encode(&Sha256::digest(&step_content)), Some(format!("synthesis:{}", text))))
             }
             "engine.run" => {
                 if scope == "native" {
