@@ -1276,6 +1276,7 @@ fn import_handoff_bytes(
     accept_incoming: bool,
     expected_device: Option<&str>,
     expected_audit_head: Option<&str>,
+    expected_identity: Option<&str>,
 ) -> NodeResult<serde_json::Value> {
     let sealed = bytes.len() >= 5
         && (&bytes[..5] == SEALED_HANDOFF_MAGIC || &bytes[..5] == SEALED_ARGON2_MAGIC);
@@ -1305,6 +1306,19 @@ fn import_handoff_bytes(
     }
     let incoming = SubstrateState::from_bytes(&state)
         .map_err(|error| format!("incoming state: {error}"))?;
+    if let Some(expected) = expected_identity {
+        let root = incoming
+            .identity
+            .as_ref()
+            .and_then(|book| book.current_root())
+            .map(|root| hex_encode(&fingerprint(&root.pubkey)));
+        if root.as_deref() != Some(expected) {
+            return Err(format!(
+                "handoff identity mismatch: expected {expected}, got {}",
+                root.unwrap_or_else(|| "none".to_string())
+            ));
+        }
+    }
     if let Some(expected) = expected_audit_head {
         let actual = incoming
             .audit
@@ -1382,7 +1396,7 @@ fn sync_once(
             results.push(serde_json::json!({"file": path.file_name().and_then(|n| n.to_str()), "status": "already_seen"}));
             continue;
         }
-        match import_handoff_bytes(node, &bytes, passphrase, accept, None, None) {
+        match import_handoff_bytes(node, &bytes, passphrase, accept, None, None, None) {
             Ok(imported) => {
                 seen.push(digest);
                 results.push(serde_json::json!({"file": path.file_name().and_then(|n| n.to_str()), "status": "imported", "result": imported}));
@@ -1734,7 +1748,7 @@ fn handle_http_connection(
                     return Ok(());
                 }
             }
-            let imported = import_handoff_bytes(&mut node, &body, cfg.seal_passphrase.as_deref(), false, None, None);
+            let imported = import_handoff_bytes(&mut node, &body, cfg.seal_passphrase.as_deref(), false, None, None, None);
             drop(_guard);
             if imported.is_ok() {
                 if let Some(label) = &label {
@@ -1968,7 +1982,8 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
     }
     let expected_head = args.optional("expected-audit-head");
     let expected_device = args.optional("expected-device-id");
-    if expected_head.is_some() || expected_device.is_some() {
+    let expected_identity = args.optional("expected-identity");
+    if expected_head.is_some() || expected_device.is_some() || expected_identity.is_some() {
         let mut probe = std::net::TcpStream::connect(host_port).map_err(|error| format!("connect: {error}"))?;
         probe.set_read_timeout(Some(std::time::Duration::from_secs(30))).ok();
         let request = format!("GET /status HTTP/1.1\r\nHost: {host_port}\r\nX-Traceweave-Protocol: {HTTP_PROTOCOL_VERSION}\r\n{auth}Connection: close\r\n\r\n");
@@ -1982,6 +1997,11 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
             let actual = value["audit_head"].as_str().unwrap_or("");
             if !actual.eq_ignore_ascii_case(expected) {
                 return Err(format!("remote audit head mismatch: expected {expected}, got {actual}"));
+            }
+        }
+        if let Some(expected) = expected_identity {
+            if value["identity_fingerprint"].as_str() != Some(expected) {
+                return Err(format!("remote identity mismatch: expected {expected}"));
             }
         }
         if let Some(expected) = expected_device {
@@ -2016,6 +2036,7 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
         args.optional("accept-incoming") == Some("true"),
         expected_device,
         expected_head,
+        expected_identity,
     )?;
     let mut pushed = false;
     if args.optional("push") == Some("true") {

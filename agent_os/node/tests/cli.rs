@@ -4612,3 +4612,42 @@ fn preview_import_reports_identity_match() {
     assert_eq!(preview["identity_matches"], true);
     assert_eq!(preview["memories_new"], serde_json::json!(["mem-1"]));
 }
+
+// --- sync-url pins the remote identity root ---
+
+#[test]
+fn sync_url_pins_the_remote_identity() {
+    let sandbox = Sandbox::new("sync-identity");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&["add-memory", "--dir", a_dir.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "pinned root", "--at", "1200"]);
+    let identity = json(&ok(&["status", "--dir", a_dir.to_str().unwrap()]))["identity_fingerprint"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let a_key = key(&a_dir);
+    ok(&["trust", "--dir", b_dir.to_str().unwrap(), "--device-id",
+        a_key["device_id"].as_str().unwrap(), "--device-pubkey",
+        a_key["device_pubkey"].as_str().unwrap(), "--at", "1300"]);
+    let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
+        .args(["serve", "--dir", a_dir.to_str().unwrap(), "--port", &port.to_string(),
+            "--tokens", "client:token-ident-123456"])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let url = format!("http://127.0.0.1:{port}");
+    let (wrong_ok, _) = node(&["sync-url", "--dir", b_dir.to_str().unwrap(), "--url", &url,
+        "--token", "token-ident-123456", "--expected-identity", &"0".repeat(64)]);
+    assert!(!wrong_ok);
+    let imported = json(&ok(&["sync-url", "--dir", b_dir.to_str().unwrap(), "--url", &url,
+        "--token", "token-ident-123456", "--expected-identity", &identity]));
+    assert_eq!(imported["imported"]["memories_merged"], 1);
+    let _ = child.kill();
+    let _ = child.wait();
+}

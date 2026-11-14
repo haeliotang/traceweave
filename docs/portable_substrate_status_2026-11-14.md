@@ -31,13 +31,14 @@ Track B, host-side research.
 
 | Item | Status | Evidence |
 | --- | --- | --- |
-| headless node binary | done | `agent_os/node`, 101 tests |
+| headless node binary | done | `agent_os/node`, 102 tests |
 | device key signing (file / Keychain / agent / Secret Service) | done | `key`, `sign-handoff`, `seal-handoff` |
 | encrypted state envelopes (`TWPN1/2`) | done | `export --kdf argon2` |
 | signed / sealed handoffs (`TWPH1/2/3`) | done | `sign-handoff`, `seal-handoff`, `import-*` |
 | mailbox sync (one-shot, watch, publish) | done | `sync`, `sync --watch`, `sync --publish` |
 | loopback HTTP transport + tokens + challenges | done | `serve`, `sync-url`, `--max-connections` |
 | pinned remote/device/head checks | done | `--expected-device-id`, `--expected-audit-head` |
+| pinned identity root | done | `--expected-identity` |
 | sealed push and read-only status | done | `sealed_push_is_accepted`, `sync_url_pins_the_remote_audit_head` |
 | protocol introspection and negotiation | done | `protocol`, `X-Traceweave-Protocol` |
 | node-directory lock, atomic saves, read-only snapshots | done | `flock`, `Node::open_readonly` |
