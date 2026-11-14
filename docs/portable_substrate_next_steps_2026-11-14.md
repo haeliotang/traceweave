@@ -53,8 +53,10 @@ also carries the state audit head observed when it was written.
    gap.
 2. **Android conflict and policy export** (G2): emit canonical conflict records and allowlist
    policies so Android-originated states round-trip without lossy conversion.
-3. **Transport hardening design** (G3): a written threat model for a non-loopback link before any
-   code; TLS or a Noise-style channel, token rotation, and replay windows.
+3. **Transport hardening design** (G3): the threat model is written in
+   [the transport threat model](transport_threat_model_2026-11-14.md); the next step is a protocol
+   draft, not code. TLS/Noise with device-key mutual auth, channel binding, replay windows and token
+   rotation are the required pieces.
 4. **Proof 1**: the release gate, unchanged. It needs the second physical Android device; the
    Track B work does not substitute for it.
 5. Smaller follow-ups: pin-file signatures (G9), keep-alive `/protocol` so the check can become
