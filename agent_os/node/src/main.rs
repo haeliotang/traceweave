@@ -1180,6 +1180,32 @@ fn command_complete_step(args: &Args) -> NodeResult<String> {
 /// Real capability adapter: writes a file exactly once under `D/effects/`. The substrate records
 /// the operation id before the write and only marks it succeeded after the write, so a crash
 /// between the two leaves an unknown/in-flight effect that must be reconciled, never re-run.
+#[derive(serde::Deserialize, Clone)]
+struct ExternalAdapter {
+    id: String,
+    command: String,
+    #[serde(default)]
+    args: Vec<String>,
+    #[serde(default)]
+    scopes: String,
+}
+
+fn load_adapters(dir: &Path) -> NodeResult<Vec<ExternalAdapter>> {
+    let path = dir.join("adapters.json");
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let bytes = fs::read(&path).map_err(|error| format!("read adapters.json: {error}"))?;
+    let adapters: Vec<ExternalAdapter> =
+        serde_json::from_slice(&bytes).map_err(|error| format!("adapters.json: {error}"))?;
+    for adapter in &adapters {
+        if adapter.id.is_empty() || !adapter.command.starts_with('/') {
+            return Err("adapters need a non-empty id and an absolute command path".to_string());
+        }
+    }
+    Ok(adapters)
+}
+
 struct CapabilitySpec {
     id: &'static str,
     scopes: &'static str,
@@ -1204,12 +1230,21 @@ fn capability_available(id: &str) -> bool {
 
 fn command_capabilities(args: &Args) -> NodeResult<String> {
     let _ = args;
-    let capabilities: Vec<serde_json::Value> = capability_specs()
+    let mut capabilities: Vec<serde_json::Value> = capability_specs()
         .into_iter()
         .map(|spec| {
             serde_json::json!({"id": spec.id, "scopes": spec.scopes, "available": spec.available})
         })
         .collect();
+    let adapters = load_adapters(Path::new(args.get("dir")?))?;
+    for adapter in adapters {
+        capabilities.push(serde_json::json!({
+            "id": adapter.id,
+            "scopes": adapter.scopes,
+            "available": Path::new(&adapter.command).is_file(),
+            "external": true
+        }));
+    }
     Ok(serde_json::json!({
         "device": "traceweave-node",
         "capabilities": capabilities,
@@ -1416,10 +1451,13 @@ fn command_run_plan(args: &Args) -> NodeResult<String> {
             let step = &node.state.tasks[&task_id].steps[index as usize];
             (step.capability.clone(), step.scope.clone())
         };
-        if !capability_available(&capability) || capability == "http.post" {
+        let adapters = load_adapters(&node.dir)?;
+        let adapter = adapters.iter().find(|adapter| adapter.id == capability).cloned();
+        if (!capability_available(&capability) && adapter.is_none()) || capability == "http.post" {
             skipped.push(serde_json::json!({"index": index, "capability": capability, "reason": "not executable by run-plan"}));
             continue;
         }
+        let custom_adapter = adapter.filter(|_| !capability_available(&capability));
         let request = GrantRequest {
             agent_id: args.optional("agent").unwrap_or("node-agent"),
             task_id: &task_id,
@@ -1512,7 +1550,34 @@ fn command_run_plan(args: &Args) -> NodeResult<String> {
                     Err(format!("unsupported engine scope in run-plan: {scope}"))
                 }
             }
-            other => Err(format!("unsupported capability in run-plan: {other}")),
+            other => {
+                let adapter = custom_adapter
+                    .as_ref()
+                    .ok_or_else(|| format!("unsupported capability in run-plan: {other}"))?;
+                if !Path::new(&adapter.command).is_file() {
+                    return Err(format!("adapter command missing: {}", adapter.command));
+                }
+                let text = String::from_utf8_lossy(&step_content).to_string();
+                let args: Vec<String> = adapter
+                    .args
+                    .iter()
+                    .map(|arg| arg.replace("{{content}}", &text).replace("{{scope}}", &scope))
+                    .collect();
+                let output = std::process::Command::new(&adapter.command)
+                    .args(&args)
+                    .output()
+                    .map_err(|error| format!("adapter {} failed: {error}", adapter.id))?;
+                if !output.status.success() {
+                    return Err(format!(
+                        "adapter {} exited with {}: {}",
+                        adapter.id,
+                        output.status,
+                        String::from_utf8_lossy(&output.stderr).trim()
+                    ));
+                }
+                let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                Ok((hex_encode(&Sha256::digest(&step_content)), Some(stdout)))
+            }
         })();
         match execution {
             Ok((digest, evidence)) => {

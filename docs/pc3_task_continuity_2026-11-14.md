@@ -290,3 +290,25 @@ only the version bumped). Android `TWPH1/TWPH2` exporters still emit v2 and ther
 import without payloads.
 
 Receipt (local): `agent_os/build/state-v3-20261114/receipt.json`.
+
+## External adapters (2026-11-14)
+
+A node directory can carry `adapters.json`:
+
+```json
+[{"id":"custom.echo","command":"/bin/echo","args":["custom:{{content}}"],"scopes":"text"}]
+```
+
+`capabilities` lists them with `external: true` (available when the command exists), and `run-plan`
+executes them with `{{content}}`/`{{scope}}` substitution, storing stdout as evidence.
+
+| Check | Result |
+| --- | --- |
+| capability list | `custom.echo` present, external |
+| run-plan with `hello adapter` | executed, evidence `custom:hello adapter` |
+| final status / verify | `completed`; state `6c8dfc7b…` verified |
+
+**Security:** adapters.json can execute any absolute command as the node user; there is no
+signature, allowlist, sandbox, timeout or resource limit. It is a research extension point.
+
+Receipt (local): `agent_os/build/adapters-20261114/receipt.json`.

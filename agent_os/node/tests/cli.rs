@@ -2045,3 +2045,40 @@ fn step_payload_travels_with_the_checkpoint() {
     assert_eq!(view["status"], "completed");
     assert_eq!(std::fs::read_to_string(b_dir.join("state.bin")).unwrap().contains("payload from A"), true);
 }
+
+// --- External adapters: new capabilities without recompiling the node ---
+
+#[test]
+fn external_adapter_runs_through_run_plan() {
+    let sandbox = Sandbox::new("adapter");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    std::fs::write(
+        dir.join("adapters.json"),
+        r#"[{"id":"custom.echo","command":"/bin/echo","args":["custom:{{content}}"],"scopes":"text"}]"#,
+    )
+    .unwrap();
+    let caps = json(&ok(&["capabilities", "--dir", dir.to_str().unwrap()]));
+    let ids: Vec<&str> = caps["capabilities"].as_array().unwrap().iter()
+        .map(|entry| entry["id"].as_str().unwrap()).collect();
+    assert!(ids.contains(&"custom.echo"));
+
+    ok(&[
+        "add-task", "--dir", dir.to_str().unwrap(), "--task-id", "task-1",
+        "--goal", "echo through an adapter", "--steps", "custom.echo:text", "--at", "1100",
+    ]);
+    ok(&[
+        "authorize", "--dir", dir.to_str().unwrap(), "--task", "task-1",
+        "--capability", "custom.echo", "--scope", "text", "--ttl-ms", "600000", "--at", "1200",
+    ]);
+    let result = json(&ok(&[
+        "run-plan", "--dir", dir.to_str().unwrap(), "--task", "task-1",
+        "--content", "hello adapter", "--at", "1300",
+    ]));
+    assert_eq!(result["executed"].as_array().unwrap().len(), 1);
+    assert_eq!(result["executed"][0]["capability"], "custom.echo");
+    let state = std::fs::read_to_string(dir.join("state.bin")).unwrap();
+    assert!(state.contains("custom:hello adapter"), "adapter stdout must be recorded as evidence");
+    assert_eq!(json(&ok(&["task", "--dir", dir.to_str().unwrap(), "--task", "task-1"]))["status"], "completed");
+    assert_eq!(json(&ok(&["verify", "--dir", dir.to_str().unwrap()]))["ok"], true);
+}
