@@ -1203,37 +1203,68 @@ fn default_adapter_output() -> usize { 65_536 }
 fn run_adapter(adapter: &ExternalAdapter, args: &[String]) -> NodeResult<String> {
     use std::io::Read;
     use std::process::{Command, Stdio};
+    use std::sync::{Arc, Mutex};
+
     let mut child = Command::new(&adapter.command)
         .args(args)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| format!("adapter {} failed: {error}", adapter.id))?;
-    let start = std::time::Instant::now();
-    loop {
-        match child.try_wait().map_err(|error| format!("adapter {}: {error}", adapter.id))? {
-            Some(status) => {
-                let mut stdout = Vec::new();
-                if let Some(mut out) = child.stdout.take() {
-                    out.read_to_end(&mut stdout).map_err(|error| format!("adapter {}: {error}", adapter.id))?;
+    let stdout = child.stdout.take().ok_or("adapter stdout")?;
+    let stderr = child.stderr.take().ok_or("adapter stderr")?;
+    let captured = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let sink = captured.clone();
+    let cap = adapter.max_output_bytes;
+    let reader = std::thread::spawn(move || {
+        let mut stdout = stdout;
+        let mut buffer = [0u8; 8192];
+        loop {
+            match stdout.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(read) => {
+                    let mut guard = sink.lock().unwrap();
+                    if guard.len() < cap {
+                        let take = (cap - guard.len()).min(read);
+                        guard.extend_from_slice(&buffer[..take]);
+                    }
                 }
-                if !status.success() {
-                    return Err(format!("adapter {} exited with {status}", adapter.id));
-                }
-                if stdout.len() > adapter.max_output_bytes {
-                    stdout.truncate(adapter.max_output_bytes);
-                    return Ok(format!("{}…(truncated)", String::from_utf8_lossy(&stdout).trim()));
-                }
-                return Ok(String::from_utf8_lossy(&stdout).trim().to_string());
+                Err(_) => break,
             }
+        }
+    });
+    let stderr_sink = std::thread::spawn(move || {
+        let mut stderr = stderr;
+        let mut buffer = [0u8; 8192];
+        while stderr.read(&mut buffer).map(|read| read > 0).unwrap_or(false) {}
+    });
+
+    let start = std::time::Instant::now();
+    let status = loop {
+        match child.try_wait().map_err(|error| format!("adapter {}: {error}", adapter.id))? {
+            Some(status) => break status,
             None if start.elapsed().as_millis() as u64 >= adapter.timeout_ms => {
                 let _ = child.kill();
                 let _ = child.wait();
+                let _ = reader.join();
+                let _ = stderr_sink.join();
                 return Err(format!("adapter {} timed out after {} ms", adapter.id, adapter.timeout_ms));
             }
             None => std::thread::sleep(std::time::Duration::from_millis(10)),
         }
+    };
+    let _ = reader.join();
+    let _ = stderr_sink.join();
+    if !status.success() {
+        return Err(format!("adapter {} exited with {status}", adapter.id));
     }
+    let bytes = captured.lock().unwrap().clone();
+    let truncated = bytes.len() >= adapter.max_output_bytes;
+    let text = String::from_utf8_lossy(&bytes).trim().to_string();
+    if truncated {
+        return Ok(format!("(truncated){}", text));
+    }
+    Ok(text)
 }
 
 fn load_adapters(dir: &Path) -> NodeResult<Vec<ExternalAdapter>> {

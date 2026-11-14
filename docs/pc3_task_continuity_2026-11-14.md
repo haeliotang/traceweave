@@ -328,3 +328,19 @@ Adapters can declare `timeout_ms` (default 5000), `max_output_bytes` (default 65
 there is no sandbox, and the checksum covers only the command bytes.
 
 Receipt (local): `agent_os/build/adapter-limits-20261114/receipt.json`.
+
+## Streaming adapter output (2026-11-14)
+
+`run_adapter` now drains stdout/stderr on reader threads and keeps at most `max_output_bytes`,
+prefixing `(truncated)` when it cuts.
+
+| Check | Result |
+| --- | --- |
+| adapter producing 100 KB (`yes | head -c 100000`), cap 1000 | run-plan finished in ~28 ms |
+| evidence | starts with `plan:text:2d711642…:(truncated)` |
+| final status / verify | `completed`; state `b2ae8f3c…` verified |
+
+**Remaining risk:** the child still runs until `timeout_ms` if it never exits; only stdout is
+stored; no sandbox.
+
+Receipt (local): `agent_os/build/adapter-stream-20261114/receipt.json`.

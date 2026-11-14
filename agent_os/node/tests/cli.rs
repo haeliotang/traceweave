@@ -2122,3 +2122,33 @@ fn external_adapter_timeout_and_checksum_are_enforced() {
     assert!(!success, "checksum mismatch must be refused: {output}");
     assert!(output.contains("checksum"), "unexpected error: {output}");
 }
+
+// --- Adapter output is streamed into a bounded buffer ---
+
+#[test]
+fn external_adapter_truncates_large_output_without_blocking() {
+    let sandbox = Sandbox::new("adapter-stream");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    std::fs::write(
+        dir.join("adapters.json"),
+        r#"[{"id":"big.out","command":"/bin/sh","args":["-c","yes | head -c 100000"],"scopes":"text","max_output_bytes":1000,"timeout_ms":5000}]"#,
+    )
+    .unwrap();
+    ok(&[
+        "add-task", "--dir", dir.to_str().unwrap(), "--task-id", "task-1",
+        "--goal", "large output", "--steps", "big.out:text", "--at", "1100",
+    ]);
+    ok(&[
+        "authorize", "--dir", dir.to_str().unwrap(), "--task", "task-1",
+        "--capability", "big.out", "--scope", "text", "--ttl-ms", "600000", "--at", "1200",
+    ]);
+    let result = json(&ok(&[
+        "run-plan", "--dir", dir.to_str().unwrap(), "--task", "task-1",
+        "--content", "x", "--at", "1300",
+    ]));
+    assert_eq!(result["executed"].as_array().unwrap().len(), 1);
+    let state = std::fs::read_to_string(dir.join("state.bin")).unwrap();
+    assert!(state.contains("(truncated)"), "evidence must record truncation");
+    assert_eq!(json(&ok(&["task", "--dir", dir.to_str().unwrap(), "--task", "task-1"]))["status"], "completed");
+}
