@@ -17,7 +17,7 @@ traceweave-node session-list   --dir D
 traceweave-node session-revoke --dir D --session ID
 traceweave-node key     --dir D
 traceweave-node show    --dir D
-traceweave-node status  --dir D
+traceweave-node status  --dir D [--pending-only true]
 traceweave-node audit-http --dir D [--limit N]
 traceweave-node trust   --dir D --device-id ID --device-pubkey SPKI_HEX [--at MS]
 traceweave-node revoke  --dir D --device-id ID --reason TEXT [--at MS]
@@ -27,11 +27,11 @@ traceweave-node export  --dir D --out FILE --passphrase TEXT [--kdf pbkdf2|argon
 traceweave-node import  --dir D --in FILE --passphrase TEXT --from-device ID --signed-at MS
 traceweave-node from-archive --archive PHONE.taos --passphrase TEXT --from-device ID --out STATE.bin
 traceweave-node merge-state  --dir D --in STATE.bin --from-device ID --signed-at MS
-traceweave-node serve    --dir D --port P --token T [--require-device true] [--io-timeout-seconds N] [--max-body-bytes N] (or --token-env NAME / --token-file PATH / --tokens LIST / --tokens-file PATH (label:token)) [--once true] [--seal-passphrase TEXT]
-traceweave-node sync-url --dir D --url http://127.0.0.1:P --token T (or --token-env NAME / --token-file PATH / --tokens LIST / --tokens-file PATH (label:token)) [--push true]
+traceweave-node serve    --dir D --port P --token T [--require-device true] [--io-timeout-seconds N] [--max-body-bytes N] [--max-connections N] (or --token-env NAME / --token-file PATH / --tokens LIST / --tokens-file PATH (label:token)) [--once true] [--seal-passphrase TEXT]
+traceweave-node sync-url --dir D --url http://127.0.0.1:P --token T (or --token-env NAME / --token-file PATH / --tokens LIST / --tokens-file PATH (label:token)) [--sign-requests true] [--push true] [--check-protocol true] [--expected-device-id ID] [--expected-identity HEX] [--expected-audit-head HEX] [--max-age-ms N] [--pin-file FILE] [--accept-incoming true]
 traceweave-node sync     --dir D --mailbox DIR [--passphrase TEXT] [--watch true --interval-seconds N --max-runs N] [--publish true]
-traceweave-node import-signed --dir D --in HANDOFF.twph
-traceweave-node import-sealed  --dir D --in HANDOFF.twph --passphrase TEXT
+traceweave-node import-signed --dir D --in HANDOFF.twph [--max-age-ms N]
+traceweave-node import-sealed  --dir D --in HANDOFF.twph --passphrase TEXT [--max-age-ms N]
 traceweave-node task     --dir D --task ID
 traceweave-node set-payload --dir D --task ID --index N --text TEXT
 traceweave-node authorize --dir D --task ID --capability C --scope S [--agent A] [--ttl-ms N]
