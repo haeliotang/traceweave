@@ -1,7 +1,9 @@
 # Pin file signing plan (G9)
 
-Status: design only. Pin files are currently plain JSON validated before any network access, but not
-signed; an attacker who can rewrite the file can also rewrite the pins.
+Status: implemented for the identity-key case. `pin-sign` signs a pin file with the node identity
+key, and `sync-url` verifies signed envelopes before any network access when
+`--expected-pin-signer` is supplied; `--require-signed-pins true` refuses plain files. The identity
+key is the root key as used elsewhere in the node, not an offline HSM.
 
 ## What signing can and cannot fix
 

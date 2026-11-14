@@ -29,7 +29,7 @@ traceweave-node import  --dir D --in FILE --passphrase TEXT --from-device ID --s
 traceweave-node from-archive --archive PHONE.taos --passphrase TEXT --from-device ID --out STATE.bin
 traceweave-node merge-state  --dir D --in STATE.bin --from-device ID --signed-at MS
 traceweave-node serve    --dir D --port P --token T [--require-device true] [--io-timeout-seconds N] [--max-body-bytes N] [--max-connections N] (or --token-env NAME / --token-file PATH / --tokens LIST / --tokens-file PATH (label:token)) [--once true] [--seal-passphrase TEXT]
-traceweave-node sync-url --dir D --url http://127.0.0.1:P --token T (or --token-env NAME / --token-file PATH / --tokens LIST / --tokens-file PATH (label:token)) [--sign-requests true] [--push true] [--check-protocol true] [--expected-device-id ID] [--expected-identity HEX] [--expected-audit-head HEX] [--max-age-ms N] [--pin-file FILE] [--accept-incoming true]
+traceweave-node sync-url --dir D --url http://127.0.0.1:P --token T (or --token-env NAME / --token-file PATH / --tokens LIST / --tokens-file PATH (label:token)) [--sign-requests true] [--push true] [--check-protocol true] [--expected-device-id ID] [--expected-identity HEX] [--expected-audit-head HEX] [--max-age-ms N] [--pin-file FILE] [--expected-pin-signer HEX] [--require-signed-pins true] [--accept-incoming true]
 traceweave-node sync     --dir D --mailbox DIR [--passphrase TEXT] [--watch true --interval-seconds N --max-runs N] [--publish true]
 traceweave-node preview-import --dir D --in FILE [--passphrase TEXT] [--require-active-signer true]
 traceweave-node import-signed --dir D --in HANDOFF.twph [--max-age-ms N] [--expected-audit-head HEX] [--expected-policies-sha256 HEX] [--expected-device-pubkey HEX]
