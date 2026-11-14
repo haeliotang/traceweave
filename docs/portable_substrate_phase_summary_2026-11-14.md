@@ -70,6 +70,8 @@ model choices are replaceable; history migrates but authority does not.
 - Track B branch: `trackb/production-export` at `abc2467` (TWPH3 writer `0f06486`, policy export
   `f0cebce`, policy editor `abc2467`); local only, not merged, not pushed.
 - Frozen Track A: untouched; 0.1.5 acceptance remains `BLOCKED_BY_HARDWARE`.
+- Snapshot: `main` at `c10d85f` (before this note); Track B branch `trackb/production-export` at
+  `abc2467`. Nothing is pushed; no tag or release was created.
 - Decisions needed: (1) device round-trip signing path (release dev key or separate
   `applicationId`); (2) whether to build a real task-conflict model for G2; (3) whether to implement
   TRPT/1 before or after Proof 1.
