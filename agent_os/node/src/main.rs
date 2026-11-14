@@ -2809,6 +2809,36 @@ fn command_import(args: &Args) -> NodeResult<String> {
     .to_string())
 }
 
+fn command_audit(args: &Args) -> NodeResult<String> {
+    let node = Node::open(Path::new(args.get("dir")?))?;
+    let limit: usize = args.optional("limit").unwrap_or("50").parse().map_err(|_| "--limit must be a number".to_string())?;
+    let entries: Vec<serde_json::Value> = node
+        .state
+        .audit
+        .entries()
+        .iter()
+        .rev()
+        .take(limit)
+        .map(|entry| {
+            serde_json::json!({
+                "seq": entry.seq,
+                "hash": hex_encode(&entry.hash),
+                "prev_hash": hex_encode(&entry.prev_hash),
+                "payload_hash": hex_encode(&entry.payload_hash),
+            })
+        })
+        .collect();
+    let head = node.state.audit.entries().last().map(|entry| hex_encode(&entry.hash));
+    Ok(serde_json::json!({
+        "entries": entries,
+        "length": node.state.audit.len(),
+        "head": head,
+        "verified": node.state.audit.verify(),
+        "note": "payloads are hashed, not stored",
+    })
+    .to_string())
+}
+
 fn command_verify(args: &Args) -> NodeResult<String> {
     let dir = PathBuf::from(args.get("dir")?);
     let bytes = fs::read(dir.join("state.bin")).map_err(|_| "missing state.bin".to_string())?;
@@ -2871,6 +2901,7 @@ fn run(args: Args) -> NodeResult<String> {
         "import" => command_import(&args),
         "preview-import" => command_preview_import(&args),
         "verify" => command_verify(&args),
+        "audit" => command_audit(&args),
         other => Err(format!("unknown command: {other}")),
     }
 }

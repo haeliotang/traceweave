@@ -2753,3 +2753,23 @@ fn preview_import_is_read_only_and_reports_changes() {
     assert!(after["tasks_new"].as_array().unwrap().is_empty());
     assert!(after["memories_tombstoned"].as_array().unwrap().is_empty());
 }
+
+// --- The audit chain is inspectable and verified ---
+
+#[test]
+fn audit_command_shows_the_hash_chain() {
+    let sandbox = Sandbox::new("audit");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    ok(&["add-memory", "--dir", dir.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "audited", "--at", "1100"]);
+    ok(&["delete-memory", "--dir", dir.to_str().unwrap(), "--memory-id", "mem-1", "--at", "1200"]);
+    let audit = json(&ok(&["audit", "--dir", dir.to_str().unwrap(), "--limit", "2"]));
+    assert_eq!(audit["verified"], true);
+    assert_eq!(audit["length"], 2);
+    let entries = audit["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0]["seq"], 2);
+    assert_eq!(entries[1]["seq"], 1);
+    assert_eq!(audit["head"], entries[0]["hash"]);
+}

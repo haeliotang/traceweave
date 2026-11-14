@@ -611,3 +611,20 @@ Receipt (local): `agent_os/build/two-way-20261114/receipt.json`.
 Existing memory ids are listed as `memories_updated` even when the versions are already known.
 
 Receipt (local): `agent_os/build/preview-20261114/receipt.json`.
+
+## Inspecting the audit chain (2026-11-14)
+
+`audit --dir D [--limit N]` lists the newest chain entries (seq, hash, prev, payload hash), the head
+and whether the chain verifies.
+
+| Check | Result |
+| --- | --- |
+| Entries | 2 (add `mem-1`, delete `mem-1`) |
+| Head | `739f5378…` |
+| `verified` | true |
+| `verify` | ok (`5d6ec8fa…`) |
+
+Payloads are hashed, not stored, so this shows chain links rather than readable events. The chain is
+local: imports append one local record rather than copying the sender's history.
+
+Receipt (local): `agent_os/build/audit-20261114/receipt.json`.
