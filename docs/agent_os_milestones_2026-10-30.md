@@ -421,6 +421,7 @@
 - 2026-10-31：把修复回路接进应用——文稿重试时会把上次的校验失败原因写回提示（`strictPrompt(goal, memories, previousFailure)`），不再只是“再说一次”。
 - 2026-10-31：内容质量实验（严格提示 vs 修复回路）——同一 10 例、grammar + 512 token：基线内容 **5/10**，加“不要复述示例/用真实日期/类型匹配”的严格提示升到 **6/10**，再加一轮“把失败项写回提示重生成”的修复后升到 **10/10**（4 例被修复）。结论：**校验 + 定向重生成**比单纯加强提示有效得多。数据 [json7_strict_prompt](../artifacts/agent_os/next_stage/json7_strict_prompt_20261031.json)、[json8_repair](../artifacts/agent_os/next_stage/json8_repair_20261031.json)。
 - 2026-10-31：**Edge 应用同步改名**——`android/` 的 Traceform 应用改为 `com.inceptless.traceweave.edge`：97 个 Java 源文件迁移、清单与签名权限、`knownCerts` 引用、跨应用调用方白名单（`com.inceptless.traceweave` / `.actionsvalidation`）、JNI 符号（11 处）、security probe 包名、以及 `scripts/` 与 `tests/` 中 62 个文件。验证：agent_os 宿主测试 58 项通过；根 pytest **597 passed / 1 failed（既有问题，见下）/ 11 skipped**。
+- 2026-11-14：**错误串校验扩展**——同一测试再覆盖 `unknown pin key` 与 `another process is serving this node`（含真实 serve 持锁场景），共四条与 README 对齐。收据 `agent_os/build/docs-errors2-20261114/receipt.json`（本地）。
 - 2026-11-14：**文档错误串与二进制对齐**——新增测试 `troubleshooting_table_matches_emitted_errors`：实际触发 `pin version must be 1` 与 `handoff device is not enrolled`，并断言 README 含相同字符串（node 测试 108 项）。收据 `agent_os/build/docs-errors-20261114/receipt.json`（本地），状态矩阵与 README 计数已更新。
 - 2026-11-14：**node README 故障排查表**——把锁冲突、401/403、签名挑战、pin 不匹配、时间戳、协议不符、容量上限等常见错误映射到原因与处理方式。收据 `agent_os/build/troubleshooting-20261114/receipt.json`（本地）。
 - 2026-11-14：**架构文档补并发与持久化**——新增「Concurrency and durability」：线程模型、连接上限、进程内互斥、目录 flock、原子写与 fsync、effect 先落盘再记账。收据 `agent_os/build/arch-concurrency-20261114/receipt.json`（本地）。

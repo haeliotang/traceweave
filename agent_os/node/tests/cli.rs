@@ -4823,4 +4823,28 @@ fn troubleshooting_table_matches_emitted_errors() {
         "--in", handoff.to_str().unwrap()]);
     assert!(output.contains("not enrolled"), "unexpected: {output}");
     assert!(readme.contains("handoff device is not enrolled"));
+
+    let unknown = sandbox.file("unknown.json");
+    std::fs::write(&unknown, r#"{"surprise": "x"}"#).unwrap();
+    let (_, output) = node(&["sync-url", "--dir", node_dir.to_str().unwrap(),
+        "--url", "http://127.0.0.1:1", "--token", "token-docs-1234567890",
+        "--pin-file", unknown.to_str().unwrap()]);
+    assert!(output.contains("unknown pin key"), "unexpected: {output}");
+    assert!(readme.contains("unknown pin key"));
+
+    let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
+        .args(["serve", "--dir", node_dir.to_str().unwrap(), "--port", &port.to_string(),
+            "--tokens", "client:token-docs-1234567890"])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let (_, output) = node(&["add-memory", "--dir", node_dir.to_str().unwrap(),
+        "--memory-id", "mem-locked", "--content", "x", "--at", "2000"]);
+    assert!(output.contains("another process is serving this node"), "unexpected: {output}");
+    assert!(readme.contains("another process is serving this node"));
+    let _ = child.kill();
+    let _ = child.wait();
 }
