@@ -2266,7 +2266,8 @@ fn command_status(args: &Args) -> NodeResult<String> {
         .unwrap_or(0);
     let value = serde_json::json!({
         "device_id": node.device_id,
-        "device_fingerprint": hex_encode(&fingerprint(&node.identity.public_der())),
+        "device_fingerprint": node.fingerprint_hex(),
+        "identity_fingerprint": hex_encode(&fingerprint(&node.identity.public_der())),
         "state_version": node.state.version,
         "memories": live,
         "tombstones": node.state.tombstone_count(),

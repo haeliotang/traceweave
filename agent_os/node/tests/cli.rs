@@ -4565,3 +4565,17 @@ fn sync_url_checks_protocol() {
     let _ = child.kill();
     let _ = child.wait();
 }
+
+// --- status separates the device key fingerprint from the identity root ---
+
+#[test]
+fn status_separates_device_and_identity_fingerprints() {
+    let sandbox = Sandbox::new("status-fingerprints");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    let status = json(&ok(&["status", "--dir", dir.to_str().unwrap()]));
+    let key = key(&dir);
+    assert_eq!(status["device_fingerprint"].as_str().unwrap(), key["device_fingerprint"].as_str().unwrap());
+    assert_eq!(status["identity_fingerprint"].as_str().unwrap().len(), 64);
+    assert_ne!(status["device_fingerprint"], status["identity_fingerprint"]);
+}
