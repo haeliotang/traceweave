@@ -4256,3 +4256,35 @@ fn sync_url_pins_the_remote_audit_head() {
     let _ = child.kill();
     let _ = child.wait();
 }
+
+// --- Policy merge is true-wins in both directions ---
+
+#[test]
+fn policy_true_wins_in_both_directions() {
+    let sandbox = Sandbox::new("policy-merge");
+    let a = sandbox.dir("a");
+    let b = sandbox.dir("b");
+    init(&a, "1000");
+    init(&b, "1100");
+    ok(&["policy-set", "--dir", a.to_str().unwrap(), "--name", "require_signed_adapters",
+        "--value", "true", "--reason", "test", "--at", "1200"]);
+    ok(&["policy-set", "--dir", b.to_str().unwrap(), "--name", "require_signed_adapters",
+        "--value", "false", "--reason", "test", "--at", "1300"]);
+    let a_key = key(&a);
+    let b_key = key(&b);
+    for (dir, peer) in [(&b, &a_key), (&a, &b_key)] {
+        ok(&["trust", "--dir", dir.to_str().unwrap(), "--device-id",
+            peer["device_id"].as_str().unwrap(), "--device-pubkey",
+            peer["device_pubkey"].as_str().unwrap(), "--at", "1400"]);
+    }
+    let from_a = sandbox.file("a.twph");
+    ok(&["sign-handoff", "--dir", a.to_str().unwrap(), "--out", from_a.to_str().unwrap(), "--at", "1500"]);
+    ok(&["import-signed", "--dir", b.to_str().unwrap(), "--in", from_a.to_str().unwrap()]);
+    let from_b = sandbox.file("b.twph");
+    ok(&["sign-handoff", "--dir", b.to_str().unwrap(), "--out", from_b.to_str().unwrap(), "--at", "1600"]);
+    ok(&["import-signed", "--dir", a.to_str().unwrap(), "--in", from_b.to_str().unwrap()]);
+    for dir in [&a, &b] {
+        let status = json(&ok(&["status", "--dir", dir.to_str().unwrap()]));
+        assert_eq!(status["policies"]["require_signed_adapters"], true);
+    }
+}
