@@ -1258,3 +1258,18 @@ flags and capability ids.
 Static introspection only; it does not negotiate or include Android adapter capabilities.
 
 Receipt (local): `agent_os/build/protocol-20261114/receipt.json`.
+
+## HTTP protocol version (2026-11-14)
+
+`serve` accepts requests declaring `X-Traceweave-Protocol: 1` (absent means 1) and rejects other
+values with `400 unsupported http protocol version`; `sync-url` sends version 1.
+
+| Check | Result |
+| --- | --- |
+| `X-Traceweave-Protocol: 999` | HTTP 400 |
+| sync-url (version 1) | imported |
+| `verify` | ok (`ab2088a7…`) |
+
+Only the HTTP transport is versioned here; state and identity versions are separate.
+
+Receipt (local): `agent_os/build/protocol-version-20261114/receipt.json`.

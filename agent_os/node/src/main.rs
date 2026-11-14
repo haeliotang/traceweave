@@ -34,6 +34,7 @@ use traceweave_portable::{
 };
 
 const MAGIC: &[u8; 5] = b"TWPN1";
+const HTTP_PROTOCOL_VERSION: u32 = 1;
 const AAD: &[u8] = b"traceweave-portable-node-v1";
 const SALT_LEN: usize = 16;
 const NONCE_LEN: usize = 12;
@@ -1479,6 +1480,12 @@ fn handle_http_connection(
             return Ok(());
         }
     };
+    if let Some(version) = header_value(&headers, "x-traceweave-protocol") {
+        if version.parse::<u32>().ok() != Some(HTTP_PROTOCOL_VERSION) {
+            let _ = http_write_response(&mut stream, "400 Bad Request", "application/json", b"{\"error\":\"unsupported http protocol version\"}");
+            return Ok(());
+        }
+    }
     let authorized = headers
         .to_ascii_lowercase()
         .lines()
@@ -1762,7 +1769,7 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
     }
     let mut stream = std::net::TcpStream::connect(host_port).map_err(|error| format!("connect: {error}"))?;
     stream.set_read_timeout(Some(std::time::Duration::from_secs(30))).ok();
-    let request = format!("GET /handoff HTTP/1.1\r\nHost: {host_port}\r\n{auth}{device_headers}Connection: close\r\n\r\n");
+    let request = format!("GET /handoff HTTP/1.1\r\nHost: {host_port}\r\nX-Traceweave-Protocol: {HTTP_PROTOCOL_VERSION}\r\n{auth}{device_headers}Connection: close\r\n\r\n");
     stream.write_all(request.as_bytes()).map_err(|error| format!("send: {error}"))?;
     let mut response = Vec::new();
     stream.read_to_end(&mut response).map_err(|error| format!("read: {error}"))?;
@@ -2496,6 +2503,7 @@ fn command_protocol(_args: &Args) -> NodeResult<String> {
         "state_format_version": STATE_FORMAT_VERSION,
         "identity_format_version": IDENTITY_FORMAT_VERSION,
         "state_magic": "TWPN",
+        "http_protocol_version": HTTP_PROTOCOL_VERSION,
         "envelopes": ["TWPN1", "TWPN2"],
         "handoffs": ["TWPH1", "TWPH2", "TWPH3"],
         "audit_segments": ["TWAS1"],

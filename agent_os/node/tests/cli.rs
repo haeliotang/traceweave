@@ -3953,9 +3953,37 @@ fn commands_cannot_write_a_served_node() {
 fn protocol_lists_wire_contracts() {
     let value = json(&ok(&["protocol"]));
     assert_eq!(value["state_format_version"], 5);
+    assert_eq!(value["http_protocol_version"], 1);
     let handoffs: Vec<&str> = value["handoffs"].as_array().unwrap().iter().map(|item| item.as_str().unwrap()).collect();
     assert_eq!(handoffs, ["TWPH1", "TWPH2", "TWPH3"]);
     assert!(value["envelopes"].as_array().unwrap().iter().any(|item| item == "TWPN2"));
     assert!(value["features"].as_array().unwrap().iter().any(|item| item == "atomic-state-save"));
     assert!(value["capabilities"].as_array().unwrap().iter().any(|item| item == "file.write"));
+}
+
+// --- serve rejects an unsupported HTTP protocol version ---
+
+#[test]
+fn serve_rejects_unknown_protocol() {
+    use std::io::{Read, Write};
+    let sandbox = Sandbox::new("protocol-version");
+    let a_dir = sandbox.dir("a");
+    init(&a_dir, "1000");
+    let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
+        .args(["serve", "--dir", a_dir.to_str().unwrap(), "--port", &port.to_string(),
+            "--tokens", "client:token-protocol-123456"])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream.write_all(b"GET /handoff HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer token-protocol-123456\r\nX-Traceweave-Protocol: 999\r\nConnection: close\r\n\r\n").unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    assert!(response.starts_with("HTTP/1.1 400"), "unexpected response: {response}");
+    assert!(response.contains("unsupported http protocol version"));
+    let _ = child.kill();
+    let _ = child.wait();
 }
