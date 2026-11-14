@@ -4329,8 +4329,17 @@ fn command_preview_import(args: &Args) -> NodeResult<String> {
             Some(_) => {}
         }
     }
+    let incoming_root = incoming
+        .identity
+        .as_ref()
+        .and_then(|book| book.current_root())
+        .map(|root| fingerprint(&root.pubkey));
+    let local_root = fingerprint(&node.identity.public_der());
+    let identity_matches = incoming_root.as_ref().map(|root| root == &local_root).unwrap_or(false);
     Ok(serde_json::json!({
         "from_state_version": incoming.version,
+        "identity_fingerprint": incoming_root.map(|root| hex_encode(&root)),
+        "identity_matches": identity_matches,
         "memories_new": new_memories,
         "memories_updated": updated_memories,
         "memories_tombstoned": tombstones,

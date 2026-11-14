@@ -2735,6 +2735,8 @@ fn preview_import_is_read_only_and_reports_changes() {
     assert_eq!(preview["memories_new"], serde_json::json!(["mem-1"]));
     assert_eq!(preview["memories_tombstoned"], serde_json::json!(["mem-2"]));
     assert_eq!(preview["tasks_new"], serde_json::json!(["task-1"]));
+    assert_eq!(preview["identity_matches"], false);
+    assert_eq!(preview["identity_fingerprint"].as_str().unwrap().len(), 64);
     // Preview must not apply anything.
     assert_eq!(json(&ok(&["show", "--dir", b_dir.to_str().unwrap()]))["memories"], 0);
 
@@ -4579,4 +4581,25 @@ fn status_separates_device_and_identity_fingerprints() {
     assert_eq!(status["device_fingerprint"].as_str().unwrap(), key["device_fingerprint"].as_str().unwrap());
     assert_eq!(status["identity_fingerprint"].as_str().unwrap().len(), 64);
     assert_ne!(status["device_fingerprint"], status["identity_fingerprint"]);
+}
+
+// --- preview-import reports whether the source shares the local identity root ---
+
+#[test]
+fn preview_import_reports_identity_match() {
+    let sandbox = Sandbox::new("preview-identity");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    let secret = "shared-recovery-secret-for-preview";
+    ok(&["init", "--dir", a_dir.to_str().unwrap(), "--at", "1000", "--recovery-secret", secret]);
+    ok(&["init", "--dir", b_dir.to_str().unwrap(), "--at", "1100", "--recovery-secret", secret]);
+    ok(&["add-memory", "--dir", a_dir.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "same root", "--at", "1200"]);
+    let envelope = sandbox.file("a.twpn");
+    ok(&["export", "--dir", a_dir.to_str().unwrap(), "--out", envelope.to_str().unwrap(),
+        "--passphrase", "preview"]);
+    let preview = json(&ok(&["preview-import", "--dir", b_dir.to_str().unwrap(),
+        "--in", envelope.to_str().unwrap(), "--passphrase", "preview"]));
+    assert_eq!(preview["identity_matches"], true);
+    assert_eq!(preview["memories_new"], serde_json::json!(["mem-1"]));
 }
