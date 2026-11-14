@@ -1837,7 +1837,13 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
     let mut response = Vec::new();
     stream.read_to_end(&mut response).map_err(|error| format!("read: {error}"))?;
     let split = response.windows(4).position(|window| window == b"\r\n\r\n").ok_or("bad response")?;
+    let header = String::from_utf8_lossy(&response[..split]);
+    let status_line = header.lines().next().unwrap_or("");
     let body = &response[split + 4..];
+    if !status_line.starts_with("HTTP/1.1 200") && !status_line.starts_with("HTTP/1.0 200") {
+        let detail = String::from_utf8_lossy(body);
+        return Err(format!("handoff request rejected: {status_line}: {detail}"));
+    }
     let imported = import_handoff_bytes(&mut node, body, passphrase, args.optional("accept-incoming") == Some("true"))?;
     let mut pushed = false;
     if args.optional("push") == Some("true") {

@@ -4121,3 +4121,30 @@ fn sealed_push_is_accepted() {
     let _ = child.kill();
     let _ = child.wait();
 }
+
+// --- sync-url reports an HTTP error instead of trying to import the error body ---
+
+#[test]
+fn sync_url_reports_http_errors() {
+    let sandbox = Sandbox::new("sync-url-errors");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
+        .args(["serve", "--dir", a_dir.to_str().unwrap(), "--port", &port.to_string(),
+            "--tokens", "client:token-errors-123456"])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let (success, output) = node(&["sync-url", "--dir", b_dir.to_str().unwrap(),
+        "--url", &format!("http://127.0.0.1:{port}"), "--token", "wrong-token-123456"]);
+    assert!(!success, "wrong token must fail: {output}");
+    assert!(output.contains("handoff request rejected"), "unexpected error: {output}");
+    assert!(output.contains("401"), "unexpected error: {output}");
+    let _ = child.kill();
+    let _ = child.wait();
+}

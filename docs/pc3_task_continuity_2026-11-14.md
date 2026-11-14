@@ -1348,3 +1348,17 @@ The seal passphrase must be configured on the server; device binding still uses 
 sealed handoff.
 
 Receipt (local): `agent_os/build/sealed-push-20261114/receipt.json`.
+
+## HTTP error reporting (2026-11-14)
+
+`sync-url` now checks the response status before importing: a non-200 response becomes
+`handoff request rejected: <status>: <body>`.
+
+| Check | Result |
+| --- | --- |
+| Wrong bearer token | `HTTP/1.1 401 Unauthorized` reported |
+| `verify` | ok (`b28b52c1…`) |
+
+Only 200 is treated as success.
+
+Receipt (local): `agent_os/build/http-errors-20261114/receipt.json`.
