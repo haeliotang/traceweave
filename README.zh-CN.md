@@ -26,6 +26,24 @@
 
 ---
 
+## Portable Substrate 速览（2026-11-14）
+
+Track B 的目标不是继续增加 Android 功能，而是把个人计算核心从宿主中提取出来：一个无界面、
+跨平台的 Rust 节点，在 macOS 与 Linux 上使用同一套状态语义。
+
+| 层 | 当前已有 |
+| :--- | :--- |
+| **PC-0 可移植核心** | canonical 状态 v5、向量时钟记忆与墓碑、任务检查点、effect 记录、策略合并、SHA-256 审计链——38 项测试 |
+| **PC-1 参考节点** | 无界面 CLI、P-256 设备身份、签名/封签 handoff、回环 HTTP serve/sync、设备/身份/链头固定、effect 对账——107 项测试 |
+| **PC-2 身份与恢复** | 个人身份根与设备密钥分离、设备登记/撤销、保留历史但丢弃授权的加密恢复 |
+| **PC-3 任务连续性** | 检查点可在另一节点恢复且不重放外部 effect；更换模型需要重新授权 |
+| **Proof H** | Android → macOS 连续性已通过（真实 Pixel 档案、Keystore 签名 handoff） |
+| **Proof 1** | 仍为 `BLOCKED_BY_HARDWARE`——需要第二台物理 Android 设备 |
+
+一键验收：`agent_os/scripts/portable_verify_all.sh`（测试 + 三个演练）；逐项状态见
+[状态矩阵](docs/portable_substrate_status_2026-11-14.md)。Track A（0.1.5）保持冻结，Track B
+在本地分支推进，不改变冻结的数据库与线协议。
+
 ## 0. 下载与安装
 
 每个已发布的版本都是**开发密钥签名的侧载包**，不是商店构建，也不是生产签名身份。

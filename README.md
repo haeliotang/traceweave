@@ -27,6 +27,25 @@ See [CHANGELOG.md](CHANGELOG.md) for what changed between releases.
 
 ---
 
+## Portable Substrate at a glance (2026-11-14)
+
+Track B extracts the personal computing core out of Android instead of adding more app features.
+It is a headless, cross-platform Rust node with the same state semantics on macOS and Linux.
+
+| Layer | What exists today |
+| :--- | :--- |
+| **PC-0 portable core** | canonical state v5, vector-clock memories with tombstones, task checkpoints, effect records, policy merge, SHA-256 audit chain — 38 tests |
+| **PC-1 reference node** | headless CLI, P-256 device identity, signed/sealed handoffs, loopback HTTP serve/sync, pinned device/identity/audit-head, effect reconciliation — 107 tests |
+| **PC-2 identity & recovery** | personal identity root separate from device keys, device enrollment/revocation, encrypted recovery that keeps history but drops grants |
+| **PC-3 task continuity** | checkpoints resume on another node without replaying external effects; a changed model needs its own grant |
+| **Proof H** | Android → macOS continuity passed (real Pixel archive, Keystore-signed handoff) |
+| **Proof 1** | still `BLOCKED_BY_HARDWARE` — it needs a second physical Android device |
+
+Run the whole thing with `agent_os/scripts/portable_verify_all.sh` (tests plus three demos), and read
+[the status matrix](docs/portable_substrate_status_2026-11-14.md) for what is proven, simulated, or
+still missing. Track A (0.1.5) stays frozen; Track B works on a local branch and does not change the
+frozen database or wire format.
+
 ## 0. Download and Install
 
 Every published build is a **development-key side load**, not a store build and not a production signing identity.
