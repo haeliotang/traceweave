@@ -1362,3 +1362,18 @@ Receipt (local): `agent_os/build/sealed-push-20261114/receipt.json`.
 Only 200 is treated as success.
 
 Receipt (local): `agent_os/build/http-errors-20261114/receipt.json`.
+
+## Recovery from sealed handoffs (2026-11-14)
+
+`recover --passphrase P` accepts a `TWPH3` handoff: it decrypts, verifies the signer and audit
+chain, checks the personal root, then adopts the state.
+
+| Check | Result |
+| --- | --- |
+| Wrong passphrase | REFUSED |
+| Correct passphrase | memories 1, audit 2, revoked 1, grants 0 |
+| `verify` | ok (`2201cfff…`) |
+
+The seal passphrase and the recovery secret are separate.
+
+Receipt (local): `agent_os/build/recover-sealed-20261114/receipt.json`.

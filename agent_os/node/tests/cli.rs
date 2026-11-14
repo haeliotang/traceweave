@@ -4150,3 +4150,29 @@ fn sync_url_reports_http_errors() {
     let _ = child.kill();
     let _ = child.wait();
 }
+
+// --- Recovery can adopt a sealed handoff with the right passphrase ---
+
+#[test]
+fn recovery_accepts_a_sealed_handoff() {
+    let sandbox = Sandbox::new("recover-sealed");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    let secret = "recovery-secret-for-sealed-test";
+    ok(&["init", "--dir", a_dir.to_str().unwrap(), "--at", "1000", "--recovery-secret", secret]);
+    ok(&["add-memory", "--dir", a_dir.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "sealed recover", "--at", "1100"]);
+    let handoff = sandbox.file("a.twph3");
+    ok(&["seal-handoff", "--dir", a_dir.to_str().unwrap(), "--out", handoff.to_str().unwrap(),
+        "--passphrase", "sealed-recover-pass", "--at", "1200"]);
+    ok(&["init", "--dir", b_dir.to_str().unwrap(), "--at", "2000", "--recovery-secret", secret]);
+    let (success, output) = node(&["recover", "--dir", b_dir.to_str().unwrap(),
+        "--in", handoff.to_str().unwrap(), "--passphrase", "wrong-pass", "--at", "3000"]);
+    assert!(!success, "wrong passphrase must fail: {output}");
+    let recovered = json(&ok(&["recover", "--dir", b_dir.to_str().unwrap(),
+        "--in", handoff.to_str().unwrap(), "--passphrase", "sealed-recover-pass",
+        "--revoke-others", "true", "--at", "3000"]));
+    assert_eq!(recovered["memories"], 1);
+    assert_eq!(recovered["devices_revoked"], 1);
+    assert_eq!(json(&ok(&["verify", "--dir", b_dir.to_str().unwrap()]))["ok"], true);
+}
