@@ -1825,6 +1825,9 @@ fn handle_http_connection(
                     "device_id": node.device_id,
                     "device_fingerprint": node.fingerprint_hex(),
                     "identity_fingerprint": hex_encode(&fingerprint(&node.identity.public_der())),
+                    "state_sha256": hex_encode(&Sha256::digest(
+                        node.state.canonical_bytes().map_err(|error| format!("encode: {error}"))?
+                    )),
                     "memories": node.state.memories.len(),
                     "policies": node.state.policies,
                     "policies_sha256": policies_digest(&node.state.policies),
@@ -2429,6 +2432,9 @@ fn command_status(args: &Args) -> NodeResult<String> {
         .count();
     let head = node.state.audit.entries().last().map(|entry| hex_encode(&entry.hash));
     let conflicts_count: usize = node.state.tasks.values().map(|task| task.conflicts.len()).sum();
+    let state_sha256 = hex_encode(&Sha256::digest(
+        node.state.canonical_bytes().map_err(|error| format!("encode: {error}"))?,
+    ));
     let (active_devices, revoked_devices) = node
         .state
         .identity
@@ -2469,6 +2475,7 @@ fn command_status(args: &Args) -> NodeResult<String> {
         "device_id": node.device_id,
         "device_fingerprint": node.fingerprint_hex(),
         "identity_fingerprint": hex_encode(&fingerprint(&node.identity.public_der())),
+        "state_sha256": state_sha256,
         "state_version": node.state.version,
         "memories": live,
         "tombstones": node.state.tombstone_count(),

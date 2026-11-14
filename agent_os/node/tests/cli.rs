@@ -4517,6 +4517,9 @@ fn serve_status_supports_pending_only() {
     let full_value: serde_json::Value = serde_json::from_slice(&full_response[full_split + 4..]).unwrap();
     assert_eq!(full_value["device_fingerprint"].as_str().unwrap().len(), 64);
     assert_eq!(full_value["identity_fingerprint"].as_str().unwrap().len(), 64);
+    assert_eq!(full_value["state_sha256"].as_str().unwrap().len(), 64);
+    let shown = json(&ok(&["show", "--dir", dir.to_str().unwrap()]));
+    assert_eq!(full_value["state_sha256"], shown["state_sha256"]);
     assert_eq!(value["pending_tasks"][0]["task_id"], "task-1");
     assert_eq!(value["effects_needing_reconciliation"], 1);
     let _ = child.kill();
@@ -4599,6 +4602,9 @@ fn status_separates_device_and_identity_fingerprints() {
     assert_eq!(status["device_fingerprint"].as_str().unwrap(), key["device_fingerprint"].as_str().unwrap());
     assert_eq!(status["identity_fingerprint"].as_str().unwrap().len(), 64);
     assert_eq!(status["policies_sha256"].as_str().unwrap().len(), 64);
+    assert_eq!(status["state_sha256"].as_str().unwrap().len(), 64);
+    let shown = json(&ok(&["show", "--dir", dir.to_str().unwrap()]));
+    assert_eq!(status["state_sha256"], shown["state_sha256"]);
     assert_ne!(status["device_fingerprint"], status["identity_fingerprint"]);
 }
 
