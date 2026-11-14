@@ -125,5 +125,5 @@ Or run `agent_os/scripts/portable_verify_all.sh` for both suites and all three d
 
 Last full sweep (2026-11-14): portable 39, node 111, continuity/HTTP/recovery demos PASS
 (`agent_os/build/verify-sweep9-20261114/receipt.json`, local). The HTTP demo writes a pin file
-(device, identity root, audit head, policy digest), rejects wrong identity/head/device/policy pins,
-then pulls. The three scripts also run in the `portable-core` CI job.
+(device id and key, identity root, audit head, policy digest), rejects wrong identity/head/device/
+policy/key pins, re-captures the pin after those rejected handoffs, then pulls. The three scripts also run in the `portable-core` CI job.
