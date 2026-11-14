@@ -1,7 +1,7 @@
 # Android conflict and policy export plan (G2)
 
-Status: design only. The frozen 0.1.5 database and wire format stay untouched; this lives on
-`trackb/production-export`.
+Status: policy export is implemented on `trackb/production-export` (commit `f0cebce`); conflict
+export remains a design decision. The frozen 0.1.5 database and wire format stay untouched.
 
 ## What the host accepts
 
@@ -15,19 +15,19 @@ The current branch exporter already emits exactly one policy:
 "policies": {"strict_synthesis": true}
 ```
 
-## Policies: implementable on the branch
+## Policies: implemented on the branch
 
-1. Add a `policies` table on the branch (schema migration 17 → 18, branch only):
+1. Added a `policies` table on the branch (`DATABASE_VERSION` 20 → 21, branch only):
    `name TEXT PRIMARY KEY, value INTEGER NOT NULL, updated_at INTEGER NOT NULL`.
-2. Keep the existing `strict_synthesis` checkbox writing that table too, so there is one source of
-   truth.
+2. The `strict_synthesis` checkbox still overrides the table entry to `true` for that name; other
+   policies come straight from the table.
 3. Add a small settings screen or command for:
    `require_signed_adapters`, `strict_synthesis`, `allow_model.<model>`, `allow_adapter.<id>`,
    `deny_adapter.<id>`.
 4. Validate names with the same rules as the node (`policy-set`), reject unknown keys with a visible
    error rather than silently exporting them.
-5. The exporter builds the `policies` object from the table; `canonicalState` stops hard-coding the
-   single flag.
+5. `AgentStore.exportPolicies()` reads the table and `canonicalState` emits the merged map; the
+   branch build was verified with BouncyCastle (`agent-os.apk` 2,085,895 bytes, throwaway key).
 6. Test: set two policies in the branch app, export, import on the host, and confirm
    `status.policies` and `policies_sha256` match the host's own `policy-set` result.
 7. Do not migrate policies into the 0.1.5 schema and do not change the release wire format.
