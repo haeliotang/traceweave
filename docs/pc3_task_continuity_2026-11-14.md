@@ -1164,3 +1164,19 @@ Receipt (local): `agent_os/build/node-lock-20261114/receipt.json`.
 The digest covers the raw request body, not the merged state; the audit file is local and unsigned.
 
 Receipt (local): `agent_os/build/http-audit2-20261114/receipt.json`.
+
+## Canonical HTTP audit (2026-11-14)
+
+Authorized HTTP requests now append `http:<label>:<method>:<path>:<remote>:<body digest>` to the
+canonical state audit chain, in addition to the local `http-audit.json`.
+
+| Check | Result |
+| --- | --- |
+| Audit before request | 1 |
+| After `GET /handoff` | 2, `http_requests` 1 |
+| `verify` | ok (`0d0f4830…`) |
+| Signed audit segment | 2 entries, head `ad0816d0…` |
+
+The payload includes the ephemeral remote port, so state differs per run.
+
+Receipt (local): `agent_os/build/http-canonical-audit-20261114/receipt.json`.

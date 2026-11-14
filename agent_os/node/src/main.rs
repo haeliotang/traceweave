@@ -1495,6 +1495,13 @@ fn handle_http_connection(
             Some(hex_encode(&Sha256::digest(&body)))
         };
         append_http_audit(&cfg.dir, label, &method, &path, &remote, body_digest.as_deref());
+        let mut node = Node::open(&cfg.dir)?;
+        let payload = format!(
+            "http:{label}:{method}:{path}:{remote}:{}",
+            body_digest.as_deref().unwrap_or("-")
+        );
+        node.state.audit.append(payload.as_bytes());
+        node.save()?;
     }
     match (method.as_str(), path.as_str()) {
         ("GET", "/challenge") => {

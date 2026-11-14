@@ -3625,7 +3625,10 @@ fn serve_audits_token_labels() {
     assert_eq!(query["per_label"]["phone"], 1);
     assert_eq!(query["recent"][0]["path"], "/handoff");
     assert!(query["recent"][0]["remote"].as_str().unwrap().starts_with("127.0.0.1:"));
-    assert_eq!(json(&ok(&["status", "--dir", a_dir.to_str().unwrap()]))["http_requests"], 1);
+    let status = json(&ok(&["status", "--dir", a_dir.to_str().unwrap()]));
+    assert_eq!(status["http_requests"], 1);
+    assert!(status["audit_entries"].as_u64().unwrap() >= 1, "HTTP request must be in the state audit");
+    assert_eq!(json(&ok(&["verify", "--dir", a_dir.to_str().unwrap()]))["ok"], true);
 }
 
 // --- A token can be bound to a device id; pushes from other devices are refused ---
