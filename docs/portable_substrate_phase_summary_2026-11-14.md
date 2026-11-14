@@ -1,0 +1,63 @@
+# Portable Substrate: phase summary (2026-11-14)
+
+A one-page map of what the Portable Substrate line has produced, what is proven, and what is still
+open. Details live in the linked documents; this page is for orientation.
+
+## The claim
+
+Traceweave's personal computing state belongs to the person, not to a phone, an OS, or a model:
+identity, memories, tasks, policies, grants, and an append-only audit chain travel; device keys and
+model choices are replaceable; history migrates but authority does not.
+
+## What runs today
+
+| Layer | State | Evidence |
+| --- | --- | --- |
+| Portable core (`agent_os/portable`) | vector-clock memories, tombstones, task checkpoints, true-wins policies, audit chain, canonical envelope, migrations v1–v4 | 39 tests; `STATE_FORMAT_VERSION = 5` |
+| Reference node (`agent_os/node`) | identity root + device keys, sessions, trust/revoke, grants, signed and sealed handoffs, recovery, policies, HTTP loopback transport, pins, timestamps, audit segments, previews | 116 tests; three demos |
+| Heterogeneous proof (Proof H) | Android → macOS archive, Keystore/device-key signatures, v1–v12 | `docs/proof_h_heterogeneous_2026-11-13.md` |
+| Android Track B (branch) | TWPH3 writer (Argon2id), policy table + minimal editor, APK build with BouncyCastle | `trackb/production-export` commits `0f06486`, `f0cebce`, `abc2467` |
+
+## What is proven
+
+- memory versions, deletions, tasks, checkpoints, policies and audit survive export → import;
+- device-key signatures verify across two operating systems, including a real Pixel Keystore key;
+- revocation refuses post-revocation records while pre-revocation history stays readable;
+- imports cannot replay effects (operation ids, unresolved-effect guards) or regress steps;
+- policies merge with true-wins and `policy_unset.*` tombstones;
+- the HTTP surface pins device, identity, head, policies and age, and rejects stale/future handoffs;
+- previews are read-only and can name the signer, its trust state, and policy deltas;
+- a Java/BouncyCastle writer produces a TWPH3 the Rust node verifies (cross-language conformance).
+
+## What is designed but not built
+
+- **Transport hardening (G3)**: threat model and TRPT/1 draft; no TLS/Noise implementation.
+- **Device key rotation**: contract and invariants; no command.
+- **Android conflict export (G2)**: memory candidates are not v5 task conflicts; needs a product
+  decision.
+- **Pin-file signatures (G9)**: pin files are plain JSON, validated but unsigned.
+
+## What is blocked or refused
+
+- **Proof 1** (Android ↔ Android) remains `BLOCKED_BY_HARDWARE`; the 0.1.5 release gate is unchanged.
+- **Android TWPH3 on-device** is gated on signing identity or a separate `applicationId`; no device
+  data was touched.
+- **G5** (real Secure Enclave key) is blocked by the entitlement.
+
+## Honest limits
+
+- HTTP is loopback research code; there is no remote transport.
+- Demos are loopback and single-machine.
+- Android branch work is compile/packaging verified; no on-device round-trip.
+- Test counts are manual and can drift; the sweep receipts are the anchor.
+- The frozen 0.1.5 release is untouched by Track B.
+
+## Where to look
+
+- architecture: `docs/portable_substrate_architecture_2026-11-14.md`
+- status and gaps: `docs/portable_substrate_status_2026-11-14.md`
+- next steps: `docs/portable_substrate_next_steps_2026-11-14.md`
+- transport: `docs/transport_threat_model_2026-11-14.md`, `docs/transport_protocol_draft_2026-11-14.md`
+- Android plans: `docs/android_twph3_plan_2026-11-14.md`,
+  `docs/android_conflict_policy_export_plan_2026-11-14.md`
+- rotation: `docs/device_key_rotation_plan_2026-11-14.md`
