@@ -1234,6 +1234,7 @@ fn import_handoff_bytes(
     bytes: &[u8],
     passphrase: Option<&str>,
     accept_incoming: bool,
+    expected_device: Option<&str>,
 ) -> NodeResult<serde_json::Value> {
     let sealed = bytes.len() >= 5
         && (&bytes[..5] == SEALED_HANDOFF_MAGIC || &bytes[..5] == SEALED_ARGON2_MAGIC);
@@ -1254,6 +1255,13 @@ fn import_handoff_bytes(
         .map(|entry| entry.device_id.clone())
         .ok_or_else(|| format!("handoff device is not enrolled: {}", hex_encode(&device_fingerprint)))?;
     ensure_handoff_device_active(identity_book.as_ref(), &device_id, signed_at)?;
+    if let Some(expected) = expected_device {
+        if expected != device_id {
+            return Err(format!(
+                "handoff signer mismatch: expected {expected}, got {device_id}"
+            ));
+        }
+    }
     let incoming = SubstrateState::from_bytes(&state)
         .map_err(|error| format!("incoming state: {error}"))?;
     let (memories, tasks, dropped, conflicts) =
@@ -1311,7 +1319,7 @@ fn sync_once(
             results.push(serde_json::json!({"file": path.file_name().and_then(|n| n.to_str()), "status": "already_seen"}));
             continue;
         }
-        match import_handoff_bytes(node, &bytes, passphrase, accept) {
+        match import_handoff_bytes(node, &bytes, passphrase, accept, None) {
             Ok(imported) => {
                 seen.push(digest);
                 results.push(serde_json::json!({"file": path.file_name().and_then(|n| n.to_str()), "status": "imported", "result": imported}));
@@ -1656,7 +1664,7 @@ fn handle_http_connection(
                     return Ok(());
                 }
             }
-            match import_handoff_bytes(&mut node, &body, cfg.seal_passphrase.as_deref(), false) {
+            match import_handoff_bytes(&mut node, &body, cfg.seal_passphrase.as_deref(), false, None) {
                 Ok(value) => {
                     let _ = http_write_response(&mut stream, "200 OK", "application/json", value.to_string().as_bytes());
                 }
@@ -1880,7 +1888,13 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
             .unwrap_or_else(|| raw.trim().to_string());
         return Err(format!("handoff request rejected: {status_line}: {detail}"));
     }
-    let imported = import_handoff_bytes(&mut node, body, passphrase, args.optional("accept-incoming") == Some("true"))?;
+    let imported = import_handoff_bytes(
+        &mut node,
+        body,
+        passphrase,
+        args.optional("accept-incoming") == Some("true"),
+        expected_device,
+    )?;
     let mut pushed = false;
     if args.optional("push") == Some("true") {
         let bytes = match passphrase {

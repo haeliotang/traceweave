@@ -1463,6 +1463,8 @@ it composes with `--expected-audit-head`.
 | Correct device id | 1 memory merged |
 | `verify` | ok (`3cc6c5b8…`) |
 
-The id still comes from `/status`; signature verification remains the authority for the handoff.
+The id is also cross-checked against the handoff signer during import (`handoff signer mismatch`),
+so a mismatching `/status` peer cannot smuggle a different signer past the pin. Signature
+verification remains the authority for the handoff.
 
 Receipt (local): `agent_os/build/remote-device-20261114/receipt.json`.
