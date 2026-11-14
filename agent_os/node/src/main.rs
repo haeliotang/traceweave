@@ -2339,6 +2339,13 @@ fn command_import_sealed(args: &Args) -> NodeResult<String> {
             return Err(format!("policies mismatch: expected {expected}, got {actual}"));
         }
     }
+    if let Some(expected) = args.optional("expected-state-sha256") {
+        let bytes = incoming.canonical_bytes().map_err(|error| format!("encode: {error}"))?;
+        let actual = hex_encode(&Sha256::digest(&bytes));
+        if !actual.eq_ignore_ascii_case(expected) {
+            return Err(format!("state mismatch: expected {expected}, got {actual}"));
+        }
+    }
     let (memories, tasks, dropped, conflicts) = merge_incoming(&mut node, &incoming, &device_id, signed_at, args.optional("accept-incoming") == Some("true"))?;
     node.save()?;
     Ok(serde_json::json!({
@@ -4298,6 +4305,13 @@ fn command_import_signed(args: &Args) -> NodeResult<String> {
         let actual = policies_digest(&incoming.policies);
         if actual != expected {
             return Err(format!("policies mismatch: expected {expected}, got {actual}"));
+        }
+    }
+    if let Some(expected) = args.optional("expected-state-sha256") {
+        let bytes = incoming.canonical_bytes().map_err(|error| format!("encode: {error}"))?;
+        let actual = hex_encode(&Sha256::digest(&bytes));
+        if !actual.eq_ignore_ascii_case(expected) {
+            return Err(format!("state mismatch: expected {expected}, got {actual}"));
         }
     }
     let (memories, tasks, dropped, conflicts) = merge_incoming(&mut node, &incoming, &device_id, signed_at, args.optional("accept-incoming") == Some("true"))?;
