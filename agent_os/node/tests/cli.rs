@@ -3506,3 +3506,51 @@ fn passphrase_can_come_from_the_keychain() {
         .args(["delete-generic-password", "-s", &service, "-a", account])
         .output();
 }
+
+// --- sync-url can read its bearer token from a 0600 file ---
+
+#[test]
+fn sync_url_sends_a_token_from_a_file() {
+    use std::io::{Read, Write};
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::{Arc, Mutex};
+    let sandbox = Sandbox::new("sync-url-token");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&["add-memory", "--dir", a_dir.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "token from file", "--at", "1200"]);
+    let a_key = key(&a_dir);
+    ok(&["trust", "--dir", b_dir.to_str().unwrap(), "--device-id",
+        a_key["device_id"].as_str().unwrap(), "--device-pubkey",
+        a_key["device_pubkey"].as_str().unwrap(), "--at", "1300"]);
+    let handoff = sandbox.file("a.twph");
+    ok(&["sign-handoff", "--dir", a_dir.to_str().unwrap(), "--out", handoff.to_str().unwrap(),
+        "--at", "1400"]);
+    let bytes = std::fs::read(&handoff).unwrap();
+    let token_file = sandbox.file("token.txt");
+    std::fs::write(&token_file, "file-token-123456\n").unwrap();
+    std::fs::set_permissions(&token_file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let seen = Arc::new(Mutex::new(String::new()));
+    let seen_server = seen.clone();
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut request = [0u8; 2048];
+        let read = stream.read(&mut request).unwrap();
+        *seen_server.lock().unwrap() = String::from_utf8_lossy(&request[..read]).to_string();
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            bytes.len()
+        );
+        stream.write_all(header.as_bytes()).unwrap();
+        stream.write_all(&bytes).unwrap();
+    });
+    let imported = json(&ok(&["sync-url", "--dir", b_dir.to_str().unwrap(),
+        "--url", &format!("http://127.0.0.1:{port}"), "--token-file", token_file.to_str().unwrap()]));
+    assert_eq!(imported["imported"]["memories_merged"], 1);
+    server.join().unwrap();
+    assert!(seen.lock().unwrap().to_ascii_lowercase().contains("authorization: bearer file-token-123456"));
+}

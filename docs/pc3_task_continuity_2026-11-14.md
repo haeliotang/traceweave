@@ -966,3 +966,18 @@ Keychain (`security find-generic-password`).
 macOS only; the node does not create the keychain item, and the default account is `traceweave`.
 
 Receipt (local): `agent_os/build/keychain-pass-20261114/receipt.json`.
+
+## Token sources (2026-11-14)
+
+`serve` and `sync-url` accept `--token`, `--token-env NAME`, `--token-file PATH` (0600) or
+`--token-keychain SERVICE`; tokens must be at least 16 characters.
+
+| Check | Result |
+| --- | --- |
+| serve with a token file | port 48234, 1 request served |
+| sync-url with the same file | 1 memory merged |
+| `verify` | ok (`2428c2e0…`) |
+
+Token files are checked for group/other readability on Unix; `--token` remains for compatibility.
+
+Receipt (local): `agent_os/build/token-file-20261114/receipt.json`.

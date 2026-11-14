@@ -969,6 +969,43 @@ fn command_recover(args: &Args) -> NodeResult<String> {
 /// Encrypted, device-signed handoff: `TWPH2 | signed_at | spki | sig | salt | nonce | ct`.
 /// The DER signature covers `domain || signed_at || state`; the state itself is encrypted with
 /// PBKDF2-HMAC-SHA256 (600k, the archive KDF) + AES-256-GCM, and the header is the AAD.
+fn token_option(args: &Args) -> NodeResult<Option<String>> {
+    let value = if let Some(token) = args.optional("token") {
+        Some(token.to_string())
+    } else if let Some(name) = args.optional("token-env") {
+        Some(std::env::var(name).map_err(|_| format!("environment variable {name} is not set"))?)
+    } else if let Some(path) = args.optional("token-file") {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(path).map_err(|error| format!("read token file: {error}"))?.permissions().mode();
+            if mode & 0o077 != 0 {
+                return Err("token file must not be readable by group or others".to_string());
+            }
+        }
+        Some(fs::read_to_string(path).map_err(|error| format!("read token file: {error}"))?.trim_end_matches(['\r', '\n']).to_string())
+    } else if let Some(service) = args.optional("token-keychain") {
+        #[cfg(target_os = "macos")]
+        {
+            let account = args.optional("token-account").unwrap_or("traceweave");
+            Some(security(&["find-generic-password", "-s", service, "-a", account, "-w"])?)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = service;
+            return Err("--token-keychain is only supported on macOS".to_string());
+        }
+    } else {
+        None
+    };
+    if let Some(token) = &value {
+        if token.len() < 16 {
+            return Err("token must be at least 16 characters".to_string());
+        }
+    }
+    Ok(value)
+}
+
 fn passphrase_option(args: &Args) -> NodeResult<Option<String>> {
     if let Some(passphrase) = args.optional("passphrase") {
         return Ok(Some(passphrase.to_string()));
@@ -1300,10 +1337,8 @@ fn command_serve(args: &Args) -> NodeResult<String> {
     use std::net::TcpListener;
     let port: u16 = args.get("port")?.parse().map_err(|_| "--port must be a number".to_string())?;
     let once = args.optional("once") == Some("true");
-    let token = args.get("token")?.to_string();
-    if token.len() < 16 {
-        return Err("--token must be at least 16 characters".to_string());
-    }
+    let token = token_option(args)?
+        .ok_or_else(|| "missing --token, --token-env, --token-file or --token-keychain".to_string())?;
     let listener = TcpListener::bind(("127.0.0.1", port)).map_err(|error| format!("bind: {error}"))?;
     let local = listener.local_addr().map_err(|error| format!("addr: {error}"))?;
     let mut served = 0usize;
@@ -1386,8 +1421,11 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
     stream.set_read_timeout(Some(std::time::Duration::from_secs(30))).ok();
     let passphrase = passphrase_option(args)?;
     let passphrase = passphrase.as_deref();
-    let token = args.optional("token").unwrap_or("");
-    let auth = if token.is_empty() { String::new() } else { format!("Authorization: Bearer {token}\r\n") };
+    let token = token_option(args)?;
+    let auth = match token.as_deref() {
+        Some(token) => format!("Authorization: Bearer {token}\r\n"),
+        None => String::new(),
+    };
     let request = format!("GET /handoff HTTP/1.1\r\nHost: {host_port}\r\n{auth}Connection: close\r\n\r\n");
     stream.write_all(request.as_bytes()).map_err(|error| format!("send: {error}"))?;
     let mut response = Vec::new();
