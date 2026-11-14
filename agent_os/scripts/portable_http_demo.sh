@@ -79,6 +79,11 @@ if "$NODE" sync-url --dir "$B" --url "http://127.0.0.1:$PORT" --token "$TOKEN" -
   echo "FAIL: a wrong device pin was accepted"
   exit 1
 fi
+python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); s["expected_policies_sha256"]="0"*64; json.dump(s, open(sys.argv[2],"w"))' "$WORK/pin.json" "$WORK/bad-policies.json"
+if "$NODE" sync-url --dir "$B" --url "http://127.0.0.1:$PORT" --token "$TOKEN" --sign-requests true --push true --pin-file "$WORK/bad-policies.json" >/dev/null 2>&1; then
+  echo "FAIL: a wrong policy digest pin was accepted"
+  exit 1
+fi
 "$NODE" sync-url --dir "$B" --url "http://127.0.0.1:$PORT" --token "$TOKEN" --sign-requests true --push true --pin-file "$WORK/pin.json" >/dev/null
 
 A_MEMORIES="$("$NODE" show --dir "$A" | python3 -c 'import json,sys;print(json.load(sys.stdin)["memories"])')"
