@@ -645,3 +645,16 @@ The segment is standalone evidence: it is not merged into the receiving node's c
 hashed, and verification does not prove wall-clock ordering.
 
 Receipt (local): `agent_os/build/audit-segment-20261114/receipt.json`.
+
+## Node summaries (2026-11-14)
+
+`status` and `task-list` summarize the personal state; new tasks now record `updated_at` (needed for
+two-way merge ordering).
+
+| Check | Result |
+| --- | --- |
+| `status` | state v4, memories 1, tombstones 1, tasks 2, audit 5, capabilities 8 |
+| `task-list` | 2 tasks, `updated_at` 1794655020000 / 1794655021000, `queued`, needs authorization |
+| `verify` | ok (`554eed3c…`) |
+
+Receipt (local): `agent_os/build/status-20261114/receipt.json`.

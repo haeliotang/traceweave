@@ -983,6 +983,51 @@ fn command_import_sealed(args: &Args) -> NodeResult<String> {
     .to_string())
 }
 
+fn command_task_list(args: &Args) -> NodeResult<String> {
+    let node = Node::open(Path::new(args.get("dir")?))?;
+    let tasks: Vec<serde_json::Value> = node
+        .state
+        .tasks
+        .values()
+        .map(|task| {
+            serde_json::json!({
+                "task_id": task.task_id,
+                "goal": task.goal,
+                "status": serde_json::to_value(task.status).unwrap_or(serde_json::Value::Null),
+                "open_steps": task.resume_view().open_steps,
+                "needs_authorization": task.needs_authorization,
+                "updated_at": task.updated_at,
+            })
+        })
+        .collect();
+    Ok(serde_json::json!({"tasks": tasks, "count": tasks.len()}).to_string())
+}
+
+fn command_status(args: &Args) -> NodeResult<String> {
+    let node = Node::open(Path::new(args.get("dir")?))?;
+    let live = node
+        .state
+        .memories
+        .keys()
+        .filter(|id| !node.state.is_tombstoned(id))
+        .count();
+    let head = node.state.audit.entries().last().map(|entry| hex_encode(&entry.hash));
+    Ok(serde_json::json!({
+        "device_id": node.device_id,
+        "device_fingerprint": hex_encode(&fingerprint(&node.identity.public_der())),
+        "state_version": node.state.version,
+        "memories": live,
+        "tombstones": node.state.tombstone_count(),
+        "tasks": node.state.tasks.len(),
+        "policies": node.state.policies,
+        "grants": node.state.grants.len(),
+        "audit_entries": node.state.audit.len(),
+        "audit_head": head,
+        "capabilities": capability_specs().iter().filter(|spec| spec.available).count(),
+    })
+    .to_string())
+}
+
 fn command_task(args: &Args) -> NodeResult<String> {
     let node = Node::open(Path::new(args.get("dir")?))?;
     let task_id = args.get("task")?.to_string();
@@ -1988,7 +2033,8 @@ fn command_plan_task(args: &Args) -> NodeResult<String> {
         });
     }
     let plan_digest = hex_encode(&Sha256::digest(response.as_bytes()));
-    let checkpoint = TaskCheckpoint::new(task_id.clone(), goal, checkpoint_steps);
+    let mut checkpoint = TaskCheckpoint::new(task_id.clone(), goal, checkpoint_steps);
+    checkpoint.updated_at = at;
     node.state.put_task(checkpoint).map_err(|error| format!("task: {error}"))?;
     if let Some(task) = node.state.tasks.get_mut(&task_id) {
         task.refresh_status();
@@ -2716,7 +2762,8 @@ fn command_add_task(args: &Args) -> NodeResult<String> {
             payload: None,
         })
         .collect();
-    let checkpoint = TaskCheckpoint::new(task_id.clone(), goal, steps);
+    let mut checkpoint = TaskCheckpoint::new(task_id.clone(), goal, steps);
+    checkpoint.updated_at = at;
     node.state.put_task(checkpoint).map_err(|error| format!("task: {error}"))?;
     node.state.audit.append(format!("task:{task_id}").as_bytes());
     node.save()?;
@@ -2966,6 +3013,8 @@ fn run(args: Args) -> NodeResult<String> {
         "delete-memory" => command_delete_memory(&args),
         "add-task" => command_add_task(&args),
         "task" => command_task(&args),
+        "task-list" => command_task_list(&args),
+        "status" => command_status(&args),
         "recover" => command_recover(&args),
         "authorize" => command_authorize(&args),
         "session-create" => command_session_create(&args),

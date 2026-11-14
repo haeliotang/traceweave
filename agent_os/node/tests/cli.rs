@@ -2802,3 +2802,41 @@ fn audit_segment_is_signed_and_verifiable() {
     assert!(!success, "tampered segment must fail: {output}");
     assert!(output.contains("signature"), "unexpected error: {output}");
 }
+
+// --- task-list and status summarize the node ---
+
+#[test]
+fn task_list_and_status_summarize_state() {
+    let sandbox = Sandbox::new("summary");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    ok(&["add-memory", "--dir", dir.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "live", "--at", "1100"]);
+    ok(&["add-memory", "--dir", dir.to_str().unwrap(), "--memory-id", "mem-2",
+        "--content", "gone", "--at", "1110"]);
+    ok(&["delete-memory", "--dir", dir.to_str().unwrap(), "--memory-id", "mem-2", "--at", "1120"]);
+    ok(&[
+        "add-task", "--dir", dir.to_str().unwrap(), "--task-id", "task-1",
+        "--goal", "first task", "--steps", "file.write:a.md", "--at", "1200",
+    ]);
+    ok(&[
+        "add-task", "--dir", dir.to_str().unwrap(), "--task-id", "task-2",
+        "--goal", "second task", "--steps", "file.write:b.md", "--at", "1210",
+    ]);
+    let list = json(&ok(&["task-list", "--dir", dir.to_str().unwrap()]));
+    assert_eq!(list["count"], 2);
+    let goals: Vec<&str> = list["tasks"].as_array().unwrap().iter()
+        .map(|task| task["goal"].as_str().unwrap()).collect();
+    assert!(goals.contains(&"first task") && goals.contains(&"second task"));
+    let updates: Vec<i64> = list["tasks"].as_array().unwrap().iter()
+        .map(|task| task["updated_at"].as_i64().unwrap()).collect();
+    assert!(updates.contains(&1200) && updates.contains(&1210), "new tasks carry updated_at");
+    let status = json(&ok(&["status", "--dir", dir.to_str().unwrap()]));
+    assert_eq!(status["state_version"], 4);
+    assert_eq!(status["memories"], 1);
+    assert_eq!(status["tombstones"], 1);
+    assert_eq!(status["tasks"], 2);
+    assert_eq!(status["audit_entries"], 5);
+    assert!(status["audit_head"].as_str().unwrap().len() == 64);
+    assert!(status["capabilities"].as_u64().unwrap() >= 6);
+}
