@@ -2937,3 +2937,54 @@ fn import_refuses_to_overwrite_unresolved_local_effects() {
         "--signed-at", "1700", "--accept-incoming", "true"]);
     assert_eq!(json(&ok(&["task", "--dir", a_dir.to_str().unwrap(), "--task", "task-1"]))["status"], "completed");
 }
+
+// --- An import refuses or records a checkpoint that regresses completed steps ---
+
+#[test]
+fn import_refuses_to_regress_completed_steps() {
+    let sandbox = Sandbox::new("regression");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&[
+        "add-task", "--dir", a_dir.to_str().unwrap(), "--task-id", "task-1",
+        "--goal", "two steps", "--steps", "file.write:a.md,file.write:b.md", "--at", "1200",
+    ]);
+    let a_key = key(&a_dir);
+    ok(&[
+        "trust", "--dir", b_dir.to_str().unwrap(),
+        "--device-id", a_key["device_id"].as_str().unwrap(),
+        "--device-pubkey", a_key["device_pubkey"].as_str().unwrap(), "--at", "1400",
+    ]);
+    let first = sandbox.file("a.twpn");
+    ok(&["export", "--dir", a_dir.to_str().unwrap(), "--out", first.to_str().unwrap(), "--passphrase", "regress"]);
+    ok(&["import", "--dir", b_dir.to_str().unwrap(), "--in", first.to_str().unwrap(),
+        "--passphrase", "regress", "--from-device", a_key["device_id"].as_str().unwrap(),
+        "--signed-at", "1300"]);
+    // A completes step 0 after the export; B completes step 1 without step 0, then exports back.
+    ok(&["complete-step", "--dir", a_dir.to_str().unwrap(), "--task", "task-1", "--index", "0", "--at", "1400"]);
+    ok(&["complete-step", "--dir", b_dir.to_str().unwrap(), "--task", "task-1", "--index", "1", "--at", "1500"]);
+    let b_key = key(&b_dir);
+    ok(&[
+        "trust", "--dir", a_dir.to_str().unwrap(),
+        "--device-id", b_key["device_id"].as_str().unwrap(),
+        "--device-pubkey", b_key["device_pubkey"].as_str().unwrap(), "--at", "1600",
+    ]);
+    let second = sandbox.file("b.twpn");
+    ok(&["export", "--dir", b_dir.to_str().unwrap(), "--out", second.to_str().unwrap(), "--passphrase", "regress"]);
+    let (success, output) = node(&[
+        "import", "--dir", a_dir.to_str().unwrap(), "--in", second.to_str().unwrap(),
+        "--passphrase", "regress", "--from-device", b_key["device_id"].as_str().unwrap(),
+        "--signed-at", "1500",
+    ]);
+    assert!(!success, "regressing completed steps must fail: {output}");
+    assert!(output.contains("would regress completed steps"), "unexpected error: {output}");
+
+    let accepted = json(&ok(&[
+        "import", "--dir", a_dir.to_str().unwrap(), "--in", second.to_str().unwrap(),
+        "--passphrase", "regress", "--from-device", b_key["device_id"].as_str().unwrap(),
+        "--signed-at", "1500", "--accept-incoming", "true",
+    ]));
+    assert_eq!(accepted["task_conflicts"], 1);
+}

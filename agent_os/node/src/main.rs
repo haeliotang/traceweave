@@ -425,7 +425,7 @@ fn merge_incoming(
     from_device: &str,
     signed_at: i64,
     accept_incoming: bool,
-) -> NodeResult<(usize, usize, usize)> {
+) -> NodeResult<(usize, usize, usize, usize)> {
     let identity_book = node.state.identity.clone();
     if let Some(book) = identity_book {
         if !book.can_accept_record(from_device, signed_at) {
@@ -440,6 +440,7 @@ fn merge_incoming(
         memories += 1;
     }
     let mut tasks = 0usize;
+    let mut conflicts = 0usize;
     for (task_id, checkpoint) in &incoming.tasks {
         let newer = node
             .state
@@ -448,6 +449,39 @@ fn merge_incoming(
             .map(|local| checkpoint.updated_at > local.updated_at)
             .unwrap_or(true);
         if newer {
+            let regressions: Vec<u32> = node
+                .state
+                .tasks
+                .get(task_id)
+                .map(|local| {
+                    local
+                        .steps
+                        .iter()
+                        .filter(|step| step.status == StepStatus::Completed)
+                        .filter(|step| {
+                            checkpoint
+                                .steps
+                                .iter()
+                                .find(|incoming_step| incoming_step.index == step.index)
+                                .map(|incoming_step| incoming_step.status != StepStatus::Completed)
+                                .unwrap_or(false)
+                        })
+                        .map(|step| step.index)
+                        .collect()
+                })
+                .unwrap_or_default();
+            if !regressions.is_empty() && !accept_incoming {
+                return Err(format!(
+                    "task {task_id} would regress completed steps {:?}; resolve them or pass --accept-incoming true",
+                    regressions
+                ));
+            }
+            if !regressions.is_empty() {
+                node.state
+                    .audit
+                    .append(format!("task-conflict:{task_id}:{regressions:?}").as_bytes());
+                conflicts += 1;
+            }
             if !accept_incoming {
                 if let Some(local) = node.state.tasks.get(task_id) {
                     let pending = local.resume_view().effects_needing_reconciliation;
@@ -479,7 +513,7 @@ fn merge_incoming(
     // Grants are deliberately not imported: history migrates, authority does not.
     let dropped = incoming.grants.len();
     node.state.audit.append(format!("imported:{from_device}").as_bytes());
-    Ok((memories, tasks, dropped))
+    Ok((memories, tasks, dropped, conflicts))
 }
 
 fn security(args: &[&str]) -> NodeResult<String> {
@@ -982,7 +1016,7 @@ fn command_import_sealed(args: &Args) -> NodeResult<String> {
     ensure_handoff_device_active(identity_book.as_ref(), &device_id, signed_at)?;
     let incoming = SubstrateState::from_bytes(&state)
         .map_err(|error| format!("incoming state: {error}"))?;
-    let (memories, tasks, dropped) = merge_incoming(&mut node, &incoming, &device_id, signed_at, args.optional("accept-incoming") == Some("true"))?;
+    let (memories, tasks, dropped, conflicts) = merge_incoming(&mut node, &incoming, &device_id, signed_at, args.optional("accept-incoming") == Some("true"))?;
     node.save()?;
     Ok(serde_json::json!({
         "device_id": device_id,
@@ -991,6 +1025,7 @@ fn command_import_sealed(args: &Args) -> NodeResult<String> {
         "memories_merged": memories,
         "tasks_added": tasks,
         "grants_not_imported": dropped,
+        "task_conflicts": conflicts,
     })
     .to_string())
 }
@@ -2561,7 +2596,7 @@ fn command_merge_state(args: &Args) -> NodeResult<String> {
     let bytes = fs::read(args.get("in")?).map_err(|error| format!("read state: {error}"))?;
     let incoming = SubstrateState::from_bytes(&bytes).map_err(|error| format!("incoming: {error}"))?;
     let from = args.get("from-device")?.to_string();
-    let (memories, tasks, dropped) = merge_incoming(&mut node, &incoming, &from, signed_at, args.optional("accept-incoming") == Some("true"))?;
+    let (memories, tasks, dropped, conflicts) = merge_incoming(&mut node, &incoming, &from, signed_at, args.optional("accept-incoming") == Some("true"))?;
     node.save()?;
     Ok(serde_json::json!({
         "from_device": from,
@@ -2569,6 +2604,7 @@ fn command_merge_state(args: &Args) -> NodeResult<String> {
         "memories_merged": memories,
         "tasks_added": tasks,
         "grants_not_imported": dropped,
+        "task_conflicts": conflicts,
     })
     .to_string())
 }
@@ -2623,7 +2659,7 @@ fn command_import_signed(args: &Args) -> NodeResult<String> {
 
     let incoming = SubstrateState::from_bytes(&state_bytes)
         .map_err(|error| format!("incoming state: {error}"))?;
-    let (memories, tasks, dropped) = merge_incoming(&mut node, &incoming, &device_id, signed_at, args.optional("accept-incoming") == Some("true"))?;
+    let (memories, tasks, dropped, conflicts) = merge_incoming(&mut node, &incoming, &device_id, signed_at, args.optional("accept-incoming") == Some("true"))?;
     node.save()?;
     Ok(serde_json::json!({
         "device_id": device_id,
@@ -2632,6 +2668,7 @@ fn command_import_signed(args: &Args) -> NodeResult<String> {
         "memories_merged": memories,
         "tasks_added": tasks,
         "grants_not_imported": dropped,
+        "task_conflicts": conflicts,
     })
     .to_string())
 }
@@ -2857,7 +2894,7 @@ fn command_import(args: &Args) -> NodeResult<String> {
     let envelope = fs::read(&input).map_err(|error| format!("read {}: {error}", input.display()))?;
     let plaintext = decrypt_any(&passphrase, &envelope)?;
     let incoming = SubstrateState::from_bytes(&plaintext).map_err(|error| format!("incoming state: {error}"))?;
-    let (memories, tasks, dropped_grants) = merge_incoming(&mut node, &incoming, &from_device, signed_at, args.optional("accept-incoming") == Some("true"))?;
+    let (memories, tasks, dropped_grants, conflicts) = merge_incoming(&mut node, &incoming, &from_device, signed_at, args.optional("accept-incoming") == Some("true"))?;
     node.save()?;
     Ok(serde_json::json!({
         "from_device": from_device,
@@ -2865,6 +2902,7 @@ fn command_import(args: &Args) -> NodeResult<String> {
         "memories_merged": memories,
         "tasks_added": tasks,
         "grants_not_imported": dropped_grants,
+        "task_conflicts": conflicts,
     })
     .to_string())
 }

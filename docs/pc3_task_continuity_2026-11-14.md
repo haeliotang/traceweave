@@ -707,3 +707,20 @@ This is a safety gate, not a full three-way merge: accepting discards the local 
 unreconciled effects block the import.
 
 Receipt (local): `agent_os/build/conflict-20261114/receipt.json`.
+
+## Refusing step regressions (2026-11-14)
+
+An import also refuses a newer checkpoint that would un-complete a step the local node already
+completed.
+
+| Check | Result |
+| --- | --- |
+| Import without accept | REFUSED: `task task-1 would regress completed steps [0]…` |
+| Import with `--accept-incoming true` | applied; `task_conflicts: 1` |
+| Task afterwards | `waiting_for_user`, step 0 open, re-authorization required |
+| `verify` | ok (`ab53c806…`) |
+
+Conflict evidence is hashed in the audit chain; the import output reports the count, but no readable
+conflict record is persisted.
+
+Receipt (local): `agent_os/build/regression-20261114/receipt.json`.
