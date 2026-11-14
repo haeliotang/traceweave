@@ -1409,6 +1409,8 @@ fn command_serve(args: &Args) -> NodeResult<String> {
     let port: u16 = args.get("port")?.parse().map_err(|_| "--port must be a number".to_string())?;
     let once = args.optional("once") == Some("true");
     let require_device = args.optional("require-device") == Some("true");
+    let io_timeout: u64 = args.optional("io-timeout-seconds").unwrap_or("10").parse().map_err(|_| "--io-timeout-seconds must be a number".to_string())?;
+    let io_timeout = std::time::Duration::from_secs(io_timeout.max(1));
     let mut challenges: std::collections::HashMap<String, std::time::Instant> = std::collections::HashMap::new();
     let tokens = labeled_tokens(args)?;
     if tokens.is_empty() {
@@ -1422,6 +1424,8 @@ fn command_serve(args: &Args) -> NodeResult<String> {
             Ok(stream) => stream,
             Err(error) => return Err(format!("accept: {error}")),
         };
+        let _ = stream.set_read_timeout(Some(io_timeout));
+        let _ = stream.set_write_timeout(Some(io_timeout));
         let (request_line, headers, body) = match http_read_request(&mut stream) {
             Ok(value) => value,
             Err(_) => continue,

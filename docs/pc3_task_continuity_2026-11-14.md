@@ -1059,3 +1059,18 @@ Challenges are in-memory, single-use and expire after 60s. A bug was found and f
 opened an unused socket before the challenge, blocking the single-threaded server.
 
 Receipt (local): `agent_os/build/signed-challenge-20261114/receipt.json`.
+
+## Serving timeouts (2026-11-14)
+
+`serve --io-timeout-seconds N` (default 10, minimum 1) sets socket read/write timeouts, so a client
+that connects and stalls is dropped instead of blocking the single-threaded server.
+
+| Check | Result |
+| --- | --- |
+| Idle connection held 1.2s | dropped after 1s |
+| `sync-url` afterwards | 1 memory merged |
+| `verify` | ok (`1a26a04a…`) |
+
+`serve` is still single-threaded; concurrency remains future work.
+
+Receipt (local): `agent_os/build/io-timeout-20261114/receipt.json`.

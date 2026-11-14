@@ -27,7 +27,7 @@ traceweave-node export  --dir D --out FILE --passphrase TEXT [--kdf pbkdf2|argon
 traceweave-node import  --dir D --in FILE --passphrase TEXT --from-device ID --signed-at MS
 traceweave-node from-archive --archive PHONE.taos --passphrase TEXT --from-device ID --out STATE.bin
 traceweave-node merge-state  --dir D --in STATE.bin --from-device ID --signed-at MS
-traceweave-node serve    --dir D --port P --token T [--require-device true] (or --token-env NAME / --token-file PATH / --tokens LIST / --tokens-file PATH (label:token)) [--once true] [--seal-passphrase TEXT]
+traceweave-node serve    --dir D --port P --token T [--require-device true] [--io-timeout-seconds N] (or --token-env NAME / --token-file PATH / --tokens LIST / --tokens-file PATH (label:token)) [--once true] [--seal-passphrase TEXT]
 traceweave-node sync-url --dir D --url http://127.0.0.1:P --token T (or --token-env NAME / --token-file PATH / --tokens LIST / --tokens-file PATH (label:token)) [--push true]
 traceweave-node sync     --dir D --mailbox DIR [--passphrase TEXT] [--watch true --interval-seconds N --max-runs N] [--publish true]
 traceweave-node import-signed --dir D --in HANDOFF.twph
