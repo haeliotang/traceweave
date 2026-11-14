@@ -2169,11 +2169,23 @@ fn command_status(args: &Args) -> NodeResult<String> {
     let mut open_steps = 0usize;
     let mut retryable_effects = 0usize;
     let mut effects_needing_reconciliation = 0usize;
-    for task in node.state.tasks.values() {
+    let mut pending_tasks = Vec::new();
+    for (task_id, task) in &node.state.tasks {
         let view = task.resume_view();
         open_steps += view.open_steps.len();
         retryable_effects += view.retryable_effects.len();
         effects_needing_reconciliation += view.effects_needing_reconciliation.len();
+        if !view.open_steps.is_empty()
+            || !view.retryable_effects.is_empty()
+            || !view.effects_needing_reconciliation.is_empty()
+        {
+            pending_tasks.push(serde_json::json!({
+                "task_id": task_id,
+                "open_steps": view.open_steps,
+                "retryable_effects": view.retryable_effects,
+                "effects_needing_reconciliation": view.effects_needing_reconciliation,
+            }));
+        }
     }
     let http_requests = fs::read(node.dir.join("http-audit.json"))
         .ok()
@@ -2189,6 +2201,7 @@ fn command_status(args: &Args) -> NodeResult<String> {
         "open_steps": open_steps,
         "retryable_effects": retryable_effects,
         "effects_needing_reconciliation": effects_needing_reconciliation,
+        "pending_tasks": pending_tasks,
         "tasks": node.state.tasks.len(),
         "policies": node.state.policies,
         "grants": node.state.grants.len(),

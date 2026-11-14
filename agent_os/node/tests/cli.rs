@@ -4457,4 +4457,6 @@ fn status_counts_effects_needing_reconciliation() {
     let status = json(&ok(&["status", "--dir", dir.to_str().unwrap()]));
     assert_eq!(status["effects_needing_reconciliation"], 1);
     assert_eq!(status["retryable_effects"], 0);
+    assert_eq!(status["pending_tasks"][0]["task_id"], "task-1");
+    assert_eq!(status["pending_tasks"][0]["effects_needing_reconciliation"][0], "write-note");
 }
