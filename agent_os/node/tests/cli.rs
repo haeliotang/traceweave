@@ -2261,3 +2261,33 @@ fn android_demo_steps_continue_on_the_node() {
     assert_eq!(json(&ok(&["task", "--dir", dir.to_str().unwrap(), "--task", "task-1"]))["status"], "completed");
     assert_eq!(json(&ok(&["verify", "--dir", dir.to_str().unwrap()]))["ok"], true);
 }
+
+// --- Revocation must also stop sealed and signed handoffs ---
+
+#[test]
+fn revoked_device_cannot_send_sealed_handoffs() {
+    let sandbox = Sandbox::new("revoked-sealed");
+    let node_dir = sandbox.dir("node");
+    init(&node_dir, "1000");
+    ok(&[
+        "trust", "--dir", node_dir.to_str().unwrap(),
+        "--device-id", "android-1", "--device-pubkey", &hex(&fake_device_spki(9)), "--at", "2000",
+    ]);
+    let state = portable_state_with_memory("mem-1", "sealed before revocation");
+    let sealed = sandbox.file("sealed.twph");
+    std::fs::write(&sealed, make_sealed_handoff(9, "sealed-pass", 4000, &state)).unwrap();
+    ok(&[
+        "import-sealed", "--dir", node_dir.to_str().unwrap(), "--in", sealed.to_str().unwrap(),
+        "--passphrase", "sealed-pass",
+    ]);
+    ok(&[
+        "revoke", "--dir", node_dir.to_str().unwrap(), "--device-id", "android-1",
+        "--reason", "lost", "--at", "5000",
+    ]);
+    let (success, output) = node(&[
+        "import-sealed", "--dir", node_dir.to_str().unwrap(), "--in", sealed.to_str().unwrap(),
+        "--passphrase", "sealed-pass",
+    ]);
+    assert!(!success, "revoked device must not contribute: {output}");
+    assert!(output.contains("revoked"), "unexpected error: {output}");
+}

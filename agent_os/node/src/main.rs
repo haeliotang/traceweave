@@ -28,7 +28,7 @@ use p256::pkcs8::EncodePublicKey;
 use sha2::{Digest, Sha256};
 use traceweave_portable::{
     fingerprint, authorize, CheckpointStep, Clock, Decision, DeviceEnrollment, DeviceRevocation,
-    EffectOutcome, Grant, GrantRequest, IdentityBook, StepStatus, SubstrateState, TaskCheckpoint,
+    EffectOutcome, Grant, GrantRequest, IdentityBook, StepStatus, SubstrateState, TaskCheckpoint, Trust,
     Version, IDENTITY_FORMAT_VERSION,
 };
 
@@ -797,6 +797,17 @@ fn current_identity_book(node: &Node) -> NodeResult<IdentityBook> {
         .ok_or_else(|| "state has no identity book; run init".to_string())
 }
 
+fn ensure_handoff_device_active(book: Option<&IdentityBook>, device_id: &str) -> NodeResult<()> {
+    let book = book.ok_or("handoff device has no identity book")?;
+    match book.trust(device_id) {
+        Trust::Active => Ok(()),
+        Trust::Revoked { revoked_at } => Err(format!(
+            "handoff device is revoked at {revoked_at}: {device_id}"
+        )),
+        Trust::Unknown => Err(format!("handoff device is not trusted: {device_id}")),
+    }
+}
+
 fn set_book(node: &mut Node, book: IdentityBook) {
     node.state.set_identity(book);
 }
@@ -934,6 +945,7 @@ fn command_import_sealed(args: &Args) -> NodeResult<String> {
         .and_then(|book| book.device_for_fingerprint(&device_fingerprint))
         .map(|entry| entry.device_id.clone())
         .ok_or_else(|| format!("handoff device is not enrolled: {}", hex_encode(&device_fingerprint)))?;
+    ensure_handoff_device_active(identity_book.as_ref(), &device_id)?;
     let incoming = SubstrateState::from_bytes(&state)
         .map_err(|error| format!("incoming state: {error}"))?;
     let (memories, tasks, dropped) = merge_incoming(&mut node, &incoming, &device_id, signed_at)?;
@@ -2380,6 +2392,7 @@ fn command_import_signed(args: &Args) -> NodeResult<String> {
         .and_then(|book| book.device_for_fingerprint(&device_fingerprint))
         .map(|entry| entry.device_id.clone())
         .ok_or_else(|| format!("handoff device is not enrolled: {}", hex_encode(&device_fingerprint)))?;
+    ensure_handoff_device_active(identity_book.as_ref(), &device_id)?;
 
     let incoming = SubstrateState::from_bytes(&state_bytes)
         .map_err(|error| format!("incoming state: {error}"))?;

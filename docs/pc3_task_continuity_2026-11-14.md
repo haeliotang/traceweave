@@ -395,3 +395,22 @@ the step payload and record a digest as evidence; they do not reproduce Android'
 inference.
 
 Receipt (local): `agent_os/build/pc3-android-continue-20261114/receipt.json`.
+
+## Revocation after continuation (2026-11-14)
+
+Starting from the v9 Android tasks, the Mac continued both tasks to `completed`, then revoked
+`android-production` (at 1794614600000, after enrollment).
+
+| Check | Result |
+| --- | --- |
+| Re-import the same sealed handoff | **REFUSED**: `handoff device is revoked at 1794614600000: android-production` |
+| Local work after revocation | allowed (new memory, new task) |
+| `verify` | ok (`2e4a25b0…`) |
+
+**Fixed gap:** `import-signed`/`import-sealed` previously checked only enrollment; they now require
+`Trust::Active`. A regression test covers signed/sealed imports from a revoked device.
+
+**Propagation:** exporting to a fresh node does not copy the revocation; each node keeps its own
+identity book (`history migrates, authority does not`), so revocation must be repeated per node.
+
+Receipt (local): `agent_os/build/pc2-revoke-e2e-20261114/receipt.json`.
