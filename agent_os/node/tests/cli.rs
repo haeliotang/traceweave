@@ -4030,3 +4030,31 @@ fn serve_caps_concurrent_connections() {
     let _ = child.kill();
     let _ = child.wait();
 }
+
+// --- Recovery can adopt a signed handoff, not only an encrypted envelope ---
+
+#[test]
+fn recovery_accepts_a_signed_handoff() {
+    let sandbox = Sandbox::new("recover-handoff");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    let secret = "recovery-secret-for-handoff-test";
+    ok(&["init", "--dir", a_dir.to_str().unwrap(), "--at", "1000", "--recovery-secret", secret]);
+    ok(&["add-memory", "--dir", a_dir.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "recover me", "--at", "1100"]);
+    let handoff = sandbox.file("a.twph");
+    ok(&["sign-handoff", "--dir", a_dir.to_str().unwrap(), "--out", handoff.to_str().unwrap(),
+        "--at", "1200"]);
+    ok(&["init", "--dir", b_dir.to_str().unwrap(), "--at", "2000", "--recovery-secret", secret]);
+    let recovered = json(&ok(&["recover", "--dir", b_dir.to_str().unwrap(),
+        "--in", handoff.to_str().unwrap(), "--revoke-others", "true", "--at", "3000"]));
+    assert_eq!(recovered["memories"], 1);
+    assert_eq!(recovered["devices_revoked"], 1);
+    let late = sandbox.file("a-late.twph");
+    ok(&["sign-handoff", "--dir", a_dir.to_str().unwrap(), "--out", late.to_str().unwrap(),
+        "--at", "4000"]);
+    let (success, output) = node(&["import-signed", "--dir", b_dir.to_str().unwrap(),
+        "--in", late.to_str().unwrap()]);
+    assert!(!success, "post-recovery handoff must be refused: {output}");
+    assert!(output.contains("revoked"), "unexpected error: {output}");
+}

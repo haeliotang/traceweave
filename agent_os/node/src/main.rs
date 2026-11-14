@@ -968,7 +968,18 @@ fn command_recover(args: &Args) -> NodeResult<String> {
     let mut node = Node::open(Path::new(args.get("dir")?))?;
     let at = now_millis(args)?;
     let bytes = fs::read(args.get("in")?).map_err(|error| format!("read backup: {error}"))?;
-    let plaintext = decrypt_any(&require_passphrase(args)?, &bytes)?;
+    let sealed = bytes.len() >= 5
+        && (&bytes[..5] == SEALED_HANDOFF_MAGIC || &bytes[..5] == SEALED_ARGON2_MAGIC);
+    let signed_plain = bytes.len() >= 5 && &bytes[..5] == HANDOFF_MAGIC;
+    let (plaintext, _signed_by) = if sealed {
+        let (spki, _at, state) = open_sealed_handoff(&bytes, &require_passphrase(args)?)?;
+        (state, Some(spki))
+    } else if signed_plain {
+        let (spki, _at, state) = open_signed_handoff(&bytes)?;
+        (state, Some(spki))
+    } else {
+        (decrypt_any(&require_passphrase(args)?, &bytes)?, None)
+    };
     let incoming = SubstrateState::from_bytes(&plaintext).map_err(|error| format!("backup state: {error}"))?;
     let revoke_others = args.optional("revoke-others") == Some("true");
     let (memories, tasks, revoked) = adopt_recovered_state(&mut node, incoming, revoke_others, at)?;

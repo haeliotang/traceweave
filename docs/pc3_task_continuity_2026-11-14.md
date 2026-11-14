@@ -1288,3 +1288,19 @@ freed when its connection finishes or times out.
 The cap is per process and not a queue; idle connections hold a slot until timeout.
 
 Receipt (local): `agent_os/build/conn-cap-20261114/receipt.json`.
+
+## Recovery from handoffs (2026-11-14)
+
+`recover` now accepts `TWPH1`/`TWPH2`/`TWPH3` handoffs in addition to `TWPN` envelopes: it verifies
+the handoff signature, checks the personal root, then adopts the state (dropping grants).
+
+| Check | Result |
+| --- | --- |
+| Recover from signed handoff | memories 1, grants 0, revoked 1 |
+| A's later handoff | REFUSED (`revoked at …`) |
+| `verify` | ok (`bf07d1fd…`) |
+
+The recovery secret must derive the same identity root; handoff recovery uses plaintext state for
+`TWPH1`.
+
+Receipt (local): `agent_os/build/recover-handoff-20261114/receipt.json`.
