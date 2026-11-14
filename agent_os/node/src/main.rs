@@ -1603,6 +1603,9 @@ fn append_http_audit(dir: &Path, label: &str, method: &str, path: &str, remote: 
     } else {
         Vec::new()
     };
+    let state_audit_head = Node::open_readonly(dir)
+        .ok()
+        .and_then(|node| node.state.audit.entries().last().map(|entry| hex_encode(&entry.hash)));
     records.push(serde_json::json!({
         "at": serve_now(),
         "token_label": label,
@@ -1610,6 +1613,7 @@ fn append_http_audit(dir: &Path, label: &str, method: &str, path: &str, remote: 
         "path": path,
         "remote": remote,
         "body_sha256": body_sha256,
+        "state_audit_head": state_audit_head,
     }));
     let _ = write_atomic(&audit_path, &serde_json::to_vec_pretty(&records).unwrap_or_default());
 }

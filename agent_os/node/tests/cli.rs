@@ -3634,6 +3634,7 @@ fn serve_audits_token_labels() {
         serde_json::from_slice(&std::fs::read(a_dir.join("http-audit.json")).unwrap()).unwrap();
     assert_eq!(audit[0]["token_label"], "phone");
     assert_eq!(audit[0]["path"], "/handoff");
+    assert_eq!(audit[0]["state_audit_head"].as_str().unwrap().len(), 64);
     let query = json(&ok(&["audit-http", "--dir", a_dir.to_str().unwrap()]));
     assert_eq!(query["count"], 1);
     assert_eq!(query["per_label"]["phone"], 1);
@@ -4977,6 +4978,7 @@ fn handoff_get_does_not_advance_the_audit_head() {
     let audit: serde_json::Value =
         serde_json::from_slice(&std::fs::read(dir.join("http-audit.json")).unwrap()).unwrap();
     assert_eq!(audit[0]["path"], "/handoff");
+    assert_eq!(audit[0]["state_audit_head"].as_str().unwrap().len(), 64);
     let _ = child.kill();
     let _ = child.wait();
 }
