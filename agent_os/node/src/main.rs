@@ -1841,7 +1841,11 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
     let status_line = header.lines().next().unwrap_or("");
     let body = &response[split + 4..];
     if !status_line.starts_with("HTTP/1.1 200") && !status_line.starts_with("HTTP/1.0 200") {
-        let detail = String::from_utf8_lossy(body);
+        let raw = String::from_utf8_lossy(body);
+        let detail = serde_json::from_str::<serde_json::Value>(&raw)
+            .ok()
+            .and_then(|value| value["error"].as_str().map(str::to_string))
+            .unwrap_or_else(|| raw.trim().to_string());
         return Err(format!("handoff request rejected: {status_line}: {detail}"));
     }
     let imported = import_handoff_bytes(&mut node, body, passphrase, args.optional("accept-incoming") == Some("true"))?;

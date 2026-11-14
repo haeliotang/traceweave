@@ -4145,6 +4145,8 @@ fn sync_url_reports_http_errors() {
     assert!(!success, "wrong token must fail: {output}");
     assert!(output.contains("handoff request rejected"), "unexpected error: {output}");
     assert!(output.contains("401"), "unexpected error: {output}");
+    assert!(output.contains("unauthorized"), "unexpected error: {output}");
+    assert!(!output.contains("{\"error\""), "error body should be unwrapped: {output}");
     let _ = child.kill();
     let _ = child.wait();
 }

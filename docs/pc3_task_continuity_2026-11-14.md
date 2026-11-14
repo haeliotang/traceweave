@@ -1356,7 +1356,7 @@ Receipt (local): `agent_os/build/sealed-push-20261114/receipt.json`.
 
 | Check | Result |
 | --- | --- |
-| Wrong bearer token | `HTTP/1.1 401 Unauthorized` reported |
+| Wrong bearer token | `handoff request rejected: HTTP/1.1 401 Unauthorized: unauthorized` |
 | `verify` | ok (`b28b52c1…`) |
 
 Only 200 is treated as success.
