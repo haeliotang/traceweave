@@ -33,7 +33,7 @@ For a one-page orientation, see the [phase summary](portable_substrate_phase_sum
 
 | Item | Status | Evidence |
 | --- | --- | --- |
-| headless node binary | done | `agent_os/node`, 119 tests |
+| headless node binary | done | `agent_os/node`, 121 tests |
 | device key signing (file / Keychain / agent / Secret Service) | done | `key`, `sign-handoff`, `seal-handoff` |
 | encrypted state envelopes (`TWPN1/2`) | done | `export --kdf argon2` |
 | signed / sealed handoffs (`TWPH1/2/3`) | done | `sign-handoff`, `seal-handoff`, `import-*` |
@@ -99,7 +99,8 @@ Each gap has a stable id for cross-references.
 
 - **G1** Android `TWPH3`; Argon2id is not implemented in the Android exporter.
 - **G2** Android does not emit canonical conflict records or adapter/model allowlists.
-- **G3** No TLS or remote transport design; HTTP is loopback research code.
+- **G3** Loopback HTTP plus a signed-message TRPT/1 prototype (`trpt-pull`, `POST /trpt/handoff`);
+  no TLS, no channel binding, no remote deployment.
 - **G4** Cross-process locking is advisory `flock` and Unix-only; `--max-connections` (default 32)
   bounds serving threads but each connection is still blocking.
 - **G5** Secure Enclave keys remain blocked by entitlement, so the host uses software or

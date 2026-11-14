@@ -1571,6 +1571,7 @@ struct ServeConfig {
     max_body: usize,
     io_timeout: std::time::Duration,
     max_connections: usize,
+    trpt: bool,
 }
 
 const HANDOFF_FUTURE_SKEW_MS: i64 = 120_000;
@@ -1627,10 +1628,116 @@ fn record_handoff_audit(cfg: &ServeConfig, label: &str, method: &str, remote: &s
     append_http_audit(&cfg.dir, label, method, "/handoff", remote, body_digest.as_deref());
 }
 
+
+const TRPT_VERSION: u64 = 1;
+const TRPT_REQUEST_DOMAIN: &[u8] = b"traceweave-trpt-request-v1";
+const TRPT_RESPONSE_DOMAIN: &[u8] = b"traceweave-trpt-response-v1";
+const TRPT_CHANNEL_BINDING: &str = "loopback-no-tls";
+
+fn trpt_require_str<'a>(value: &'a serde_json::Value, key: &str) -> Result<&'a str, String> {
+    value
+        .get(key)
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| format!("trpt envelope is missing {key}"))
+}
+
+fn trpt_canonical(value: &serde_json::Value) -> Result<Vec<u8>, String> {
+    serde_json::to_vec(value).map_err(|error| format!("trpt canonical: {error}"))
+}
+
+fn trpt_signed_fields(fields: serde_json::Value, domain: &[u8], key: &NodeKey) -> Result<serde_json::Value, String> {
+    let message = [domain, &trpt_canonical(&fields)?].concat();
+    let signature = key.sign(&message)?;
+    let mut object = fields.as_object().cloned().ok_or("trpt fields must be an object")?;
+    object.insert("signature".to_string(), serde_json::Value::String(hex_encode(&signature)));
+    Ok(serde_json::Value::Object(object))
+}
+
+fn trpt_verify_fields(
+    spki: &[u8],
+    domain: &[u8],
+    value: &serde_json::Value,
+    signature_hex: &str,
+) -> Result<(), String> {
+    let mut unsigned = value.as_object().cloned().ok_or("trpt envelope must be an object")?;
+    unsigned.remove("signature");
+    let message = [domain, &trpt_canonical(&serde_json::Value::Object(unsigned))?].concat();
+    if !verify_der(spki, &message, &hex_decode(signature_hex)?) {
+        return Err("trpt signature does not verify".to_string());
+    }
+    Ok(())
+}
+
+/// Server side of the TRPT/1 message layer. Transport confidentiality is intentionally not part of
+/// this prototype (loopback only); the channel binding is a fixed placeholder.
+fn trpt_handle_request(
+    node: &Node,
+    body: &[u8],
+    nonces: &mut std::collections::HashMap<String, std::time::Instant>,
+) -> Result<String, String> {
+    let value: serde_json::Value =
+        serde_json::from_slice(body).map_err(|error| format!("trpt request: {error}"))?;
+    let signature = trpt_require_str(&value, "signature")?.to_string();
+    if value.get("version").and_then(serde_json::Value::as_u64) != Some(TRPT_VERSION) {
+        return Err("unsupported trpt version".to_string());
+    }
+    if trpt_require_str(&value, "method")? != "POST" || trpt_require_str(&value, "path")? != "/trpt/handoff" {
+        return Err("trpt request targets the wrong endpoint".to_string());
+    }
+    if trpt_require_str(&value, "channel_binding")? != TRPT_CHANNEL_BINDING {
+        return Err("trpt channel binding mismatch".to_string());
+    }
+    let expected_body = hex_encode(&Sha256::digest(b""));
+    if trpt_require_str(&value, "body_sha256")? != expected_body {
+        return Err("trpt body digest mismatch".to_string());
+    }
+    let timestamp = value
+        .get("timestamp_ms")
+        .and_then(serde_json::Value::as_i64)
+        .ok_or("trpt envelope is missing timestamp_ms")?;
+    let now = serve_now();
+    if (now - timestamp).abs() > HANDOFF_FUTURE_SKEW_MS {
+        return Err(format!("trpt timestamp outside the window: {timestamp} vs {now}"));
+    }
+    let nonce = trpt_require_str(&value, "nonce")?.to_string();
+    if nonce.len() != 32 || !nonce.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err("trpt nonce must be 32 hex characters".to_string());
+    }
+    if nonces.contains_key(&nonce) {
+        return Err("trpt nonce replay".to_string());
+    }
+    let spki = hex_decode(trpt_require_str(&value, "signer_spki")?)?;
+    let fingerprint = fingerprint(&spki);
+    let book = node.state.identity.as_ref().ok_or("node has no identity book")?;
+    let device_id = book
+        .device_for_fingerprint(&fingerprint)
+        .map(|entry| entry.device_id.clone())
+        .ok_or_else(|| format!("trpt signer is not enrolled: {}", hex_encode(&fingerprint)))?;
+    ensure_handoff_device_active(Some(book), &device_id, timestamp)?;
+    trpt_verify_fields(&spki, TRPT_REQUEST_DOMAIN, &value, &signature)?;
+    nonces.retain(|_, at| at.elapsed().as_secs() < 600);
+    nonces.insert(nonce.clone(), std::time::Instant::now());
+
+    let handoff = signed_handoff_bytes(node, serve_now())?;
+    let body_sha256 = hex_encode(&Sha256::digest(&handoff));
+    let fields = serde_json::json!({
+        "version": TRPT_VERSION,
+        "status": 200,
+        "request_nonce": nonce,
+        "body_sha256": body_sha256,
+        "body_hex": hex_encode(&handoff),
+        "state_audit_head": node.state.audit.entries().last().map(|entry| hex_encode(&entry.hash)).unwrap_or_else(|| "0".repeat(64)),
+        "server_spki": hex_encode(&node.device.public_der()),
+    });
+    let response = trpt_signed_fields(fields, TRPT_RESPONSE_DOMAIN, &node.device)?;
+    Ok(response.to_string())
+}
+
 fn handle_http_connection(
     mut stream: std::net::TcpStream,
     cfg: &ServeConfig,
     challenges: &std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>>,
+    trpt_nonces: &std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>>,
     node_lock: &std::sync::Arc<std::sync::Mutex<()>>,
 ) -> NodeResult<()> {
     let remote = stream
@@ -1670,15 +1777,30 @@ fn handle_http_connection(
                 .then(|| (label.clone(), device.clone()))
         })
     });
-    if !authorized {
-        let _ = http_write_response(&mut stream, "401 Unauthorized", "application/json", b"{\"error\":\"unauthorized\"}");
-        return Ok(());
-    }
     let mut parts = request_line.split_whitespace();
     let method = parts.next().unwrap_or("").to_string();
     let path = parts.next().unwrap_or("").to_string();
+    let trpt_request = cfg.trpt && method == "POST" && path == "/trpt/handoff";
+    if !authorized && !trpt_request {
+        let _ = http_write_response(&mut stream, "401 Unauthorized", "application/json", b"{\"error\":\"unauthorized\"}");
+        return Ok(());
+    }
     let label = matched.as_ref().map(|(label, _)| label.clone());
     match (method.as_str(), path.as_str()) {
+        ("POST", "/trpt/handoff") if cfg.trpt => {
+            let _guard = node_lock.lock().map_err(|_| "node lock poisoned".to_string())?;
+            let node = Node::open_unlocked(&cfg.dir)?;
+            let mut nonces = trpt_nonces.lock().map_err(|_| "trpt nonce lock poisoned".to_string())?;
+            match trpt_handle_request(&node, &body, &mut nonces) {
+                Ok(response) => {
+                    let _ = http_write_response(&mut stream, "200 OK", "application/json", response.as_bytes());
+                }
+                Err(error) => {
+                    let value = serde_json::json!({"error": error}).to_string();
+                    let _ = http_write_response(&mut stream, "403 Forbidden", "application/json", value.as_bytes());
+                }
+            }
+        }
         ("GET", "/challenge") => {
             let nonce = hex_encode(&random_bytes::<32>()?);
             challenges
@@ -1925,11 +2047,13 @@ fn command_serve(args: &Args) -> NodeResult<String> {
         max_body,
         io_timeout: std::time::Duration::from_secs(io_timeout_seconds.max(1)),
         max_connections: max_connections.max(1),
+        trpt: args.optional("trpt") == Some("true"),
     };
     let _node_lock_file = lock_node_directory(&cfg.dir)?;
     let listener = TcpListener::bind(("127.0.0.1", port)).map_err(|error| format!("bind: {error}"))?;
     let local = listener.local_addr().map_err(|error| format!("addr: {error}"))?;
     let challenges = Arc::new(Mutex::new(std::collections::HashMap::new()));
+    let trpt_nonces = Arc::new(Mutex::new(std::collections::HashMap::new()));
     let node_lock = Arc::new(Mutex::new(()));
     let active = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let mut served = 0usize;
@@ -1940,7 +2064,7 @@ fn command_serve(args: &Args) -> NodeResult<String> {
         };
         served += 1;
         if once {
-            let _ = handle_http_connection(stream, &cfg, &challenges, &node_lock);
+            let _ = handle_http_connection(stream, &cfg, &challenges, &trpt_nonces, &node_lock);
             break;
         }
         if active.load(std::sync::atomic::Ordering::SeqCst) >= cfg.max_connections {
@@ -1951,14 +2075,115 @@ fn command_serve(args: &Args) -> NodeResult<String> {
         active.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let cfg = cfg.clone();
         let challenges = Arc::clone(&challenges);
+        let trpt_nonces = Arc::clone(&trpt_nonces);
         let node_lock = Arc::clone(&node_lock);
         let active_thread = Arc::clone(&active);
         std::thread::spawn(move || {
-            let _ = handle_http_connection(stream, &cfg, &challenges, &node_lock);
+            let _ = handle_http_connection(stream, &cfg, &challenges, &trpt_nonces, &node_lock);
             active_thread.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
         });
     }
     Ok(serde_json::json!({"served": served, "port": local.port()}).to_string())
+}
+
+
+fn command_trpt_pull(args: &Args) -> NodeResult<String> {
+    use std::io::{Read, Write};
+    let mut node = Node::open(Path::new(args.get("dir")?))?;
+    let endpoint = args
+        .get("url")?
+        .strip_prefix("http://")
+        .ok_or("--url must be http://host:port (TRPT/1 prototype is loopback only)")?;
+    let (host, port) = endpoint.rsplit_once(':').ok_or("--url must include a port")?;
+    let port: u16 = port.parse().map_err(|_| "--url port must be a number".to_string())?;
+    let expected_server = hex_decode(args.get("expected-device-pubkey")?)?;
+    let nonce = hex_encode(&random_bytes::<16>()?);
+    let timestamp = now_millis(args)?;
+    let fields = serde_json::json!({
+        "version": TRPT_VERSION,
+        "method": "POST",
+        "path": "/trpt/handoff",
+        "body_sha256": hex_encode(&Sha256::digest(b"")),
+        "channel_binding": TRPT_CHANNEL_BINDING,
+        "nonce": nonce,
+        "timestamp_ms": timestamp,
+        "signer_spki": hex_encode(&node.device.public_der()),
+    });
+    let request = trpt_signed_fields(fields, TRPT_REQUEST_DOMAIN, &node.device)?;
+    let body = serde_json::to_vec(&request).map_err(|error| format!("trpt request: {error}"))?;
+    let mut stream = std::net::TcpStream::connect((host, port)).map_err(|error| format!("connect: {error}"))?;
+    stream.set_read_timeout(Some(std::time::Duration::from_secs(30))).ok();
+    let request_line = format!(
+        "POST /trpt/handoff HTTP/1.1\r\nHost: {host}:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    stream.write_all(request_line.as_bytes()).map_err(|error| format!("send: {error}"))?;
+    stream.write_all(&body).map_err(|error| format!("send body: {error}"))?;
+    let mut response = Vec::new();
+    stream.read_to_end(&mut response).map_err(|error| format!("read: {error}"))?;
+    let split = response.windows(4).position(|window| window == b"\r\n\r\n").ok_or("bad trpt response")?;
+    let header = String::from_utf8_lossy(&response[..split]).to_string();
+    let status_line = header.lines().next().unwrap_or("");
+    let response_body = &response[split + 4..];
+    if !status_line.starts_with("HTTP/1.1 200") && !status_line.starts_with("HTTP/1.0 200") {
+        let raw = String::from_utf8_lossy(response_body);
+        let detail = serde_json::from_str::<serde_json::Value>(&raw)
+            .ok()
+            .and_then(|value| value["error"].as_str().map(str::to_string))
+            .unwrap_or_else(|| raw.trim().to_string());
+        return Err(format!("trpt request rejected: {status_line}: {detail}"));
+    }
+    let value: serde_json::Value =
+        serde_json::from_slice(response_body).map_err(|error| format!("trpt response: {error}"))?;
+    if value.get("version").and_then(serde_json::Value::as_u64) != Some(TRPT_VERSION) {
+        return Err("unsupported trpt response version".to_string());
+    }
+    if value.get("status").and_then(serde_json::Value::as_u64) != Some(200) {
+        return Err("trpt response status is not 200".to_string());
+    }
+    if trpt_require_str(&value, "request_nonce")? != nonce {
+        return Err("trpt response does not echo the request nonce".to_string());
+    }
+    let handoff = hex_decode(trpt_require_str(&value, "body_hex")?)?;
+    if trpt_require_str(&value, "body_sha256")? != hex_encode(&Sha256::digest(&handoff)) {
+        return Err("trpt response body digest mismatch".to_string());
+    }
+    if hex_decode(trpt_require_str(&value, "server_spki")?)? != expected_server {
+        return Err("trpt server key mismatch".to_string());
+    }
+    trpt_verify_fields(
+        &expected_server,
+        TRPT_RESPONSE_DOMAIN,
+        &value,
+        trpt_require_str(&value, "signature")?,
+    )?;
+    let expected_head = args.optional("expected-audit-head");
+    let expected_identity = args.optional("expected-identity");
+    let expected_policies = args.optional("expected-policies-sha256");
+    let expected_device_pubkey = hex_encode(&expected_server);
+    let imported = import_handoff_bytes(
+        &mut node,
+        &handoff,
+        None,
+        args.optional("accept-incoming") == Some("true"),
+        args.optional("expected-device-id"),
+        Some(&expected_device_pubkey),
+        expected_head,
+        expected_identity,
+        args.optional("max-age-ms"),
+        expected_policies,
+    )?;
+    Ok(serde_json::json!({
+        "imported": imported,
+        "trpt": {
+            "version": TRPT_VERSION,
+            "channel_binding": TRPT_CHANNEL_BINDING,
+            "request_nonce": nonce,
+            "server_spki": hex_encode(&expected_server),
+            "state_audit_head": value["state_audit_head"],
+        }
+    })
+    .to_string())
 }
 
 fn command_sync_url(args: &Args) -> NodeResult<String> {
@@ -5028,6 +5253,7 @@ fn run(args: Args) -> NodeResult<String> {
         "import-sealed" => command_import_sealed(&args),
         "seal-handoff" => command_seal_handoff(&args),
         "sync" => command_sync(&args),
+        "trpt-pull" => command_trpt_pull(&args),
         "sync-url" => command_sync_url(&args),
         "serve" => command_serve(&args),
         "sign-handoff" => command_sign_handoff(&args),

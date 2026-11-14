@@ -5287,3 +5287,70 @@ fn import_sealed_checks_the_state_hash() {
         "--expected-state-sha256", &digest]));
     assert_eq!(imported["memories_merged"], 1);
 }
+
+// --- TRPT/1 message layer over loopback: signed request, signed response ---
+
+#[test]
+fn trpt_pull_imports_over_signed_messages() {
+    let sandbox = Sandbox::new("trpt-pull");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&["add-memory", "--dir", a_dir.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "trpt memory", "--at", "1200"]);
+    let a_key = key(&a_dir);
+    let b_key = key(&b_dir);
+    let a_pub = a_key["device_pubkey"].as_str().unwrap().to_string();
+    let b_pub = b_key["device_pubkey"].as_str().unwrap().to_string();
+    ok(&["trust", "--dir", a_dir.to_str().unwrap(), "--device-id",
+        b_key["device_id"].as_str().unwrap(), "--device-pubkey", &b_pub, "--at", "1300"]);
+    ok(&["trust", "--dir", b_dir.to_str().unwrap(), "--device-id",
+        a_key["device_id"].as_str().unwrap(), "--device-pubkey", &a_pub, "--at", "1400"]);
+    let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
+        .args(["serve", "--dir", a_dir.to_str().unwrap(), "--port", &port.to_string(),
+            "--tokens", "client:token-trpt-123456", "--trpt", "true"])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let pulled = json(&ok(&["trpt-pull", "--dir", b_dir.to_str().unwrap(),
+        "--url", &format!("http://127.0.0.1:{port}"),
+        "--expected-device-pubkey", &a_pub]));
+    assert_eq!(pulled["imported"]["memories_merged"], 1);
+    assert_eq!(pulled["trpt"]["version"], 1);
+    assert_eq!(pulled["trpt"]["channel_binding"], "loopback-no-tls");
+    let shown = json(&ok(&["show", "--dir", b_dir.to_str().unwrap()]));
+    assert_eq!(shown["memories"], 1);
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+#[test]
+fn trpt_pull_refuses_an_unenrolled_signer() {
+    let sandbox = Sandbox::new("trpt-unenrolled");
+    let a_dir = sandbox.dir("a");
+    let c_dir = sandbox.dir("c");
+    init(&a_dir, "1000");
+    init(&c_dir, "1100");
+    let a_key = key(&a_dir);
+    let a_pub = a_key["device_pubkey"].as_str().unwrap().to_string();
+    let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
+        .args(["serve", "--dir", a_dir.to_str().unwrap(), "--port", &port.to_string(),
+            "--tokens", "client:token-trpt-123456", "--trpt", "true"])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let (success, output) = node(&["trpt-pull", "--dir", c_dir.to_str().unwrap(),
+        "--url", &format!("http://127.0.0.1:{port}"),
+        "--expected-device-pubkey", &a_pub]);
+    assert!(!success);
+    assert!(output.contains("not enrolled"), "unexpected: {output}");
+    let _ = child.kill();
+    let _ = child.wait();
+}

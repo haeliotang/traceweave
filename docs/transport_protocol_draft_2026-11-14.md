@@ -1,7 +1,18 @@
 # Transport protocol draft: TRPT/1
 
-Status: draft only, no code. It follows [the transport threat model](transport_threat_model_2026-11-14.md)
-and is not part of the frozen 0.1.5 transport.
+Status: **message layer prototype implemented** (`trpt-pull` + `POST /trpt/handoff`), with explicit
+deviations from this draft:
+
+- no TLS and no channel binding: `channel_binding` is the fixed placeholder `loopback-no-tls`, so the
+  prototype is loopback-only and does not provide confidentiality or MITM protection;
+- requests and responses are signed (`traceweave-trpt-request-v1` /
+  `traceweave-trpt-response-v1`), nonces are replay-checked in memory, timestamps are bounded, and
+  the request signer must be enrolled and active;
+- the response carries the handoff in `body_hex` and is verified against a pinned server key.
+
+The rest of this document is the target design, not the current code. It follows
+[the transport threat model](transport_threat_model_2026-11-14.md) and is not part of the frozen 0.1.5
+transport.
 
 ## 1. Transport and identity
 
