@@ -51,8 +51,10 @@ also carries the state audit head observed when it was written.
    frozen 0.1.5 database schema. The wire format, provider choice, test plan and rollout are in
    [the Android TWPH3 plan](android_twph3_plan_2026-11-14.md). This is the largest remaining parity
    gap.
-2. **Android conflict and policy export** (G2): emit canonical conflict records and allowlist
-   policies so Android-originated states round-trip without lossy conversion.
+2. **Android conflict and policy export** (G2): policies are implementable on the branch with a
+   `policies` table and exporter change; memory candidates are *not* v5 task conflicts, so conflict
+   export needs a product decision. See
+   [the G2 plan](android_conflict_policy_export_plan_2026-11-14.md).
 3. **Transport hardening design** (G3): the threat model is written in
    [the transport threat model](transport_threat_model_2026-11-14.md); the next step is a protocol
    draft, not code. TLS/Noise with device-key mutual auth, channel binding, replay windows and token
