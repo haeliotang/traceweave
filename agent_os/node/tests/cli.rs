@@ -3400,6 +3400,7 @@ fn sync_url_pulls_a_handoff() {
     let imported = json(&ok(&["sync-url", "--dir", b_dir.to_str().unwrap(),
         "--url", &format!("http://127.0.0.1:{port}")]));
     assert_eq!(imported["imported"]["memories_merged"], 1);
+    assert_eq!(imported["protocol_checked"], false);
     server.join().unwrap();
     assert_eq!(json(&ok(&["show", "--dir", b_dir.to_str().unwrap()]))["memories"], 1);
 }
@@ -3440,6 +3441,7 @@ fn sync_url_pulls_a_sealed_handoff() {
     let imported = json(&ok(&["sync-url", "--dir", b_dir.to_str().unwrap(),
         "--url", &format!("http://127.0.0.1:{port}"), "--passphrase", "sealed-http-pass"]));
     assert_eq!(imported["imported"]["memories_merged"], 1);
+    assert_eq!(imported["protocol_checked"], false);
     server.join().unwrap();
     assert_eq!(json(&ok(&["show", "--dir", b_dir.to_str().unwrap()]))["memories"], 1);
 }

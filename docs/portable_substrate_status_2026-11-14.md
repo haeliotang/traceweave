@@ -104,7 +104,8 @@ Each gap has a stable id for cross-references.
 - **G6** Proof 1 still requires two physical Android devices.
 - **G7** `/handoff` audit events are recorded after the handoff is built, so the served head
   reflects the pre-request chain.
-- **G8** `--check-protocol` is opt-in; there is no automatic fallback for peers that predate it.
+- **G8** `--check-protocol` is opt-in: legacy single-shot peers may not answer `/protocol`, so a
+  default check would add a request they do not expect. With the flag, a non-JSON answer is an error.
 - **G9** Pin files are unsigned JSON; validation checks shape, not authenticity.
 - **G10** `policies_sha256` covers the boolean policy map only, not allowlists stored elsewhere.
 

@@ -195,6 +195,7 @@ and cross-checked again inside the handoff import.
 | `handoff too old` / `signed in the future` | `--max-age-ms` or the 2-minute skew guard rejected it | adjust the bound or the peer clock |
 | `unknown pin key` / `pin version must be 1` | malformed pin file | fix the file, then retry |
 | `remote does not advertise signed handoffs` | peer does not speak TWPH1 | upgrade the peer or drop `--check-protocol` |
+| `protocol_checked: false` in `sync-url` output | check was not requested (default) | pass `--check-protocol true` |
 | `request body too large` / `too many connections` | server caps reached | raise `--max-body-bytes` or `--max-connections` |
 | `io timeout` | slow client or peer | raise `--io-timeout-seconds` |
 

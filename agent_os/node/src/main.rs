@@ -1990,6 +1990,7 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
             node.device_id
         );
     }
+    let mut protocol_checked = false;
     if args.optional("check-protocol") == Some("true") {
         let mut probe = std::net::TcpStream::connect(host_port).map_err(|error| format!("connect: {error}"))?;
         probe.set_read_timeout(Some(std::time::Duration::from_secs(30))).ok();
@@ -2008,6 +2009,7 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
         if !handoffs.iter().any(|item| item == "TWPH1") {
             return Err("remote does not advertise signed handoffs".to_string());
         }
+        protocol_checked = true;
     }
     let pin: Option<serde_json::Value> = match args.optional("pin-file") {
         Some(path) => {
@@ -2136,7 +2138,7 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
         }
         pushed = true;
     }
-    Ok(serde_json::json!({"imported": imported, "pushed": pushed}).to_string())
+    Ok(serde_json::json!({"imported": imported, "pushed": pushed, "protocol_checked": protocol_checked}).to_string())
 }
 
 fn command_seal_handoff(args: &Args) -> NodeResult<String> {
