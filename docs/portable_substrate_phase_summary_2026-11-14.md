@@ -63,6 +63,17 @@ model choices are replaceable; history migrates but authority does not.
 - No generated receipt is authoritative on its own; the sweep receipts under
   `agent_os/build/verify-sweep*/` are the anchors.
 
+## Phase close (2026-11-14)
+
+- Latest full sweep: `agent_os/build/verify-sweep29-20261114/receipt.json` — portable 39, node 118,
+  three demos, Java TWPH3 vector, REUSE 2104/2104.
+- Track B branch: `trackb/production-export` at `abc2467` (TWPH3 writer `0f06486`, policy export
+  `f0cebce`, policy editor `abc2467`); local only, not merged, not pushed.
+- Frozen Track A: untouched; 0.1.5 acceptance remains `BLOCKED_BY_HARDWARE`.
+- Decisions needed: (1) device round-trip signing path (release dev key or separate
+  `applicationId`); (2) whether to build a real task-conflict model for G2; (3) whether to implement
+  TRPT/1 before or after Proof 1.
+
 ## Where to look
 
 - architecture: `docs/portable_substrate_architecture_2026-11-14.md`
