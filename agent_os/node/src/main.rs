@@ -2050,6 +2050,16 @@ fn command_status(args: &Args) -> NodeResult<String> {
         .count();
     let head = node.state.audit.entries().last().map(|entry| hex_encode(&entry.hash));
     let conflicts_count: usize = node.state.tasks.values().map(|task| task.conflicts.len()).sum();
+    let (active_devices, revoked_devices) = node
+        .state
+        .identity
+        .as_ref()
+        .map(|book| {
+            let active = book.devices.values().filter(|entry| matches!(book.trust(&entry.device_id), Trust::Active)).count();
+            let revoked = book.devices.values().filter(|entry| entry.revoked_at.is_some()).count();
+            (active, revoked)
+        })
+        .unwrap_or((0, 0));
     let http_requests = fs::read(node.dir.join("http-audit.json"))
         .ok()
         .and_then(|bytes| serde_json::from_slice::<Vec<serde_json::Value>>(&bytes).ok())
@@ -2068,6 +2078,11 @@ fn command_status(args: &Args) -> NodeResult<String> {
         "audit_head": head,
         "conflicts": conflicts_count,
         "http_requests": http_requests,
+        "state_version": node.state.version,
+        "active_devices": active_devices,
+        "revoked_devices": revoked_devices,
+        "tombstones": node.state.tombstone_count(),
+        "policies": node.state.policies.clone(),
         "capabilities": capability_specs().iter().filter(|spec| spec.available).count(),
     })
     .to_string())

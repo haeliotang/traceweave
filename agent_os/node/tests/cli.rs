@@ -4176,3 +4176,25 @@ fn recovery_accepts_a_sealed_handoff() {
     assert_eq!(recovered["devices_revoked"], 1);
     assert_eq!(json(&ok(&["verify", "--dir", b_dir.to_str().unwrap()]))["ok"], true);
 }
+
+// --- status reports the substrate summary ---
+
+#[test]
+fn status_reports_substrate_summary() {
+    let sandbox = Sandbox::new("status-summary");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    ok(&["add-memory", "--dir", dir.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "alive", "--at", "1100"]);
+    ok(&["add-memory", "--dir", dir.to_str().unwrap(), "--memory-id", "mem-2",
+        "--content", "gone", "--at", "1200"]);
+    ok(&["delete-memory", "--dir", dir.to_str().unwrap(), "--memory-id", "mem-2", "--at", "1300"]);
+    ok(&["policy-set", "--dir", dir.to_str().unwrap(), "--name", "require_signed_adapters",
+        "--value", "true", "--reason", "test", "--at", "1400"]);
+    let status = json(&ok(&["status", "--dir", dir.to_str().unwrap()]));
+    assert_eq!(status["state_version"], 5);
+    assert_eq!(status["tombstones"], 1);
+    assert_eq!(status["policies"]["require_signed_adapters"], true);
+    assert_eq!(status["active_devices"], 1);
+    assert_eq!(status["revoked_devices"], 0);
+}

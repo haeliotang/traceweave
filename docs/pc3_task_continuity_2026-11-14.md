@@ -1378,3 +1378,18 @@ chain, checks the personal root, then adopts the state.
 The seal passphrase and the recovery secret are separate.
 
 Receipt (local): `agent_os/build/recover-sealed-20261114/receipt.json`.
+
+## Status summary (2026-11-14)
+
+`status` now reports `state_version`, `active_devices`, `revoked_devices`, `tombstones` and the
+current `policies` map alongside the existing counts.
+
+| Check | Value |
+| --- | --- |
+| state version | 5 |
+| tombstones | 1 |
+| active / revoked devices | 1 / 0 |
+
+The summary is read from the atomic snapshot; policies are a map, not history.
+
+Receipt (local): `agent_os/build/status-summary-20261114/receipt.json`.
