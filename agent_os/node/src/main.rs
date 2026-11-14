@@ -2743,6 +2743,50 @@ fn command_export(args: &Args) -> NodeResult<String> {
     .to_string())
 }
 
+/// Show what an encrypted state would add, without applying it.
+fn command_preview_import(args: &Args) -> NodeResult<String> {
+    let node = Node::open(Path::new(args.get("dir")?))?;
+    let bytes = fs::read(args.get("in")?).map_err(|error| format!("read handoff: {error}"))?;
+    let plaintext = decrypt_any(args.get("passphrase")?, &bytes)?;
+    let incoming = SubstrateState::from_bytes(&plaintext)
+        .map_err(|error| format!("incoming state: {error}"))?;
+    let mut new_memories = Vec::new();
+    let mut updated_memories = Vec::new();
+    let mut tombstones = Vec::new();
+    for (memory_id, versions) in &incoming.memories {
+        let incoming_tombstone = versions.iter().all(|version| version.value.is_none());
+        if incoming_tombstone {
+            if !node.state.is_tombstoned(memory_id) {
+                tombstones.push(memory_id.clone());
+            }
+        } else if !node.state.memories.contains_key(memory_id) {
+            new_memories.push(memory_id.clone());
+        } else {
+            updated_memories.push(memory_id.clone());
+        }
+    }
+    let mut new_tasks = Vec::new();
+    let mut newer_tasks = Vec::new();
+    for (task_id, checkpoint) in &incoming.tasks {
+        match node.state.tasks.get(task_id) {
+            None => new_tasks.push(task_id.clone()),
+            Some(local) if checkpoint.updated_at > local.updated_at => newer_tasks.push(task_id.clone()),
+            Some(_) => {}
+        }
+    }
+    Ok(serde_json::json!({
+        "from_state_version": incoming.version,
+        "memories_new": new_memories,
+        "memories_updated": updated_memories,
+        "memories_tombstoned": tombstones,
+        "tasks_new": new_tasks,
+        "tasks_newer": newer_tasks,
+        "grants_that_would_not_be_imported": incoming.grants.len(),
+        "policies": incoming.policies,
+    })
+    .to_string())
+}
+
 fn command_import(args: &Args) -> NodeResult<String> {
     let mut node = Node::open(Path::new(args.get("dir")?))?;
     let input = PathBuf::from(args.get("in")?);
@@ -2825,6 +2869,7 @@ fn run(args: Args) -> NodeResult<String> {
         "import-signed" => command_import_signed(&args),
         "import-sealed" => command_import_sealed(&args),
         "import" => command_import(&args),
+        "preview-import" => command_preview_import(&args),
         "verify" => command_verify(&args),
         other => Err(format!("unknown command: {other}")),
     }

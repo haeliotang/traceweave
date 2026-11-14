@@ -2708,3 +2708,48 @@ fn reconciled_task_flows_back_to_the_originating_node() {
     // The note exists exactly once on A (the effect was not replayed).
     assert_eq!(std::fs::read_to_string(a_dir.join("effects/note.md")).unwrap(), "hello");
 }
+
+// --- preview-import shows what would arrive without changing the node ---
+
+#[test]
+fn preview_import_is_read_only_and_reports_changes() {
+    let sandbox = Sandbox::new("preview");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&["add-memory", "--dir", a_dir.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "live", "--at", "1200"]);
+    ok(&["add-memory", "--dir", a_dir.to_str().unwrap(), "--memory-id", "mem-2",
+        "--content", "deleted later", "--at", "1210"]);
+    ok(&["delete-memory", "--dir", a_dir.to_str().unwrap(), "--memory-id", "mem-2", "--at", "1220"]);
+    ok(&[
+        "add-task", "--dir", a_dir.to_str().unwrap(), "--task-id", "task-1",
+        "--goal", "preview task", "--steps", "file.write:note.md", "--at", "1230",
+    ]);
+    let envelope = sandbox.file("a.twpn");
+    ok(&["export", "--dir", a_dir.to_str().unwrap(), "--out", envelope.to_str().unwrap(),
+        "--passphrase", "preview"]);
+    let preview = json(&ok(&["preview-import", "--dir", b_dir.to_str().unwrap(),
+        "--in", envelope.to_str().unwrap(), "--passphrase", "preview"]));
+    assert_eq!(preview["memories_new"], serde_json::json!(["mem-1"]));
+    assert_eq!(preview["memories_tombstoned"], serde_json::json!(["mem-2"]));
+    assert_eq!(preview["tasks_new"], serde_json::json!(["task-1"]));
+    // Preview must not apply anything.
+    assert_eq!(json(&ok(&["show", "--dir", b_dir.to_str().unwrap()]))["memories"], 0);
+
+    let a_key = key(&a_dir);
+    ok(&[
+        "trust", "--dir", b_dir.to_str().unwrap(),
+        "--device-id", a_key["device_id"].as_str().unwrap(),
+        "--device-pubkey", a_key["device_pubkey"].as_str().unwrap(), "--at", "1300",
+    ]);
+    ok(&["import", "--dir", b_dir.to_str().unwrap(), "--in", envelope.to_str().unwrap(),
+        "--passphrase", "preview", "--from-device", a_key["device_id"].as_str().unwrap(),
+        "--signed-at", "1230"]);
+    let after = json(&ok(&["preview-import", "--dir", b_dir.to_str().unwrap(),
+        "--in", envelope.to_str().unwrap(), "--passphrase", "preview"]));
+    assert!(after["memories_new"].as_array().unwrap().is_empty());
+    assert!(after["tasks_new"].as_array().unwrap().is_empty());
+    assert!(after["memories_tombstoned"].as_array().unwrap().is_empty());
+}

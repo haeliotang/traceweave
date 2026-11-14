@@ -596,3 +596,18 @@ reconciled on one node travels back.
 Task merge is last-updated-wins; concurrent field-level merges are not attempted.
 
 Receipt (local): `agent_os/build/two-way-20261114/receipt.json`.
+
+## Previewing an import (2026-11-14)
+
+`preview-import` decrypts a state envelope and reports what it would add without applying it.
+
+| Check | Result |
+| --- | --- |
+| Preview on an empty B | `memories_new: [mem-1]`, `memories_tombstoned: [mem-2]`, `tasks_new: [task-1]` |
+| B state after preview | still empty (read-only) |
+| After import + preview | no new memories/tasks/tombstones |
+| `verify` | ok (`75c0c961…`) |
+
+Existing memory ids are listed as `memories_updated` even when the versions are already known.
+
+Receipt (local): `agent_os/build/preview-20261114/receipt.json`.
