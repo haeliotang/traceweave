@@ -49,8 +49,9 @@ model choices are replaceable; history migrates but authority does not.
 
 - HTTP is loopback research code; there is no remote transport.
 - Demos are loopback and single-machine.
-- Android branch work is device-tested only through the isolated variant with synthetic data; the
-  0.1.5 schema migration and release signing path are not tested.
+- Android branch work is device-tested through the isolated variant with synthetic data, including a
+  synthetic schema-20 → 21 probe ([record](proof_trackb_schema_migration_2026-11-14.md)); a real
+  0.1.5 database migration and the release signing path are not tested.
 - Test counts are manual and can drift; the sweep receipts are the anchor.
 - The frozen 0.1.5 release is untouched by Track B.
 
