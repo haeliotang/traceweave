@@ -4240,6 +4240,9 @@ fn sync_url_pins_the_remote_audit_head() {
     assert!(!success, "wrong remote head must fail: {output}");
     assert!(output.contains("remote audit head mismatch"), "unexpected error: {output}");
     assert_eq!(json(&ok(&["show", "--dir", b_dir.to_str().unwrap()]))["memories"], 0);
+    let head_after = json(&ok(&["status", "--dir", a_dir.to_str().unwrap()]))["audit_head"]
+        .as_str().unwrap().to_string();
+    assert_eq!(head_after, head, "a status probe must not change the audit head");
     let imported = json(&ok(&["sync-url", "--dir", b_dir.to_str().unwrap(),
         "--url", &format!("http://127.0.0.1:{port}"), "--token", "token-head-123456",
         "--expected-audit-head", &head]));

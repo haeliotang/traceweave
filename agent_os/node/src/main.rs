@@ -1546,7 +1546,7 @@ fn handle_http_connection(
     let method = parts.next().unwrap_or("").to_string();
     let path = parts.next().unwrap_or("").to_string();
     let label = matched.as_ref().map(|(label, _)| label.clone());
-    if let Some(label) = &label {
+    if let (Some(label), "/handoff") = (&label, path.as_str()) {
         let _guard = node_lock.lock().map_err(|_| "node lock poisoned".to_string())?;
         let body_digest = if body.is_empty() {
             None
@@ -1554,16 +1554,14 @@ fn handle_http_connection(
             Some(hex_encode(&Sha256::digest(&body)))
         };
         append_http_audit(&cfg.dir, label, &method, &path, &remote, body_digest.as_deref());
-        if path == "/handoff" {
-            let mut node = Node::open_unlocked(&cfg.dir)?;
-            let peer = remote.rsplit_once(':').map(|(host, _)| host).unwrap_or(&remote);
-            let payload = format!(
-                "http:{label}:{method}:{path}:{peer}:{}",
-                body_digest.as_deref().unwrap_or("-")
-            );
-            node.state.audit.append(payload.as_bytes());
-            node.save()?;
-        }
+        let mut node = Node::open_unlocked(&cfg.dir)?;
+        let peer = remote.rsplit_once(':').map(|(host, _)| host).unwrap_or(&remote);
+        let payload = format!(
+            "http:{label}:{method}:{path}:{peer}:{}",
+            body_digest.as_deref().unwrap_or("-")
+        );
+        node.state.audit.append(payload.as_bytes());
+        node.save()?;
     }
     match (method.as_str(), path.as_str()) {
         ("GET", "/challenge") => {

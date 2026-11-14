@@ -1170,7 +1170,7 @@ Receipt (local): `agent_os/build/http-audit2-20261114/receipt.json`.
 
 `GET`/`POST /handoff` requests append `http:<label>:<method>:<path>:<remote>:<body digest>` to the
 canonical state audit chain, in addition to the local `http-audit.json`; `/status` and `/challenge`
-only update the local file.
+are read-only and write neither.
 
 | Check | Result |
 | --- | --- |
@@ -1437,3 +1437,17 @@ differs.
 The head comes from `/status` with the same token, not from the handoff itself.
 
 Receipt (local): `agent_os/build/remote-head-20261114/receipt.json`.
+
+## Read-only status and challenge (2026-11-14)
+
+`/status` and `/challenge` no longer write the local audit file or the canonical chain.
+
+| Check | Result |
+| --- | --- |
+| Audit head before `/status` | `df573cf7…` |
+| After `/status` | `df573cf7…` (unchanged) |
+| `verify` | ok (`352ae7f8…`) |
+
+Only `/handoff` requests are audited.
+
+Receipt (local): `agent_os/build/readonly-status-20261114/receipt.json`.
