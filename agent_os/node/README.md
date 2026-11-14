@@ -150,3 +150,29 @@ real capability was executed.
   automatic discovery or enrollment token yet.
 - Archive conversion loses plan step detail and uses synthetic clocks; a real Proof H run must
   document that limitation. The archive version accepted is the frozen 0.1.5 one (v1–v3 header).
+
+## Policies and adapter allowlists
+
+Policies travel with the state (v4+) and merge with **true-wins**: a `true` seen anywhere is kept.
+
+| Policy | Meaning |
+| --- | --- |
+| `require_signed_adapters` | reject unsigned `adapters.json` manifests |
+| `strict_synthesis` | synthesis steps need an explicit `engine.run ollama:<model>` grant |
+| `allow_model.<model>` | restrict synthesis to the listed models (any entry creates an allowlist) |
+| `allow_adapter.<id>` | restrict external adapters to the listed ids (any entry creates an allowlist) |
+| `deny_adapter.<id>` | hide an adapter even when an `allow_adapter` entry exists (deny wins) |
+| `policy_unset.<name>` | tombstone written by `policy-unset`; keeps `<name>` removed through merges |
+
+`policy-set` clears the tombstone for the same name, which is the only way to re-enable a policy that
+was explicitly unset on another device.
+
+```
+traceweave-node policy-set   --dir D --name allow_adapter.echo --value true --reason TEXT
+traceweave-node policy-unset --dir D --name deny_adapter.echo --reason TEXT
+traceweave-node policy-show  --dir D
+traceweave-node policy-history --dir D
+```
+
+Denies and tombstones merge like any other policy; a peer that has not learned a tombstone can re-add
+the policy until it merges the marker. Adapter filtering applies to `capabilities` and `run-plan`.

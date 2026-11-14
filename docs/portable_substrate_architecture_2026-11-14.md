@@ -93,3 +93,9 @@ without reading the source.
 ## Status
 
 See [portable_substrate_status_2026-11-14.md](portable_substrate_status_2026-11-14.md) for the PC-0…PC-3 status matrix, Android parity and known gaps.
+
+## Policy semantics
+
+Boolean policies merge with true-wins. `allow_adapter.<id>` restricts the adapter set, while
+`deny_adapter.<id>` removes an adapter even if allowed; `policy_unset.<name>` is a tombstone that
+keeps a policy removed across merges until a local `policy-set` clears it.
