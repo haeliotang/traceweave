@@ -4494,6 +4494,7 @@ fn serve_status_supports_pending_only() {
     stream.read_to_end(&mut response).unwrap();
     let header = String::from_utf8_lossy(&response).to_string();
     assert!(header.contains("Cache-Control: no-store"), "missing cache header");
+    assert!(header.contains("X-Content-Type-Options: nosniff"), "missing nosniff header");
     let split = response.windows(4).position(|window| window == b"\r\n\r\n").unwrap();
     let value: serde_json::Value = serde_json::from_slice(&response[split + 4..]).unwrap();
     assert_eq!(value["pending_only"], true);

@@ -1499,7 +1499,7 @@ fn header_value(headers: &str, name: &str) -> Option<String> {
 fn http_write_response(stream: &mut std::net::TcpStream, status: &str, content_type: &str, body: &[u8]) -> NodeResult<()> {
     use std::io::Write;
     let header = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
         body.len()
     );
     stream.write_all(header.as_bytes()).map_err(|error| format!("write header: {error}"))?;
