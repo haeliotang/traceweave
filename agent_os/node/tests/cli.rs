@@ -2773,3 +2773,32 @@ fn audit_command_shows_the_hash_chain() {
     assert_eq!(entries[1]["seq"], 1);
     assert_eq!(audit["head"], entries[0]["hash"]);
 }
+
+// --- Signed audit segments can be shared and verified ---
+
+#[test]
+fn audit_segment_is_signed_and_verifiable() {
+    let sandbox = Sandbox::new("audit-segment");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    ok(&["add-memory", "--dir", dir.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "audited", "--at", "1100"]);
+    ok(&["delete-memory", "--dir", dir.to_str().unwrap(), "--memory-id", "mem-1", "--at", "1200"]);
+    let segment = sandbox.file("audit.twas");
+    let exported = json(&ok(&["audit-export", "--dir", dir.to_str().unwrap(),
+        "--out", segment.to_str().unwrap()]));
+    assert_eq!(exported["entries"], 2);
+    let verified = json(&ok(&["audit-verify", "--in", segment.to_str().unwrap()]));
+    assert_eq!(verified["chain_verified"], true);
+    assert_eq!(verified["entries"], 2);
+    assert_eq!(verified["device_id"], key(&dir)["device_id"]);
+
+    let mut bytes = std::fs::read(&segment).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 1;
+    let tampered = sandbox.file("tampered.twas");
+    std::fs::write(&tampered, bytes).unwrap();
+    let (success, output) = node(&["audit-verify", "--in", tampered.to_str().unwrap()]);
+    assert!(!success, "tampered segment must fail: {output}");
+    assert!(output.contains("signature"), "unexpected error: {output}");
+}

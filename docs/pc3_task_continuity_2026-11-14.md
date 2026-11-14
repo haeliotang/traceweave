@@ -628,3 +628,20 @@ Payloads are hashed, not stored, so this shows chain links rather than readable 
 local: imports append one local record rather than copying the sender's history.
 
 Receipt (local): `agent_os/build/audit-20261114/receipt.json`.
+
+## Sharing audit segments (2026-11-14)
+
+`audit-export` writes a signed `TWAS1` segment; `audit-verify` checks the signature and chain links
+without importing the state.
+
+| Check | Result |
+| --- | --- |
+| Export | 2 entries, head `739f5378…`, 805 bytes |
+| Verify on B | `chain_verified: true`, device `node-87e53796…` |
+| Tampered signature | REFUSED: `audit segment signature does not verify` |
+| `verify` (A) | ok (`1fa2d774…`) |
+
+The segment is standalone evidence: it is not merged into the receiving node's chain, payloads stay
+hashed, and verification does not prove wall-clock ordering.
+
+Receipt (local): `agent_os/build/audit-segment-20261114/receipt.json`.

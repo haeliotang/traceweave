@@ -28,7 +28,8 @@ use p256::pkcs8::EncodePublicKey;
 use sha2::{Digest, Sha256};
 use traceweave_portable::{
     fingerprint, authorize, CheckpointStep, Clock, Decision, DeviceEnrollment, DeviceRevocation,
-    EffectOutcome, Grant, GrantRequest, IdentityBook, StepStatus, SubstrateState, TaskCheckpoint, Trust,
+    AuditChain, EffectOutcome, Grant, GrantRequest, IdentityBook, StepStatus, SubstrateState,
+    TaskCheckpoint, Trust,
     Version, IDENTITY_FORMAT_VERSION,
 };
 
@@ -2809,6 +2810,104 @@ fn command_import(args: &Args) -> NodeResult<String> {
     .to_string())
 }
 
+const AUDIT_SEGMENT_MAGIC: &[u8; 5] = b"TWAS1";
+const AUDIT_SEGMENT_DOMAIN: &[u8] = b"traceweave-audit-segment-v1";
+
+fn command_audit_export(args: &Args) -> NodeResult<String> {
+    let node = Node::open(Path::new(args.get("dir")?))?;
+    let out = PathBuf::from(args.get("out")?);
+    let entries: Vec<serde_json::Value> = node
+        .state
+        .audit
+        .entries()
+        .iter()
+        .map(|entry| {
+            serde_json::json!({
+                "seq": entry.seq,
+                "hash": hex_encode(&entry.hash),
+                "prev_hash": hex_encode(&entry.prev_hash),
+                "payload_hash": hex_encode(&entry.payload_hash),
+            })
+        })
+        .collect();
+    let head = node.state.audit.entries().last().map(|entry| hex_encode(&entry.hash));
+    let segment = serde_json::json!({
+        "version": 1,
+        "device_id": node.device_id,
+        "entries": entries,
+        "head": head,
+    });
+    let json = serde_json::to_vec(&segment).map_err(|error| format!("segment: {error}"))?;
+    let mut message = AUDIT_SEGMENT_DOMAIN.to_vec();
+    message.extend_from_slice(&json);
+    let signature = node.identity.sign(&message)?;
+    let spki = node.identity.public_der();
+    let mut envelope = Vec::new();
+    envelope.extend_from_slice(AUDIT_SEGMENT_MAGIC);
+    envelope.extend_from_slice(&(spki.len() as u32).to_be_bytes());
+    envelope.extend_from_slice(&spki);
+    envelope.extend_from_slice(&(json.len() as u32).to_be_bytes());
+    envelope.extend_from_slice(&json);
+    envelope.extend_from_slice(&(signature.len() as u32).to_be_bytes());
+    envelope.extend_from_slice(&signature);
+    fs::write(&out, &envelope).map_err(|error| format!("write segment: {error}"))?;
+    Ok(serde_json::json!({
+        "out": out.display().to_string(),
+        "entries": node.state.audit.len(),
+        "head": head,
+        "bytes": envelope.len(),
+    })
+    .to_string())
+}
+
+fn command_audit_verify(args: &Args) -> NodeResult<String> {
+    let bytes = fs::read(args.get("in")?).map_err(|error| format!("read segment: {error}"))?;
+    if bytes.len() < 5 + 4 + 4 + 4 || &bytes[..5] != AUDIT_SEGMENT_MAGIC {
+        return Err("not a TWAS1 audit segment".to_string());
+    }
+    let mut cursor = 5;
+    let spki_len = read_u32(&bytes, &mut cursor)?;
+    let spki = bytes.get(cursor..cursor + spki_len).ok_or("truncated spki")?.to_vec();
+    cursor += spki_len;
+    let json_len = read_u32(&bytes, &mut cursor)?;
+    let json = bytes.get(cursor..cursor + json_len).ok_or("truncated segment json")?.to_vec();
+    cursor += json_len;
+    let sig_len = read_u32(&bytes, &mut cursor)?;
+    let signature = bytes.get(cursor..cursor + sig_len).ok_or("truncated signature")?.to_vec();
+    cursor += sig_len;
+    if cursor != bytes.len() {
+        return Err("trailing bytes in audit segment".to_string());
+    }
+    let mut message = AUDIT_SEGMENT_DOMAIN.to_vec();
+    message.extend_from_slice(&json);
+    if !verify_der(&spki, &message, &signature) {
+        return Err("audit segment signature does not verify".to_string());
+    }
+    let value: serde_json::Value =
+        serde_json::from_slice(&json).map_err(|error| format!("segment json: {error}"))?;
+    let mut chain = AuditChain::new();
+    for entry in value["entries"].as_array().ok_or("missing entries")? {
+        let decode = |field: &str| -> NodeResult<[u8; 32]> {
+            let bytes = hex_decode(entry[field].as_str().ok_or("missing field")?)?;
+            bytes.try_into().map_err(|_| "expected 32 bytes".to_string())
+        };
+        chain.entries_mut().push(traceweave_portable::AuditEntry {
+            seq: entry["seq"].as_u64().ok_or("missing seq")?,
+            prev_hash: decode("prev_hash")?,
+            payload_hash: decode("payload_hash")?,
+            hash: decode("hash")?,
+        });
+    }
+    Ok(serde_json::json!({
+        "device_id": value["device_id"],
+        "device_fingerprint": hex_encode(&fingerprint(&spki)),
+        "entries": chain.len(),
+        "head": value["head"],
+        "chain_verified": chain.verify(),
+    })
+    .to_string())
+}
+
 fn command_audit(args: &Args) -> NodeResult<String> {
     let node = Node::open(Path::new(args.get("dir")?))?;
     let limit: usize = args.optional("limit").unwrap_or("50").parse().map_err(|_| "--limit must be a number".to_string())?;
@@ -2902,6 +3001,8 @@ fn run(args: Args) -> NodeResult<String> {
         "preview-import" => command_preview_import(&args),
         "verify" => command_verify(&args),
         "audit" => command_audit(&args),
+        "audit-export" => command_audit_export(&args),
+        "audit-verify" => command_audit_verify(&args),
         other => Err(format!("unknown command: {other}")),
     }
 }
