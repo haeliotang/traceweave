@@ -4050,6 +4050,11 @@ fn recovery_accepts_a_signed_handoff() {
         "--in", handoff.to_str().unwrap(), "--revoke-others", "true", "--at", "3000"]));
     assert_eq!(recovered["memories"], 1);
     assert_eq!(recovered["devices_revoked"], 1);
+    assert!(recovered["audit_entries"].as_u64().unwrap() >= 2, "recovery must keep the backup chain");
+    assert_eq!(json(&ok(&["verify", "--dir", b_dir.to_str().unwrap()]))["ok"], true);
+    let segment = sandbox.file("b.twas");
+    ok(&["audit-export", "--dir", b_dir.to_str().unwrap(), "--out", segment.to_str().unwrap()]);
+    assert_eq!(json(&ok(&["audit-verify", "--in", segment.to_str().unwrap()]))["chain_verified"], true);
     let late = sandbox.file("a-late.twph");
     ok(&["sign-handoff", "--dir", a_dir.to_str().unwrap(), "--out", late.to_str().unwrap(),
         "--at", "4000"]);

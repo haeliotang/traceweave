@@ -1319,3 +1319,17 @@ device is enrolled in the backup's identity book.
 Trust is evaluated in the backup's own book; envelopes carry no signer.
 
 Receipt (local): `agent_os/build/recover-checks-20261114/receipt.json`.
+
+## Recovery audit continuity (2026-11-14)
+
+Recovery now keeps the backup's audit chain and appends `recovered:<device>:<backup head>`.
+
+| Check | Result |
+| --- | --- |
+| Recover | memories 2, audit entries 3 |
+| `verify` | ok (`efe56b70…`) |
+| Signed audit segment | 3 entries, head `274fd243…` |
+
+The new entry records the backup head; the chain continues from the backup's sequence.
+
+Receipt (local): `agent_os/build/recover-audit-20261114/receipt.json`.

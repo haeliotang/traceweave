@@ -959,7 +959,13 @@ fn adopt_recovered_state(
         }
     }
     state.set_identity(book);
-    state.audit.append(format!("recovered:{device_id}").as_bytes());
+    let backup_head = state
+        .audit
+        .entries()
+        .last()
+        .map(|entry| hex_encode(&entry.hash))
+        .unwrap_or_else(|| "0".repeat(64));
+    state.audit.append(format!("recovered:{device_id}:{backup_head}").as_bytes());
     node.state = state;
     Ok((memories, tasks, revoked))
 }
@@ -1007,6 +1013,7 @@ fn command_recover(args: &Args) -> NodeResult<String> {
         "tasks": tasks,
         "devices_revoked": revoked,
         "grants": node.state.grants.len(),
+        "audit_entries": node.state.audit.len(),
     })
     .to_string())
 }
