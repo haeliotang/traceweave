@@ -430,3 +430,18 @@ falls back to a deterministic record when Ollama is absent.
 `verify` passed (`5179d97f…`). `demo.note.read` remains a continuation shim.
 
 Receipt (local): `agent_os/build/pc3-synthesis-model-20261114/receipt.json`.
+
+## Synthesis requires a model grant (2026-11-14)
+
+`builtin.synthesis` now calls the local model only when the task holds
+`engine.run` with scope `ollama:<model>`.
+
+| Check | Evidence |
+| --- | --- |
+| No model grant | `synthesis:model-grant-missing:<payload>`; Ollama not called |
+| Model grant present | `ollama:qwen2.5:1.5b:Success.` |
+| `verify` | ok (`fccf4457…`) |
+
+Without a grant the step still completes with a deterministic record rather than failing.
+
+Receipt (local): `agent_os/build/pc3-model-grant-20261114/receipt.json`.

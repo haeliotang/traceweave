@@ -1703,8 +1703,23 @@ fn command_run_plan(args: &Args) -> NodeResult<String> {
                 // Prefer a real local model; fall back to a deterministic record if Ollama is absent.
                 let model = std::env::var("TRACEWEAVE_SYNTHESIS_MODEL")
                     .unwrap_or_else(|_| "qwen2.5:1.5b".to_string());
+                let model_grant = GrantRequest {
+                    agent_id: args.optional("agent").unwrap_or("node-agent"),
+                    task_id: &task_id,
+                    capability: "engine.run",
+                    scope: &format!("ollama:{model}"),
+                };
+                let model_allowed = matches!(
+                    authorize(&node.state.grants, &model_grant, at),
+                    Decision::Allowed
+                );
                 let ollama_up = std::net::TcpStream::connect("127.0.0.1:11434").is_ok();
-                if ollama_up {
+                if !model_allowed {
+                    Ok((
+                        hex_encode(&Sha256::digest(&step_content)),
+                        Some(format!("synthesis:model-grant-missing:{text}")),
+                    ))
+                } else if ollama_up {
                     match ollama_generate_with_limit(&model, &text, 128) {
                         Ok(response) => Ok((
                             hex_encode(&Sha256::digest(response.as_bytes())),

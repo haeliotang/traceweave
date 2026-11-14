@@ -2258,8 +2258,8 @@ fn android_demo_steps_continue_on_the_node() {
     let state = std::fs::read_to_string(dir.join("state.bin")).unwrap();
     assert!(state.contains("note:note body"));
     assert!(
-        state.contains("synthesis:note body") || state.contains("ollama:"),
-        "synthesis must record either the model answer or the deterministic fallback"
+        state.contains("synthesis:") || state.contains("ollama:"),
+        "synthesis must record the model answer, a missing model grant, or the deterministic fallback"
     );
     assert_eq!(json(&ok(&["task", "--dir", dir.to_str().unwrap(), "--task", "task-1"]))["status"], "completed");
     assert_eq!(json(&ok(&["verify", "--dir", dir.to_str().unwrap()]))["ok"], true);
@@ -2312,6 +2312,40 @@ fn builtin_synthesis_uses_ollama_when_available() {
     ]);
     ok(&["set-payload", "--dir", dir.to_str().unwrap(), "--task", "task-1", "--index", "0",
         "--text", "Summarize in one word: the build passed.", "--at", "1150"]);
+    for (capability, scope) in [
+        ("builtin.synthesis", "local_inference"),
+        ("engine.run", "ollama:qwen2.5:1.5b"),
+    ] {
+        ok(&[
+            "authorize", "--dir", dir.to_str().unwrap(), "--task", "task-1",
+            "--capability", capability, "--scope", scope,
+            "--ttl-ms", "600000", "--at", "1200",
+        ]);
+    }
+    ok(&["run-plan", "--dir", dir.to_str().unwrap(), "--task", "task-1", "--at", "1300"]);
+    let state = std::fs::read_to_string(dir.join("state.bin")).unwrap();
+    assert!(state.contains("ollama:qwen2.5:1.5b"), "synthesis should record the model output");
+    assert_eq!(json(&ok(&["task", "--dir", dir.to_str().unwrap(), "--task", "task-1"]))["status"], "completed");
+}
+
+// --- Synthesis refuses to call a model without a model grant ---
+
+#[test]
+fn synthesis_without_model_grant_does_not_call_the_model() {
+    use std::net::TcpStream;
+    if TcpStream::connect("127.0.0.1:11434").is_err() {
+        return;
+    }
+    let sandbox = Sandbox::new("synthesis-nogrant");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    ok(&[
+        "add-task", "--dir", dir.to_str().unwrap(), "--task-id", "task-1",
+        "--goal", "synthesize without a model grant", "--steps", "builtin.synthesis:local_inference",
+        "--at", "1100",
+    ]);
+    ok(&["set-payload", "--dir", dir.to_str().unwrap(), "--task", "task-1", "--index", "0",
+        "--text", "Say hello.", "--at", "1150"]);
     ok(&[
         "authorize", "--dir", dir.to_str().unwrap(), "--task", "task-1",
         "--capability", "builtin.synthesis", "--scope", "local_inference",
@@ -2319,6 +2353,7 @@ fn builtin_synthesis_uses_ollama_when_available() {
     ]);
     ok(&["run-plan", "--dir", dir.to_str().unwrap(), "--task", "task-1", "--at", "1300"]);
     let state = std::fs::read_to_string(dir.join("state.bin")).unwrap();
-    assert!(state.contains("ollama:qwen2.5:1.5b"), "synthesis should record the model output");
+    assert!(state.contains("synthesis:model-grant-missing"), "model must not be called without a grant");
+    assert!(!state.contains("ollama:qwen2.5"), "no model output should be recorded");
     assert_eq!(json(&ok(&["task", "--dir", dir.to_str().unwrap(), "--task", "task-1"]))["status"], "completed");
 }
