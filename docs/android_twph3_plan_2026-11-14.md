@@ -70,6 +70,21 @@ identity was not used.
    reuse a nonce or salt.
 5. Do not touch the Room schema, the 0.1.5 wire format, or the release signing identity.
 
+## Device round-trip prerequisites
+
+The Pixel 6a is attached, but the branch APK is signed with a throwaway key while the installed 0.1.5
+app uses the development release key. `adb install -r` would be refused; uninstalling would erase the
+user's real tasks and memories. Two safe options, neither taken yet:
+
+1. sign the branch APK with the existing development key (needs its password from the release
+   runbook environment) and install over 0.1.5, then export from the existing data;
+2. build a Track B variant with its own `applicationId` and absolute activity names so it can live
+   beside 0.1.5; aapt2's `--rename-manifest-package` alone is not enough because relative activity
+   names would point at classes in the old package.
+
+Until one of these is chosen, the on-device TWPH3 round-trip stays open and Proof 1 stays
+`BLOCKED_BY_HARDWARE`.
+
 ## Tests
 
 1. **JVM vector test** (no device): build a fixed state, salt, nonce and passphrase in a unit test,
