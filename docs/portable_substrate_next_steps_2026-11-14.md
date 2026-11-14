@@ -34,6 +34,10 @@ G1–G10. The ones that matter most for the next step:
 - **G6** Proof 1 still needs two physical Android devices; the 0.1.5 gate stays
   `BLOCKED_BY_HARDWARE` until then.
 
+G1 has a design and a working cross-language reference: a Java/BouncyCastle writer produces a TWPH3
+that the Rust node verifies and imports (`agent_os/scripts/twph3_java_vector.sh`). The Android writer
+itself is still pending.
+
 G7 was resolved on 2026-11-14: `/handoff` GETs record into `http-audit.json` only, so they no longer
 advance the canonical chain and pins stay valid across rejected pulls. Each HTTP audit record now
 also carries the state audit head observed when it was written.

@@ -32,6 +32,20 @@ The **header** (everything before `ct_len`) is the GCM AAD, so any header edit f
 The key is `Argon2id(password = passphrase UTF-8, salt = salt, m = 19456 KiB, t = 2, p = 1, len = 32)`,
 version `0x13`.
 
+## Verified cross-language reference
+
+`agent_os/tools/java/Twph3Vector.java` is a standalone Java 17 + BouncyCastle writer that emits the
+layout above with a fixed seed, salt and nonce. `agent_os/scripts/twph3_java_vector.sh` compiles it,
+has the Rust node verify and import the result, and prints PASS. This is the byte-level reference the
+Android exporter should reproduce; the script needs a BouncyCastle jar (`BCPROV_JAR`) and is not part
+of CI because of that dependency.
+
+Two details that cost time and are easy to get wrong:
+
+- the ECDSA signer hashes the message itself, so pass `SHA-256(message)` to BC's `ECDSASigner`;
+- `SubjectPublicKeyInfoFactory` emits **explicit** curve parameters, which the host does not accept;
+  encode the named-curve SPKI by hand (prefix `3059301306072a8648ce3d020106082a8648ce3d030107034200`).
+
 ## Implementation on the branch
 
 1. Add BouncyCastle (`org.bouncycastle:bcprov-jdk18on`) on the Track B branch only and use
