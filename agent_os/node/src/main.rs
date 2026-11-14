@@ -1992,6 +1992,7 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
         );
     }
     let mut protocol_checked = false;
+    let mut protocol_pins: Option<Vec<String>> = None;
     if args.optional("check-protocol") == Some("true") {
         let mut probe = std::net::TcpStream::connect(host_port).map_err(|error| format!("connect: {error}"))?;
         probe.set_read_timeout(Some(std::time::Duration::from_secs(30))).ok();
@@ -2010,6 +2011,9 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
         if !handoffs.iter().any(|item| item == "TWPH1") {
             return Err("remote does not advertise signed handoffs".to_string());
         }
+        protocol_pins = value["trust_pins"]
+            .as_array()
+            .map(|pins| pins.iter().filter_map(|pin| pin.as_str().map(str::to_string)).collect());
         protocol_checked = true;
     }
     let pin: Option<serde_json::Value> = match args.optional("pin-file") {
@@ -2139,7 +2143,13 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
         }
         pushed = true;
     }
-    Ok(serde_json::json!({"imported": imported, "pushed": pushed, "protocol_checked": protocol_checked}).to_string())
+    Ok(serde_json::json!({
+        "imported": imported,
+        "pushed": pushed,
+        "protocol_checked": protocol_checked,
+        "protocol_pins": protocol_pins,
+    })
+    .to_string())
 }
 
 fn command_seal_handoff(args: &Args) -> NodeResult<String> {
