@@ -2987,4 +2987,9 @@ fn import_refuses_to_regress_completed_steps() {
         "--signed-at", "1500", "--accept-incoming", "true",
     ]));
     assert_eq!(accepted["task_conflicts"], 1);
+    let record = json(&ok(&["conflicts", "--dir", a_dir.to_str().unwrap()]));
+    assert_eq!(record["count"], 1);
+    assert_eq!(record["conflicts"][0]["task_id"], "task-1");
+    assert_eq!(record["conflicts"][0]["steps"], serde_json::json!([0]));
+    assert_eq!(json(&ok(&["status", "--dir", a_dir.to_str().unwrap()]))["conflicts"], 1);
 }

@@ -724,3 +724,18 @@ Conflict evidence is hashed in the audit chain; the import output reports the co
 conflict record is persisted.
 
 Receipt (local): `agent_os/build/regression-20261114/receipt.json`.
+
+## Readable conflict records (2026-11-14)
+
+Accepted step regressions are written to `conflicts.json` and surfaced by `conflicts` and `status`.
+
+| Check | Result |
+| --- | --- |
+| Import with accept | `task_conflicts: 1` |
+| `conflicts` | `kind: regressed_steps`, `steps: [0]`, from `node-62390071…` |
+| `status` | `conflicts: 1` |
+| `verify` | ok (`892b70a0…`) |
+
+`conflicts.json` is a local file, not canonical state, so it does not migrate between nodes.
+
+Receipt (local): `agent_os/build/conflicts-20261114/receipt.json`.

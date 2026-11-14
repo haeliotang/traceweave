@@ -480,6 +480,24 @@ fn merge_incoming(
                 node.state
                     .audit
                     .append(format!("task-conflict:{task_id}:{regressions:?}").as_bytes());
+                let path = node.dir.join("conflicts.json");
+                let mut records: Vec<serde_json::Value> = if path.exists() {
+                    serde_json::from_slice(&fs::read(&path).map_err(|error| format!("read conflicts: {error}"))?)
+                        .unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+                records.push(serde_json::json!({
+                    "task_id": task_id,
+                    "kind": "regressed_steps",
+                    "steps": regressions,
+                    "from_device": from_device,
+                    "signed_at": signed_at,
+                    "local_updated_at": node.state.tasks.get(task_id).map(|task| task.updated_at),
+                    "incoming_updated_at": checkpoint.updated_at,
+                }));
+                fs::write(&path, serde_json::to_vec_pretty(&records).map_err(|error| format!("conflicts: {error}"))?)
+                    .map_err(|error| format!("write conflicts: {error}"))?;
                 conflicts += 1;
             }
             if !accept_incoming {
@@ -1030,6 +1048,18 @@ fn command_import_sealed(args: &Args) -> NodeResult<String> {
     .to_string())
 }
 
+fn command_conflicts(args: &Args) -> NodeResult<String> {
+    let dir = PathBuf::from(args.get("dir")?);
+    let path = dir.join("conflicts.json");
+    let records: Vec<serde_json::Value> = if path.exists() {
+        serde_json::from_slice(&fs::read(&path).map_err(|error| format!("read conflicts: {error}"))?)
+            .map_err(|error| format!("conflicts.json: {error}"))?
+    } else {
+        Vec::new()
+    };
+    Ok(serde_json::json!({"count": records.len(), "conflicts": records}).to_string())
+}
+
 fn command_task_list(args: &Args) -> NodeResult<String> {
     let node = Node::open(Path::new(args.get("dir")?))?;
     let tasks: Vec<serde_json::Value> = node
@@ -1059,6 +1089,16 @@ fn command_status(args: &Args) -> NodeResult<String> {
         .filter(|id| !node.state.is_tombstoned(id))
         .count();
     let head = node.state.audit.entries().last().map(|entry| hex_encode(&entry.hash));
+    let conflicts_count = {
+        let path = node.dir.join("conflicts.json");
+        if path.exists() {
+            serde_json::from_slice::<Vec<serde_json::Value>>(&fs::read(&path).unwrap_or_default())
+                .map(|records| records.len())
+                .unwrap_or(0)
+        } else {
+            0
+        }
+    };
     Ok(serde_json::json!({
         "device_id": node.device_id,
         "device_fingerprint": hex_encode(&fingerprint(&node.identity.public_der())),
@@ -1070,6 +1110,7 @@ fn command_status(args: &Args) -> NodeResult<String> {
         "grants": node.state.grants.len(),
         "audit_entries": node.state.audit.len(),
         "audit_head": head,
+        "conflicts": conflicts_count,
         "capabilities": capability_specs().iter().filter(|spec| spec.available).count(),
     })
     .to_string())
@@ -3121,6 +3162,7 @@ fn run(args: Args) -> NodeResult<String> {
         "add-task" => command_add_task(&args),
         "task" => command_task(&args),
         "task-list" => command_task_list(&args),
+        "conflicts" => command_conflicts(&args),
         "status" => command_status(&args),
         "recover" => command_recover(&args),
         "authorize" => command_authorize(&args),
