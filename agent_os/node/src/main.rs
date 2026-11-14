@@ -1925,6 +1925,25 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
             node.device_id
         );
     }
+    if args.optional("check-protocol") == Some("true") {
+        let mut probe = std::net::TcpStream::connect(host_port).map_err(|error| format!("connect: {error}"))?;
+        probe.set_read_timeout(Some(std::time::Duration::from_secs(30))).ok();
+        let request = format!("GET /protocol HTTP/1.1\r\nHost: {host_port}\r\nX-Traceweave-Protocol: {HTTP_PROTOCOL_VERSION}\r\n{auth}Connection: close\r\n\r\n");
+        probe.write_all(request.as_bytes()).map_err(|error| format!("send: {error}"))?;
+        let mut response = Vec::new();
+        probe.read_to_end(&mut response).map_err(|error| format!("read: {error}"))?;
+        let split = response.windows(4).position(|window| window == b"\r\n\r\n").ok_or("bad protocol response")?;
+        let value: serde_json::Value = serde_json::from_slice(&response[split + 4..])
+            .map_err(|error| format!("protocol json: {error}"))?;
+        let version = value["state_format_version"].as_u64().unwrap_or(0);
+        if version > u64::from(STATE_FORMAT_VERSION) {
+            return Err(format!("remote state version {version} is newer than {STATE_FORMAT_VERSION}"));
+        }
+        let handoffs = value["handoffs"].as_array().cloned().unwrap_or_default();
+        if !handoffs.iter().any(|item| item == "TWPH1") {
+            return Err("remote does not advertise signed handoffs".to_string());
+        }
+    }
     let expected_head = args.optional("expected-audit-head");
     let expected_device = args.optional("expected-device-id");
     if expected_head.is_some() || expected_device.is_some() {
