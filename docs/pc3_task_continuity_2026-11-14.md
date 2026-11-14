@@ -542,3 +542,22 @@ outside it.
 Without `strict_synthesis`, a disallowed model degrades to `synthesis:model-not-allowed` instead.
 
 Receipt (local): `agent_os/build/model-allowlist-20261114/receipt.json`.
+
+## One-command continuity demo (2026-11-14)
+
+`agent_os/scripts/portable_continuity_demo.sh <workdir>` reproduces the headline experiment:
+synthetic Android-style state with payloads → Argon2id handoff → continue on a second node with a
+real local model → revoke the source → refuse its later records.
+
+| Stage | Result |
+| --- | --- |
+| Handoff | Argon2id, 3585 bytes |
+| Import | 2 memories, 1 task, 0 grants imported |
+| Continuation | 2/2 steps executed; task `completed` |
+| Revocation | refused: `untrusted device for signed-at 1800` |
+| `verify` | ok (`1da2908e…`) |
+
+The portable-core CI job runs the same script; without Ollama the synthesis step records a
+deterministic fallback. Timestamps are fixed for reproducibility.
+
+Receipt (local): `agent_os/build/continuity-demo-20261114/receipt.json`.

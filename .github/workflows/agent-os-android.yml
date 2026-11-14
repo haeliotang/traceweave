@@ -144,3 +144,6 @@ jobs:
       - name: Test the headless reference node
         working-directory: agent_os/node
         run: rustup run 1.94.0 cargo test --locked
+      - name: Run the portable continuity demo
+        working-directory: .
+        run: agent_os/scripts/portable_continuity_demo.sh "$RUNNER_TEMP/continuity-demo"
