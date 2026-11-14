@@ -4385,3 +4385,40 @@ fn policy_unset_removes_a_local_deny() {
     let history = json(&ok(&["policy-history", "--dir", dir.to_str().unwrap()]));
     assert!(history["history"].as_array().unwrap().iter().any(|entry| entry["unset"] == true));
 }
+
+// --- A policy unset tombstone survives a later merge of the true policy ---
+
+#[test]
+fn policy_unset_tombstone_survives_merge() {
+    let sandbox = Sandbox::new("unset-tombstone");
+    let a = sandbox.dir("a");
+    let b = sandbox.dir("b");
+    init(&a, "1000");
+    init(&b, "1100");
+    std::fs::write(
+        a.join("adapters.json"),
+        r#"[{"id":"alpha","command":"/bin/echo","args":["{{content}}"]}]"#,
+    )
+    .unwrap();
+    ok(&["policy-set", "--dir", a.to_str().unwrap(), "--name", "deny_adapter.alpha",
+        "--value", "true", "--reason", "test", "--at", "1200"]);
+    ok(&["policy-set", "--dir", b.to_str().unwrap(), "--name", "deny_adapter.alpha",
+        "--value", "true", "--reason", "test", "--at", "1300"]);
+    ok(&["policy-unset", "--dir", b.to_str().unwrap(), "--name", "deny_adapter.alpha",
+        "--reason", "test", "--at", "1400"]);
+    let a_key = key(&a);
+    let b_key = key(&b);
+    for (dir, peer) in [(&b, &a_key), (&a, &b_key)] {
+        ok(&["trust", "--dir", dir.to_str().unwrap(), "--device-id",
+            peer["device_id"].as_str().unwrap(), "--device-pubkey",
+            peer["device_pubkey"].as_str().unwrap(), "--at", "1500"]);
+    }
+    let from_b = sandbox.file("b.twph");
+    ok(&["sign-handoff", "--dir", b.to_str().unwrap(), "--out", from_b.to_str().unwrap(), "--at", "1600"]);
+    ok(&["import-signed", "--dir", a.to_str().unwrap(), "--in", from_b.to_str().unwrap()]);
+    let policies = json(&ok(&["status", "--dir", a.to_str().unwrap()]))["policies"].clone();
+    assert!(policies.get("deny_adapter.alpha").is_none(), "the deny must be removed");
+    assert_eq!(policies["policy_unset.deny_adapter.alpha"], true);
+    let caps = json(&ok(&["capabilities", "--dir", a.to_str().unwrap()]));
+    assert!(caps["capabilities"].as_array().unwrap().iter().any(|c| c["id"] == "alpha"));
+}

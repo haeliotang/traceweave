@@ -523,6 +523,18 @@ fn merge_incoming(
             node.state.policies.entry(name.clone()).or_insert(false);
         }
     }
+    // `policy_unset.<name>` is a tombstone: it removes the named policy and keeps it removed
+    // through later true-wins merges until a local policy-set clears the marker.
+    let unset: Vec<String> = node
+        .state
+        .policies
+        .iter()
+        .filter(|(name, value)| **value && name.starts_with("policy_unset."))
+        .map(|(name, _)| name["policy_unset.".len()..].to_string())
+        .collect();
+    for name in unset {
+        node.state.policies.remove(&name);
+    }
     // Grants are deliberately not imported: history migrates, authority does not.
     let dropped = incoming.grants.len();
     node.state.audit.append(format!("imported:{from_device}").as_bytes());
@@ -2599,6 +2611,7 @@ fn command_policy_set(args: &Args) -> NodeResult<String> {
     let at = now_millis(args)?;
     let reason = args.optional("reason").unwrap_or("").to_string();
     node.state.policies.insert(name.clone(), value);
+    node.state.policies.remove(&format!("policy_unset.{name}"));
     node.state.audit.append(format!("policy:{name}:{value}").as_bytes());
     let path = node.dir.join("policy-history.json");
     let mut history: Vec<serde_json::Value> = if path.exists() {
@@ -2620,6 +2633,7 @@ fn command_policy_unset(args: &Args) -> NodeResult<String> {
     let at = now_millis(args)?;
     let reason = args.optional("reason").unwrap_or("").to_string();
     let removed = node.state.policies.remove(&name).is_some();
+    node.state.policies.insert(format!("policy_unset.{name}"), true);
     node.state.audit.append(format!("policy-unset:{name}").as_bytes());
     let path = node.dir.join("policy-history.json");
     let mut history: Vec<serde_json::Value> = if path.exists() {

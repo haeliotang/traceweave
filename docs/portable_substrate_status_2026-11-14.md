@@ -22,6 +22,7 @@ Track B, host-side research.
 | adapter allowlists merge | done | `adapter_allowlists_merge_across_nodes` |
 | adapter denies override allows | done | `adapter_denylist_overrides_allow_after_merge` |
 | local policy unset | done | `policy_unset_removes_a_local_deny` |
+| unset tombstones survive merge | done | `policy_unset_tombstone_survives_merge` |
 | audit hash chain | done | `verify` / `audit-verify` |
 | canonical-only reader rejects v1–v4 bytes | done | `version_four_envelopes_migrate_to_version_five` |
 
@@ -29,7 +30,7 @@ Track B, host-side research.
 
 | Item | Status | Evidence |
 | --- | --- | --- |
-| headless node binary | done | `agent_os/node`, 93 tests |
+| headless node binary | done | `agent_os/node`, 94 tests |
 | device key signing (file / Keychain / agent / Secret Service) | done | `key`, `sign-handoff`, `seal-handoff` |
 | encrypted state envelopes (`TWPN1/2`) | done | `export --kdf argon2` |
 | signed / sealed handoffs (`TWPH1/2/3`) | done | `sign-handoff`, `seal-handoff`, `import-*` |
