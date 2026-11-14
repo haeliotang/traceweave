@@ -3626,3 +3626,56 @@ fn serve_audits_token_labels() {
     assert_eq!(query["recent"][0]["path"], "/handoff");
     assert_eq!(json(&ok(&["status", "--dir", a_dir.to_str().unwrap()]))["http_requests"], 1);
 }
+
+// --- A token can be bound to a device id; pushes from other devices are refused ---
+
+#[test]
+fn token_device_binding_guards_push() {
+    let sandbox = Sandbox::new("token-binding");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&["add-memory", "--dir", a_dir.to_str().unwrap(), "--memory-id", "mem-a",
+        "--content", "served state", "--at", "1200"]);
+    let a_key = key(&a_dir);
+    let b_key = key(&b_dir);
+    for (dir, peer) in [(&b_dir, &a_key), (&a_dir, &b_key)] {
+        ok(&["trust", "--dir", dir.to_str().unwrap(), "--device-id",
+            peer["device_id"].as_str().unwrap(), "--device-pubkey",
+            peer["device_pubkey"].as_str().unwrap(), "--at", "1300"]);
+    }
+    let b_id = b_key["device_id"].as_str().unwrap();
+    let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let token = format!("b-device:token-bound-123456:{b_id}");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
+        .args(["serve", "--dir", a_dir.to_str().unwrap(), "--port", &port.to_string(),
+            "--tokens", &token])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let pushed = json(&ok(&["sync-url", "--dir", b_dir.to_str().unwrap(),
+        "--url", &format!("http://127.0.0.1:{port}"), "--token", "token-bound-123456", "--push", "true"]));
+    assert_eq!(pushed["pushed"], true);
+    let _ = child.kill();
+    let _ = child.wait();
+
+    // A token bound to another device must refuse B's push.
+    let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
+        .args(["serve", "--dir", a_dir.to_str().unwrap(), "--port", &port.to_string(),
+            "--tokens", "b-device:token-bound-123456:node-somebody-else"])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let (success, output) = node(&["sync-url", "--dir", b_dir.to_str().unwrap(),
+        "--url", &format!("http://127.0.0.1:{port}"), "--token", "token-bound-123456", "--push", "true"]);
+    assert!(!success, "push from an unbound device must fail: {output}");
+    assert!(output.contains("push rejected"), "unexpected error: {output}");
+    let _ = child.kill();
+    let _ = child.wait();
+}

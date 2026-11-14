@@ -1040,17 +1040,26 @@ fn tokens_option(args: &Args) -> NodeResult<Vec<String>> {
     Ok(tokens)
 }
 
-fn labeled_tokens(args: &Args) -> NodeResult<Vec<(String, String)>> {
+fn labeled_tokens(args: &Args) -> NodeResult<Vec<(String, String, Option<String>)>> {
     let mut pairs = Vec::new();
     for entry in tokens_option(args)? {
-        let (label, secret) = match entry.split_once(':') {
-            Some((label, secret)) if !label.is_empty() => (label.to_string(), secret.to_string()),
-            _ => ("default".to_string(), entry),
+        let mut parts = entry.splitn(3, ':');
+        let (label, secret, device) = match (parts.next(), parts.next(), parts.next()) {
+            (Some(label), Some(secret), device) if !label.is_empty() => {
+                (label.to_string(), secret.to_string(), device.map(str::to_string))
+            }
+            (Some(single), None, None) => ("default".to_string(), single.to_string(), None),
+            _ => (String::new(), String::new(), None),
         };
+        if label.is_empty() {
+            // A plain token (possibly containing ':') falls back to the default label.
+            pairs.push(("default".to_string(), entry.clone(), None));
+            continue;
+        }
         if secret.len() < 16 {
             return Err("tokens must be at least 16 characters".to_string());
         }
-        pairs.push((label, secret));
+        pairs.push((label, secret, device));
     }
     Ok(pairs)
 }
@@ -1407,15 +1416,15 @@ fn command_serve(args: &Args) -> NodeResult<String> {
             .lines()
             .any(|line| {
                 let line = line.trim();
-                tokens.iter().any(|(_, token)| {
+                tokens.iter().any(|(_, token, _)| {
                     line == format!("authorization: bearer {}", token.to_ascii_lowercase())
                 })
             });
         let matched_label = headers.to_ascii_lowercase().lines().find_map(|line| {
             let line = line.trim();
-            tokens.iter().find_map(|(label, token)| {
+            tokens.iter().find_map(|(label, token, device)| {
                 (line == format!("authorization: bearer {}", token.to_ascii_lowercase()))
-                    .then(|| label.clone())
+                    .then(|| (label.clone(), device.clone()))
             })
         });
         if !authorized {
@@ -1427,7 +1436,7 @@ fn command_serve(args: &Args) -> NodeResult<String> {
         let mut parts = request_line.split_whitespace();
         let method = parts.next().unwrap_or("");
         let path = parts.next().unwrap_or("");
-        if let Some(label) = matched_label {
+        if let Some((label, _)) = matched_label.clone() {
             let audit_path = Path::new(args.get("dir")?).join("http-audit.json");
             let mut records: Vec<serde_json::Value> = if audit_path.exists() {
                 serde_json::from_slice(&fs::read(&audit_path).unwrap_or_default()).unwrap_or_default()
@@ -1462,6 +1471,32 @@ fn command_serve(args: &Args) -> NodeResult<String> {
             }
             ("POST", "/handoff") => {
                 let mut node = Node::open(Path::new(args.get("dir")?))?;
+                let bound = matched_label.as_ref().and_then(|(_, device)| device.clone());
+                if let Some(bound) = bound {
+                    match open_signed_handoff(&body) {
+                        Ok((spki, _, _)) => {
+                            let fingerprint = fingerprint(&spki);
+                            let sender = node
+                                .state
+                                .identity
+                                .as_ref()
+                                .and_then(|book| book.device_for_fingerprint(&fingerprint))
+                                .map(|entry| entry.device_id.clone());
+                            if sender.as_deref() != Some(bound.as_str()) {
+                                http_write_response(&mut stream, "403 Forbidden", "application/json", b"{\"error\":\"token is bound to another device\"}")?;
+                                served += 1;
+                                if once { break; }
+                                continue;
+                            }
+                        }
+                        Err(_) => {
+                            http_write_response(&mut stream, "403 Forbidden", "application/json", b"{\"error\":\"bound token requires a signed handoff\"}")?;
+                            served += 1;
+                            if once { break; }
+                            continue;
+                        }
+                    }
+                }
                 match import_handoff_bytes(&mut node, &body, args.optional("passphrase"), args.optional("accept-incoming") == Some("true")) {
                     Ok(value) => http_write_response(&mut stream, "200 OK", "application/json", value.to_string().as_bytes())?,
                     Err(error) => http_write_response(&mut stream, "400 Bad Request", "application/json", serde_json::json!({"error": error}).to_string().as_bytes())?,
@@ -1523,6 +1558,10 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
         stream.write_all(&bytes).map_err(|error| format!("send: {error}"))?;
         let mut reply = Vec::new();
         stream.read_to_end(&mut reply).ok();
+        let text = String::from_utf8_lossy(&reply);
+        if !text.starts_with("HTTP/1.1 200") && !text.starts_with("HTTP/1.0 200") {
+            return Err(format!("push rejected: {}", text.lines().next().unwrap_or("no response")));
+        }
         pushed = true;
     }
     Ok(serde_json::json!({"imported": imported, "pushed": pushed}).to_string())

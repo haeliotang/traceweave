@@ -1026,3 +1026,19 @@ requests; `status` reports `http_requests`.
 Counts come from a local file, not canonical state.
 
 Receipt (local): `agent_os/build/token-labels-20261114/receipt.json`.
+
+## Token-to-device binding (2026-11-14)
+
+A token entry can be `label:secret:device_id`. A bound token accepts `POST /handoff` only when the
+handoff is signed by that device.
+
+| Check | Result |
+| --- | --- |
+| Push with the bound device | accepted, 1 memory merged |
+| Push with another device | REFUSED: `HTTP/1.1 403 Forbidden` |
+| `verify` (A) | ok (`54e62b9d…`) |
+
+Binding applies to push only; GET has no client identity. Bound tokens require a TWPH1 signed
+handoff.
+
+Receipt (local): `agent_os/build/token-binding-20261114/receipt.json`.
