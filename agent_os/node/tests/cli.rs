@@ -3912,3 +3912,30 @@ fn http_audit_payload_is_reproducible() {
     }
     assert_eq!(hashes[0], hashes[1], "HTTP audit payload must not include the ephemeral port");
 }
+
+// --- Other commands respect the directory lock held by serve ---
+
+#[test]
+fn commands_cannot_write_a_served_node() {
+    let sandbox = Sandbox::new("served-lock");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
+        .args(["serve", "--dir", dir.to_str().unwrap(), "--port", &port.to_string(),
+            "--tokens", "client:token-served-123456"])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let (success, output) = node(&["add-memory", "--dir", dir.to_str().unwrap(),
+        "--memory-id", "mem-1", "--content", "blocked", "--at", "1200"]);
+    assert!(!success, "add-memory against a served node must be refused: {output}");
+    assert!(output.contains("another process is serving"), "unexpected error: {output}");
+    let _ = child.kill();
+    let _ = child.wait();
+    ok(&["add-memory", "--dir", dir.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "after stop", "--at", "1300"]);
+    assert_eq!(json(&ok(&["show", "--dir", dir.to_str().unwrap()]))["memories"], 1);
+}

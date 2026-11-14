@@ -636,6 +636,7 @@ struct Node {
     identity: NodeKey,
     device: NodeKey,
     device_id: String,
+    _lock: Option<fs::File>,
 }
 
 impl Node {
@@ -661,6 +662,14 @@ impl Node {
     }
 
     fn open(dir: &Path) -> NodeResult<Self> {
+        let lock = lock_node_directory(dir)?;
+        let mut node = Self::open_unlocked(dir)?;
+        node._lock = Some(lock);
+        Ok(node)
+    }
+
+    /// Open without taking the directory lock; the caller must already hold it.
+    fn open_unlocked(dir: &Path) -> NodeResult<Self> {
         let (identity, device) = if let Some(tag) = Self::key_agent_tag(dir) {
             let identity = NodeKey::Agent {
                 tag: format!("{tag}-identity"),
@@ -696,7 +705,7 @@ impl Node {
         let device_id = format!("node-{}", &hex_encode(&fingerprint(&device.public_der()))[..16]);
         let bytes = fs::read(dir.join("state.bin")).map_err(|_| "missing state.bin; run init".to_string())?;
         let state = SubstrateState::from_bytes(&bytes).map_err(|error| format!("state: {error}"))?;
-        Ok(Self { dir: dir.to_path_buf(), state, identity, device, device_id })
+        Ok(Self { dir: dir.to_path_buf(), state, identity, device, device_id, _lock: None })
     }
 
     fn save(&self) -> NodeResult<()> {
@@ -1495,7 +1504,7 @@ fn handle_http_connection(
             Some(hex_encode(&Sha256::digest(&body)))
         };
         append_http_audit(&cfg.dir, label, &method, &path, &remote, body_digest.as_deref());
-        let mut node = Node::open(&cfg.dir)?;
+        let mut node = Node::open_unlocked(&cfg.dir)?;
         let peer = remote.rsplit_once(':').map(|(host, _)| host).unwrap_or(&remote);
         let payload = format!(
             "http:{label}:{method}:{path}:{peer}:{}",
@@ -1529,7 +1538,7 @@ fn handle_http_connection(
                             .map(|created| created.elapsed().as_secs() < 60)
                             .unwrap_or(false);
                         let _guard = node_lock.lock().map_err(|_| "node lock poisoned".to_string())?;
-                        let node = Node::open(&cfg.dir)?;
+                        let node = Node::open_unlocked(&cfg.dir)?;
                         let entry = node.state.identity.as_ref().and_then(|book| book.devices.get(&device_id).cloned());
                         let allowed_bound = matched
                             .as_ref()
@@ -1554,7 +1563,7 @@ fn handle_http_connection(
                 }
             }
             let _guard = node_lock.lock().map_err(|_| "node lock poisoned".to_string())?;
-            let node = Node::open(&cfg.dir)?;
+            let node = Node::open_unlocked(&cfg.dir)?;
             let bytes = match &cfg.seal_passphrase {
                 Some(passphrase) => sealed_handoff_bytes(&node, passphrase, serve_now())?,
                 None => signed_handoff_bytes(&node, serve_now())?,
@@ -1563,7 +1572,7 @@ fn handle_http_connection(
         }
         ("POST", "/handoff") => {
             let _guard = node_lock.lock().map_err(|_| "node lock poisoned".to_string())?;
-            let mut node = Node::open(&cfg.dir)?;
+            let mut node = Node::open_unlocked(&cfg.dir)?;
             if let Some(bound) = matched.as_ref().and_then(|(_, device)| device.clone()) {
                 match open_signed_handoff(&body) {
                     Ok((spki, _, _)) => {
@@ -1596,7 +1605,7 @@ fn handle_http_connection(
         }
         ("GET", "/status") => {
             let _guard = node_lock.lock().map_err(|_| "node lock poisoned".to_string())?;
-            let node = Node::open(&cfg.dir)?;
+            let node = Node::open_unlocked(&cfg.dir)?;
             let value = serde_json::json!({
                 "device_id": node.device_id,
                 "memories": node.state.memories.len(),
@@ -3499,7 +3508,7 @@ fn command_init(args: &Args) -> NodeResult<String> {
         .map_err(|error| format!("enroll: {error}"))?;
     let mut state = SubstrateState::new();
     state.set_identity(book);
-    let node = Node { dir, state, identity, device, device_id };
+    let node = Node { dir, state, identity, device, device_id, _lock: None };
     node.save()?;
 
     Ok(serde_json::json!({

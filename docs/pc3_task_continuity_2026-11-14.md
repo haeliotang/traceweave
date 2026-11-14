@@ -1195,3 +1195,18 @@ port, so identical states produce identical audit history.
 The local `http-audit.json` still keeps the full remote address.
 
 Receipt (local): `agent_os/build/audit-repro-20261114/receipt.json`.
+
+## All commands respect the node lock (2026-11-14)
+
+`Node::open` now takes the exclusive directory lock; `serve` uses `Node::open_unlocked` after taking
+it once.
+
+| Check | Result |
+| --- | --- |
+| `add-memory` while served | REFUSED: `another process is serving this node` |
+| After stopping serve | memory written |
+| `verify` | ok (`a7abe079…`) |
+
+The lock is exclusive even for read-only commands, and Unix-only.
+
+Receipt (local): `agent_os/build/served-lock-20261114/receipt.json`.
