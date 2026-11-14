@@ -1352,6 +1352,18 @@ fn capability_available(id: &str) -> bool {
     capability_specs().iter().any(|spec| spec.id == id && spec.available)
 }
 
+fn command_require_strict_synthesis(args: &Args) -> NodeResult<String> {
+    let dir = PathBuf::from(args.get("dir")?);
+    let marker = dir.join(".strict-synthesis");
+    let required = args.optional("on").unwrap_or("true") != "false";
+    if required {
+        fs::write(&marker, b"1\n").map_err(|error| format!("write marker: {error}"))?;
+    } else if marker.exists() {
+        fs::remove_file(&marker).map_err(|error| format!("remove marker: {error}"))?;
+    }
+    Ok(serde_json::json!({"strict_synthesis": required}).to_string())
+}
+
 fn command_require_signed_adapters(args: &Args) -> NodeResult<String> {
     let dir = PathBuf::from(args.get("dir")?);
     let marker = dir.join(".require-signed-adapters");
@@ -1717,8 +1729,10 @@ fn command_run_plan(args: &Args) -> NodeResult<String> {
                     Decision::Allowed
                 );
                 let ollama_up = std::net::TcpStream::connect("127.0.0.1:11434").is_ok();
+                let strict = args.optional("strict") == Some("true")
+                    || node.dir.join(".strict-synthesis").exists();
                 if !model_allowed {
-                    if args.optional("strict") == Some("true") {
+                    if strict {
                         return Err("builtin.synthesis requires an engine.run model grant".to_string());
                     }
                     Ok((
@@ -2646,6 +2660,7 @@ fn run(args: Args) -> NodeResult<String> {
         "capabilities" => command_capabilities(&args),
         "sign-adapters" => command_sign_adapters(&args),
         "require-signed-adapters" => command_require_signed_adapters(&args),
+        "require-strict-synthesis" => command_require_strict_synthesis(&args),
         "effect-execute" => command_effect_execute(&args),
         "http-effect" => command_http_effect(&args),
         "clipboard-effect" => command_clipboard_effect(&args),

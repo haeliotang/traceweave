@@ -476,3 +476,18 @@ deterministic fallback.
 Strict mode is per invocation and leaves the failed attempt retryable.
 
 Receipt (local): `agent_os/build/pc3-strict-synthesis-20261114/receipt.json`.
+
+## Strict synthesis as a node policy (2026-11-14)
+
+`require-strict-synthesis --dir D [--on false]` writes `.strict-synthesis`; `run-plan` honors it
+without needing `--strict`.
+
+| Check | Result |
+| --- | --- |
+| Marker on, no model grant | executed 0; reason `builtin.synthesis requires an engine.run model grant`; task `waiting_for_user`; effect retryable |
+| Marker off | executed 1; task `completed` |
+| `verify` | ok (`8c5aeca9…`) |
+
+The marker is a local file, like the signed-adapter requirement.
+
+Receipt (local): `agent_os/build/pc3-strict-policy-20261114/receipt.json`.

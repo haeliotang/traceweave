@@ -2419,3 +2419,33 @@ fn strict_synthesis_fails_without_a_model_grant() {
     assert!(!state.contains("synthesis:model-grant-missing"), "strict mode must not record a fallback");
     assert_eq!(json(&ok(&["task", "--dir", dir.to_str().unwrap(), "--task", "task-1"]))["status"], "waiting_for_user");
 }
+
+// --- A node can require strict synthesis for every run-plan ---
+
+#[test]
+fn node_strict_synthesis_marker_applies_without_flags() {
+    let sandbox = Sandbox::new("synthesis-policy");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    ok(&["require-strict-synthesis", "--dir", dir.to_str().unwrap()]);
+    ok(&[
+        "add-task", "--dir", dir.to_str().unwrap(), "--task-id", "task-1",
+        "--goal", "policy synthesis", "--steps", "builtin.synthesis:local_inference", "--at", "1100",
+    ]);
+    ok(&["set-payload", "--dir", dir.to_str().unwrap(), "--task", "task-1", "--index", "0",
+        "--text", "Say hello.", "--at", "1150"]);
+    ok(&[
+        "authorize", "--dir", dir.to_str().unwrap(), "--task", "task-1",
+        "--capability", "builtin.synthesis", "--scope", "local_inference",
+        "--ttl-ms", "600000", "--at", "1200",
+    ]);
+    let strict = json(&ok(&["run-plan", "--dir", dir.to_str().unwrap(), "--task", "task-1", "--at", "1300"]));
+    assert_eq!(strict["executed"].as_array().unwrap().len(), 0);
+    assert!(strict["skipped"][0]["reason"].as_str().unwrap().contains("requires an engine.run model grant"));
+
+    ok(&["require-strict-synthesis", "--dir", dir.to_str().unwrap(), "--on", "false"]);
+    let relaxed = json(&ok(&["run-plan", "--dir", dir.to_str().unwrap(), "--task", "task-1", "--at", "1400"]));
+    assert_eq!(relaxed["executed"].as_array().unwrap().len(), 1);
+    let state = std::fs::read_to_string(dir.join("state.bin")).unwrap();
+    assert!(state.contains("synthesis:model-grant-missing"));
+}
