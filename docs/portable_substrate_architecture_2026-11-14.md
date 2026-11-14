@@ -69,6 +69,26 @@ Android app and the headless Rust node are two adapters over the same contracts.
 | `agent_os/scripts/portable_http_demo.sh` | loopback HTTP, signed challenge, revocation |
 | `agent_os/scripts/portable_recovery_demo.sh` | identity-root recovery, old-device revocation |
 
+## HTTP surface and trust pins
+
+`serve` binds loopback only and requires a bearer token on every endpoint.
+
+| Endpoint | Method | Purpose |
+| :--- | :--- | :--- |
+| `/protocol` | GET | wire contracts and capabilities |
+| `/status` | GET | counts, fingerprints, audit head, pending work (`?pending_only=1`) |
+| `/challenge` | GET | nonce for a signed request |
+| `/handoff` | GET | signed or sealed handoff (challenge and device binding when required) |
+| `/handoff` | POST | signed or sealed push, audited after import |
+
+Every response carries `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`.
+
+The client can pin the peer with `--expected-device-id`, `--expected-identity`,
+`--expected-audit-head`, `--max-age-ms`, or a versioned `--pin-file`. Pins are checked against
+`/status` before the pull and cross-checked inside the handoff import. Handoffs signed more than two
+minutes in the future are always refused; stale handoffs are refused only when a maximum age is set,
+so historical migration still works.
+
 ## Explicit non-guarantees
 
 - No remote transport design (loopback HTTP only), no TLS.
