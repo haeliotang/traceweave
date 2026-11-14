@@ -147,3 +147,9 @@ jobs:
       - name: Run the portable continuity demo
         working-directory: .
         run: agent_os/scripts/portable_continuity_demo.sh "$RUNNER_TEMP/continuity-demo"
+      - name: Run the loopback HTTP demo
+        working-directory: .
+        run: agent_os/scripts/portable_http_demo.sh "$RUNNER_TEMP/http-demo"
+      - name: Run the recovery demo
+        working-directory: .
+        run: agent_os/scripts/portable_recovery_demo.sh "$RUNNER_TEMP/recovery-demo"
