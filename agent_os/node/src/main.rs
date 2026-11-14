@@ -1621,15 +1621,6 @@ fn record_handoff_audit(cfg: &ServeConfig, label: &str, method: &str, remote: &s
         Some(hex_encode(&Sha256::digest(body)))
     };
     append_http_audit(&cfg.dir, label, method, "/handoff", remote, body_digest.as_deref());
-    if let Ok(mut node) = Node::open_unlocked(&cfg.dir) {
-        let peer = remote.rsplit_once(':').map(|(host, _)| host).unwrap_or(remote);
-        let payload = format!(
-            "http:{label}:{method}:/handoff:{peer}:{}",
-            body_digest.as_deref().unwrap_or("-")
-        );
-        node.state.audit.append(payload.as_bytes());
-        let _ = node.save();
-    }
 }
 
 fn handle_http_connection(

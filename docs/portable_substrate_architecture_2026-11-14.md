@@ -81,7 +81,9 @@ Android app and the headless Rust node are two adapters over the same contracts.
 | `/handoff` | GET | signed or sealed handoff (challenge and device binding when required) |
 | `/handoff` | POST | signed or sealed push, audited after import |
 
-Every response carries `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`.
+Every response carries `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. `/handoff`
+records into `http-audit.json` only; it does not advance the canonical audit chain, so a pin taken
+before a rejected pull remains valid. A successful POST import writes its own `imported:` entry.
 
 The client can pin the peer with `--expected-device-id`, `--expected-identity`,
 `--expected-audit-head`, `--max-age-ms`, or a versioned `--pin-file`. Pins are checked against

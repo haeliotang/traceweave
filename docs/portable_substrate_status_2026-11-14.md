@@ -31,7 +31,7 @@ Track B, host-side research.
 
 | Item | Status | Evidence |
 | --- | --- | --- |
-| headless node binary | done | `agent_os/node`, 111 tests |
+| headless node binary | done | `agent_os/node`, 112 tests |
 | device key signing (file / Keychain / agent / Secret Service) | done | `key`, `sign-handoff`, `seal-handoff` |
 | encrypted state envelopes (`TWPN1/2`) | done | `export --kdf argon2` |
 | signed / sealed handoffs (`TWPH1/2/3`) | done | `sign-handoff`, `seal-handoff`, `import-*` |
@@ -103,8 +103,9 @@ Each gap has a stable id for cross-references.
 - **G5** Secure Enclave keys remain blocked by entitlement, so the host uses software or
   non-exportable Keychain key agents.
 - **G6** Proof 1 still requires two physical Android devices.
-- **G7** `/handoff` audit events are recorded after the handoff is built, so the served head
-  reflects the pre-request chain.
+- ~~**G7** `/handoff` audit events advanced the canonical chain even for rejected pulls.~~
+  **Resolved 2026-11-14**: `/handoff` records into `http-audit.json` only; a GET no longer advances
+  the canonical chain, so a pin captured before a rejected attempt stays valid.
 - **G8** `--check-protocol` is opt-in: legacy single-shot peers may not answer `/protocol`, so a
   default check would add a request they do not expect. With the flag, a non-JSON answer is an error.
 - **G9** Pin files are unsigned JSON; validation checks shape, not authenticity.

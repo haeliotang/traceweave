@@ -4943,3 +4943,40 @@ fn import_signed_checks_the_device_public_key() {
         "--in", handoff.to_str().unwrap(), "--expected-device-pubkey", &hex(&fake_device_spki(9))]));
     assert_eq!(imported["memories_merged"], 1);
 }
+
+// --- GET /handoff is recorded in http-audit but does not advance the canonical chain ---
+
+#[test]
+fn handoff_get_does_not_advance_the_audit_head() {
+    use std::io::{Read, Write};
+    let sandbox = Sandbox::new("handoff-head");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    ok(&["add-memory", "--dir", dir.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "head", "--at", "1100"]);
+    let head = json(&ok(&["status", "--dir", dir.to_str().unwrap()]))["audit_head"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
+        .args(["serve", "--dir", dir.to_str().unwrap(), "--port", &port.to_string(),
+            "--tokens", "client:token-head-1234567890"])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream.write_all(b"GET /handoff HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer token-head-1234567890\r\nConnection: close\r\n\r\n").unwrap();
+    let mut response = Vec::new();
+    stream.read_to_end(&mut response).unwrap();
+    assert!(response.starts_with(b"HTTP/1.1 200"), "handoff GET must succeed");
+    let after = json(&ok(&["status", "--dir", dir.to_str().unwrap()]));
+    assert_eq!(after["audit_head"], head);
+    let audit: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.join("http-audit.json")).unwrap()).unwrap();
+    assert_eq!(audit[0]["path"], "/handoff");
+    let _ = child.kill();
+    let _ = child.wait();
+}
