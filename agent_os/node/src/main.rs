@@ -1718,6 +1718,9 @@ fn command_run_plan(args: &Args) -> NodeResult<String> {
                 );
                 let ollama_up = std::net::TcpStream::connect("127.0.0.1:11434").is_ok();
                 if !model_allowed {
+                    if args.optional("strict") == Some("true") {
+                        return Err("builtin.synthesis requires an engine.run model grant".to_string());
+                    }
                     Ok((
                         hex_encode(&Sha256::digest(&step_content)),
                         Some(format!("synthesis:model-grant-missing:{text}")),

@@ -461,3 +461,18 @@ matching `engine.run` grant (`ollama:<model>`).
 Without the matching grant the step degrades to `synthesis:model-grant-missing`.
 
 Receipt (local): `agent_os/build/pc3-scope-model-20261114/receipt.json`.
+
+## Strict synthesis (2026-11-14)
+
+`run-plan --strict true` makes a missing `engine.run` model grant a step failure instead of a
+deterministic fallback.
+
+| Check | Result |
+| --- | --- |
+| strict, no model grant | executed 0; reason `builtin.synthesis requires an engine.run model grant`; task `waiting_for_user`; effect retryable |
+| strict, with grant | executed 1; `ollama:qwen2.5:1.5b:Hello! How can I assist you today?`; completed |
+| `verify` | ok (`16607476…`) |
+
+Strict mode is per invocation and leaves the failed attempt retryable.
+
+Receipt (local): `agent_os/build/pc3-strict-synthesis-20261114/receipt.json`.
