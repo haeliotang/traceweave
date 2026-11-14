@@ -179,7 +179,7 @@ handoffs older than that many milliseconds; explicit `--max-age-ms` overrides it
 (`--expected-device-id`, `--expected-identity`, `--expected-audit-head`,
 `--expected-policies-sha256`) override the file. The file is
 validated before any network access: unknown keys, non-string values, a version other than `1`, or an
-`expected_identity` that is not 64 hex characters fail immediately. Pins are checked against `/status`
+`expected_identity` that is not 64 hex characters fail immediately. Pins are checked against `/status` (device, identity, audit head, policy digest, state hash, max age)
 and cross-checked again inside the handoff import.
 
 ## Troubleshooting
@@ -195,7 +195,7 @@ and cross-checked again inside the handoff import.
 | `handoff device key mismatch` | `--expected-device-pubkey` differs from the signer key | check the enrolled SPKI |
 | `handoff identity mismatch` | `--expected-identity` differs from the state root | check that both nodes belong to the same personal identity |
 | `handoff audit head mismatch` | `--expected-audit-head` differs from the served head | re-pin after the peer's last write |
-| `remote policies mismatch` / `policies mismatch` | `--expected-policies-sha256` differs from `/status` or the handoff | re-pin after a policy change |
+| `remote policies mismatch` / `policies mismatch` | `--expected-policies-sha256` or `--expected-state-sha256` differs from `/status` or the handoff | re-pin after a policy change |
 | `handoff too old` / `signed in the future` | `--max-age-ms` or the 2-minute skew guard rejected it | adjust the bound or the peer clock |
 | `unknown pin key` / `pin version must be 1` | malformed pin file | fix the file, then retry |
 | `remote does not advertise signed handoffs` | peer does not speak TWPH1 | upgrade the peer or drop `--check-protocol` |

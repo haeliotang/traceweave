@@ -3775,6 +3775,22 @@ fn idle_connection_does_not_block_serve() {
     let imported = json(&ok(&["sync-url", "--dir", b_dir.to_str().unwrap(),
         "--url", &format!("http://127.0.0.1:{port}"), "--token", "token-timeout-123456"]));
     assert_eq!(imported["imported"]["memories_merged"], 1);
+
+    // A wrong state pin is refused before the handoff is imported.
+    let c_dir = sandbox.dir("c");
+    init(&c_dir, "1400");
+    ok(&["trust", "--dir", c_dir.to_str().unwrap(), "--device-id",
+        a_key["device_id"].as_str().unwrap(), "--device-pubkey",
+        a_key["device_pubkey"].as_str().unwrap(), "--at", "1500"]);
+    let bad = sandbox.file("bad-pin.json");
+    std::fs::write(&bad, serde_json::json!({
+        "expected_state_sha256": "0".repeat(64),
+    }).to_string()).unwrap();
+    let (success, output) = node(&["sync-url", "--dir", c_dir.to_str().unwrap(),
+        "--url", &format!("http://127.0.0.1:{port}"), "--token", "token-pinfile-123456",
+        "--pin-file", bad.to_str().unwrap()]);
+    assert!(!success);
+    assert!(output.contains("remote state mismatch"), "unexpected: {output}");
     let _ = child.kill();
     let _ = child.wait();
 }
@@ -4682,6 +4698,7 @@ fn sync_url_reads_pins_from_a_file() {
     let status = json(&ok(&["status", "--dir", a_dir.to_str().unwrap()]));
     let identity = status["identity_fingerprint"].as_str().unwrap().to_string();
     let head = status["audit_head"].as_str().unwrap().to_string();
+    let state_hash = status["state_sha256"].as_str().unwrap().to_string();
     let a_key = key(&a_dir);
     ok(&["trust", "--dir", b_dir.to_str().unwrap(), "--device-id",
         a_key["device_id"].as_str().unwrap(), "--device-pubkey",
@@ -4693,6 +4710,7 @@ fn sync_url_reads_pins_from_a_file() {
             "expected_device_id": a_key["device_id"],
             "expected_identity": identity,
             "expected_audit_head": head,
+            "expected_state_sha256": state_hash,
         })
         .to_string(),
     )

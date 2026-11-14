@@ -2028,7 +2028,7 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
                 serde_json::from_slice(&bytes).map_err(|error| format!("pin file: {error}"))?;
             let object = value.as_object().ok_or("pin file must be a JSON object")?;
             for (key, item) in object {
-                if !matches!(key.as_str(), "version" | "max_age_ms" | "expected_device_id" | "expected_device_pubkey" | "expected_identity" | "expected_audit_head" | "expected_policies_sha256") {
+                if !matches!(key.as_str(), "version" | "max_age_ms" | "expected_device_id" | "expected_device_pubkey" | "expected_identity" | "expected_audit_head" | "expected_policies_sha256" | "expected_state_sha256") {
                     return Err(format!("unknown pin key: {key}"));
                 }
                 if key == "version" {
@@ -2044,7 +2044,7 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
                     continue;
                 }
                 let text = item.as_str().ok_or_else(|| format!("pin {key} must be a string"))?;
-                if matches!(key.as_str(), "expected_identity" | "expected_policies_sha256")
+                if matches!(key.as_str(), "expected_identity" | "expected_policies_sha256" | "expected_state_sha256")
                     && (text.len() != 64 || !text.chars().all(|c| c.is_ascii_hexdigit()))
                 {
                     return Err(format!("pin {key} must be 64 hex characters"));
@@ -2069,6 +2069,9 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
     let expected_policies = args
         .optional("expected-policies-sha256")
         .or_else(|| pin_str("expected_policies_sha256"));
+    let expected_state = args
+        .optional("expected-state-sha256")
+        .or_else(|| pin_str("expected_state_sha256"));
     let expected_max_age: Option<String> = args
         .optional("max-age-ms")
         .map(str::to_string)
@@ -2088,6 +2091,9 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
         if expected_policies.is_some() {
             required.push("policies_sha256");
         }
+        if expected_state.is_some() {
+            required.push("state_sha256");
+        }
         if expected_max_age.is_some() {
             required.push("max_age_ms");
         }
@@ -2097,7 +2103,7 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
             }
         }
     }
-    if expected_head.is_some() || expected_device.is_some() || expected_identity.is_some() || expected_policies.is_some() {
+    if expected_head.is_some() || expected_device.is_some() || expected_identity.is_some() || expected_policies.is_some() || expected_state.is_some() {
         let mut probe = std::net::TcpStream::connect(host_port).map_err(|error| format!("connect: {error}"))?;
         probe.set_read_timeout(Some(std::time::Duration::from_secs(30))).ok();
         let request = format!("GET /status HTTP/1.1\r\nHost: {host_port}\r\nX-Traceweave-Protocol: {HTTP_PROTOCOL_VERSION}\r\n{auth}Connection: close\r\n\r\n");
@@ -2121,6 +2127,12 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
         if let Some(expected) = expected_policies {
             if value["policies_sha256"].as_str() != Some(expected) {
                 return Err(format!("remote policies mismatch: expected {expected}"));
+            }
+        }
+        if let Some(expected) = expected_state {
+            let actual = value["state_sha256"].as_str().unwrap_or("");
+            if !actual.eq_ignore_ascii_case(expected) {
+                return Err(format!("remote state mismatch: expected {expected}, got {actual}"));
             }
         }
         if let Some(expected) = expected_device {
@@ -3076,7 +3088,7 @@ fn protocol_value() -> serde_json::Value {
             "trust-pins",
             "timestamp-guards"
         ],
-        "trust_pins": ["device", "identity", "audit_head", "policies_sha256", "max_age_ms"],
+        "trust_pins": ["device", "identity", "audit_head", "policies_sha256", "state_sha256", "max_age_ms"],
         "http_response_headers": ["Cache-Control: no-store", "X-Content-Type-Options: nosniff"],
         "capabilities": capabilities,
     })
