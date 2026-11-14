@@ -34,6 +34,9 @@ G1–G10. The ones that matter most for the next step:
 - **G6** Proof 1 still needs two physical Android devices; the 0.1.5 gate stays
   `BLOCKED_BY_HARDWARE` until then.
 
+G7 was resolved on 2026-11-14: `/handoff` GETs record into `http-audit.json` only, so they no longer
+advance the canonical chain and pins stay valid across rejected pulls.
+
 ## Next bounded pieces
 
 1. **Android TWPH3** (G1): port Argon2id sealing to the Android exporter without touching the
