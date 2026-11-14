@@ -44,6 +44,14 @@ if "$NODE" import-signed --dir "$B" --in "$WORK/expired.twph" --max-age-ms 1000 
   exit 1
 fi
 
+echo "== a handoff signed in the future is refused"
+FUTURE_AT=$(( $(python3 -c 'import time;print(int(time.time()*1000))') + 600000 ))
+"$NODE" sign-handoff --dir "$A" --out "$WORK/future.twph" --at "$FUTURE_AT" >/dev/null
+if "$NODE" import-signed --dir "$B" --in "$WORK/future.twph" >/dev/null 2>&1; then
+  echo "FAIL: a future handoff was accepted"
+  exit 1
+fi
+
 echo "== encrypted handoff (Argon2id)"
 "$NODE" export --dir "$A" --out "$WORK/handoff.twpn" --passphrase "$PASS" --kdf argon2
 "$NODE" import --dir "$B" --in "$WORK/handoff.twpn" --passphrase "$PASS" \
