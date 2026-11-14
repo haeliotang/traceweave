@@ -101,4 +101,5 @@ agent_os/scripts/portable_http_demo.sh
 agent_os/scripts/portable_recovery_demo.sh
 ```
 
-The three scripts also run in the `portable-core` CI job.
+Or run `agent_os/scripts/portable_verify_all.sh` for both suites and all three demos. The three
+scripts also run in the `portable-core` CI job.
