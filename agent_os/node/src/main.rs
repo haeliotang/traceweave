@@ -1987,8 +1987,14 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
                 serde_json::from_slice(&bytes).map_err(|error| format!("pin file: {error}"))?;
             let object = value.as_object().ok_or("pin file must be a JSON object")?;
             for (key, item) in object {
-                if !matches!(key.as_str(), "expected_device_id" | "expected_identity" | "expected_audit_head") {
+                if !matches!(key.as_str(), "version" | "expected_device_id" | "expected_identity" | "expected_audit_head") {
                     return Err(format!("unknown pin key: {key}"));
+                }
+                if key == "version" {
+                    if item.as_u64() != Some(1) {
+                        return Err("pin version must be 1".to_string());
+                    }
+                    continue;
                 }
                 let text = item.as_str().ok_or_else(|| format!("pin {key} must be a string"))?;
                 if key == "expected_identity"

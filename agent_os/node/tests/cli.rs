@@ -4724,3 +4724,24 @@ fn sync_url_rejects_bad_pin_files() {
         "--pin-file", bad_identity.to_str().unwrap()]);
     assert!(!ok, "malformed identity pin must be rejected");
 }
+
+// --- pin files accept version 1 and reject other versions ---
+
+#[test]
+fn sync_url_checks_the_pin_file_version() {
+    let sandbox = Sandbox::new("sync-pin-version");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    let good = sandbox.file("good.json");
+    std::fs::write(&good, r#"{"version": 1, "expected_device_id": "node-x"}"#).unwrap();
+    let (_, output) = node(&["sync-url", "--dir", dir.to_str().unwrap(),
+        "--url", "http://127.0.0.1:1", "--token", "token-pinver-123456",
+        "--pin-file", good.to_str().unwrap()]);
+    assert!(!output.contains("pin version"), "version 1 must pass validation: {output}");
+    let bad = sandbox.file("bad.json");
+    std::fs::write(&bad, r#"{"version": 2, "expected_device_id": "node-x"}"#).unwrap();
+    let (ok, _) = node(&["sync-url", "--dir", dir.to_str().unwrap(),
+        "--url", "http://127.0.0.1:1", "--token", "token-pinver-123456",
+        "--pin-file", bad.to_str().unwrap()]);
+    assert!(!ok, "version 2 must be rejected");
+}
