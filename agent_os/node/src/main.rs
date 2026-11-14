@@ -668,6 +668,11 @@ impl Node {
         Ok(node)
     }
 
+    /// Open without the directory lock for read-only commands (writes are atomic renames).
+    fn open_readonly(dir: &Path) -> NodeResult<Self> {
+        Self::open_unlocked(dir)
+    }
+
     /// Open without taking the directory lock; the caller must already hold it.
     fn open_unlocked(dir: &Path) -> NodeResult<Self> {
         let (identity, device) = if let Some(tag) = Self::key_agent_tag(dir) {
@@ -710,7 +715,9 @@ impl Node {
 
     fn save(&self) -> NodeResult<()> {
         let bytes = self.state.canonical_bytes().map_err(|error| format!("encode: {error}"))?;
-        fs::write(self.dir.join("state.bin"), bytes).map_err(|error| format!("write state: {error}"))
+        let temp = self.dir.join(format!("state.bin.tmp.{}", std::process::id()));
+        fs::write(&temp, &bytes).map_err(|error| format!("write state: {error}"))?;
+        fs::rename(&temp, self.dir.join("state.bin")).map_err(|error| format!("replace state: {error}"))
     }
 
     fn fingerprint_hex(&self) -> String {
@@ -1910,7 +1917,7 @@ fn command_audit_http(args: &Args) -> NodeResult<String> {
 }
 
 fn command_conflicts(args: &Args) -> NodeResult<String> {
-    let node = Node::open(Path::new(args.get("dir")?))?;
+    let node = Node::open_readonly(Path::new(args.get("dir")?))?;
     let mut records = Vec::new();
     for task in node.state.tasks.values() {
         for conflict in &task.conflicts {
@@ -1930,7 +1937,7 @@ fn command_conflicts(args: &Args) -> NodeResult<String> {
 }
 
 fn command_task_list(args: &Args) -> NodeResult<String> {
-    let node = Node::open(Path::new(args.get("dir")?))?;
+    let node = Node::open_readonly(Path::new(args.get("dir")?))?;
     let tasks: Vec<serde_json::Value> = node
         .state
         .tasks
@@ -1951,7 +1958,7 @@ fn command_task_list(args: &Args) -> NodeResult<String> {
 }
 
 fn command_status(args: &Args) -> NodeResult<String> {
-    let node = Node::open(Path::new(args.get("dir")?))?;
+    let node = Node::open_readonly(Path::new(args.get("dir")?))?;
     let live = node
         .state
         .memories
@@ -1984,7 +1991,7 @@ fn command_status(args: &Args) -> NodeResult<String> {
 }
 
 fn command_task(args: &Args) -> NodeResult<String> {
-    let node = Node::open(Path::new(args.get("dir")?))?;
+    let node = Node::open_readonly(Path::new(args.get("dir")?))?;
     let task_id = args.get("task")?.to_string();
     let checkpoint = node
         .state
@@ -2433,7 +2440,7 @@ fn command_policy_history(args: &Args) -> NodeResult<String> {
 }
 
 fn command_policy_show(args: &Args) -> NodeResult<String> {
-    let node = Node::open(Path::new(args.get("dir")?))?;
+    let node = Node::open_readonly(Path::new(args.get("dir")?))?;
     Ok(serde_json::json!({
         "policies": node.state.policies,
         "markers": {
@@ -3521,7 +3528,7 @@ fn command_init(args: &Args) -> NodeResult<String> {
 }
 
 fn command_show(args: &Args) -> NodeResult<String> {
-    let node = Node::open(Path::new(args.get("dir")?))?;
+    let node = Node::open_readonly(Path::new(args.get("dir")?))?;
     let bytes = node.state.canonical_bytes().map_err(|error| format!("encode: {error}"))?;
     let digest: String = Sha256::digest(&bytes).iter().map(|byte| format!("{byte:02x}")).collect();
     Ok(serde_json::json!({
@@ -3640,7 +3647,7 @@ fn command_import_signed(args: &Args) -> NodeResult<String> {
 }
 
 fn command_key(args: &Args) -> NodeResult<String> {
-    let node = Node::open(Path::new(args.get("dir")?))?;
+    let node = Node::open_readonly(Path::new(args.get("dir")?))?;
     Ok(serde_json::json!({
         "device_id": node.device_id,
         "device_pubkey": hex_encode(&node.device.public_der()),
@@ -3883,7 +3890,7 @@ fn command_verify_state(args: &Args) -> NodeResult<String> {
 }
 
 fn command_preview_import(args: &Args) -> NodeResult<String> {
-    let node = Node::open(Path::new(args.get("dir")?))?;
+    let node = Node::open_readonly(Path::new(args.get("dir")?))?;
     let bytes = fs::read(args.get("in")?).map_err(|error| format!("read handoff: {error}"))?;
     let plaintext = decrypt_any(&require_passphrase(args)?, &bytes)?;
     let incoming = SubstrateState::from_bytes(&plaintext)

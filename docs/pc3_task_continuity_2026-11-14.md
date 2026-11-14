@@ -1210,3 +1210,19 @@ it once.
 The lock is exclusive even for read-only commands, and Unix-only.
 
 Receipt (local): `agent_os/build/served-lock-20261114/receipt.json`.
+
+## Reads during serving (2026-11-14)
+
+`Node::save` writes `state.bin` via a temporary file and atomic rename; read-only commands
+(`show`, `status`, `task-list`, `conflicts`, `verify`, …) open without the lock and read the last
+complete snapshot.
+
+| Check | Result |
+| --- | --- |
+| `add-memory` while served | REFUSED |
+| `show`/`status` while served | memories 0 |
+| `verify` | ok (`36925dc5…`) |
+
+Reads see the last renamed snapshot, not in-flight writes; some commands still take the lock.
+
+Receipt (local): `agent_os/build/readonly-lock-20261114/receipt.json`.

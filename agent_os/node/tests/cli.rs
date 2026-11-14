@@ -3933,6 +3933,9 @@ fn commands_cannot_write_a_served_node() {
         "--memory-id", "mem-1", "--content", "blocked", "--at", "1200"]);
     assert!(!success, "add-memory against a served node must be refused: {output}");
     assert!(output.contains("another process is serving"), "unexpected error: {output}");
+    // Read-only commands use the atomic snapshot and do not take the lock.
+    assert_eq!(json(&ok(&["show", "--dir", dir.to_str().unwrap()]))["memories"], 0);
+    assert_eq!(json(&ok(&["status", "--dir", dir.to_str().unwrap()]))["memories"], 0);
     let _ = child.kill();
     let _ = child.wait();
     ok(&["add-memory", "--dir", dir.to_str().unwrap(), "--memory-id", "mem-1",
