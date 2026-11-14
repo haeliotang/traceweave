@@ -1,0 +1,85 @@
+<!--
+SPDX-FileCopyrightText: 2026 Inceptless <support@inceptless.com>
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# Portable Substrate architecture (2026-11-14)
+
+Traceweave's portable substrate is the device-independent core: a personal identity, a durable
+state, policy governance and auditable execution that outlive any one terminal or model. The
+Android app and the headless Rust node are two adapters over the same contracts.
+
+## Layers
+
+```
++---------------------------------------------------------------+
+| Personal identity (root)                                       |
+|   recovery-secret -> PRS -> identity root; devices enroll/revoke|
++---------------------------------------------------------------+
+| Durable state (v5, canonical bytes)                            |
+|   memories (vector clocks + tombstones)                        |
+|   tasks (steps, payloads, conflicts, needs_authorization)      |
+|   grants, policies, identity book, audit chain                 |
++---------------------------------------------------------------+
+| Transport                                                      |
+|   TWPN1/2 state envelopes   TWPH1/2/3 handoffs   TWAS1 audits  |
++---------------------------------------------------------------+
+| Execution adapters                                             |
+|   file.write  http.post  engine.run  clipboard  reminders      |
+|   calendar    demo.note.read  builtin.synthesis                |
++---------------------------------------------------------------+
+| Models                                                         |
+|   native  openssl  ollama:<model> (scope-selected)             |
++---------------------------------------------------------------+
+```
+
+## Formats
+
+| Format | Purpose | Protection |
+| --- | --- | --- |
+| state v5 | canonical state bytes | none (use envelopes) |
+| `TWPN1` | state export | PBKDF2-HMAC-SHA256 (100k) + AES-256-GCM |
+| `TWPN2` | state export | Argon2id (m=19456, t=2, p=1) + AES-256-GCM |
+| `TWPH1` | signed handoff | device ECDSA P-256 over domain + signed_at + state |
+| `TWPH2` | sealed handoff | PBKDF2 (600k) + AES-GCM + device signature |
+| `TWPH3` | sealed handoff | Argon2id + AES-GCM + device signature |
+| `TWAS1` | audit segment | device signature over audit head + entries |
+
+## Guarantees
+
+- **State convergence** — memory merges are vector-clock based; deletion is a tombstone and never
+  resurrects. Conflicting task checkpoints are recorded, not silently merged.
+- **Order independence** — policy merge is commutative and true-wins.
+- **History migrates, authority does not** — recovery keeps memories and tasks, drops grants and
+  forces re-authorization; the old device is revoked.
+- **No replay of external effects** — completed steps are not re-run; effect records carry IDs and
+  results, and imports refuse to regress completed steps.
+- **Provenance** — signed handoffs and audit segments verify against the sender's enrolled key;
+  revocation is checked with `signed_at` semantics.
+- **Auditability** — local hash chain, signed segments, and HTTP access events written into the
+  canonical chain.
+
+## Entry points
+
+| Entry | Purpose |
+| --- | --- |
+| `agent_os/portable` | platform-neutral crate (37 tests) |
+| `agent_os/node` | headless reference node (79 tests) |
+| `agent_os/scripts/portable_continuity_demo.sh` | encrypted handoff, model continuation, revocation |
+| `agent_os/scripts/portable_http_demo.sh` | loopback HTTP, signed challenge, revocation |
+| `agent_os/scripts/portable_recovery_demo.sh` | identity-root recovery, old-device revocation |
+
+## Explicit non-guarantees
+
+- No remote transport design (loopback HTTP only), no TLS.
+- No cross-process read/write lock; `flock` is exclusive and Unix-only.
+- `serve` threads are unbounded and state is serialized by one in-process mutex.
+- Android still emits `TWPH2`; `TWPH3` is node-side.
+- Proof 1 (two physical Android devices) remains `BLOCKED_BY_HARDWARE`.
+- The 0.1.5 release candidate stays frozen; this substrate is Track B research.
+
+## Relationship to Epiweave
+
+Traceweave owns identity, device trust, task execution control and authorization boundaries.
+Epiweave owns long-term cognitive structures. They exchange stable records and capabilities; they do
+not share internal databases.

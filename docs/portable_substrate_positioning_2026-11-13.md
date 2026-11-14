@@ -307,3 +307,7 @@ Every PC step must produce one of:
 - a written threat model or design document for work that cannot be tested yet.
 
 Narrative progress without one of these is not progress.
+
+## Architecture reference
+
+See [portable_substrate_architecture_2026-11-14.md](portable_substrate_architecture_2026-11-14.md) for the layer, format and guarantee matrix, including explicit non-guarantees.
