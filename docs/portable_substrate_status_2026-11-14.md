@@ -13,10 +13,11 @@ Track B, host-side research.
 
 | Item | Status | Evidence |
 | --- | --- | --- |
-| state v5 canonical bytes | done | `agent_os/portable` 37 tests |
+| state v5 canonical bytes | done | `agent_os/portable` 38 tests |
 | vector-clock memory + tombstones | done | `memory_deletion_travels_as_a_tombstone` |
 | task checkpoints, payloads, conflicts | done | state v5 golden `fd29eb1f…` |
 | order-independent policy merge | done | `contract.rs` |
+| merge symmetry for live/tombstone inputs | done | `merge_is_symmetric_for_its_inputs` |
 | audit hash chain | done | `verify` / `audit-verify` |
 | canonical-only reader rejects v1–v4 bytes | done | `version_four_envelopes_migrate_to_version_five` |
 

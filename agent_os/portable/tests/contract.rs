@@ -242,3 +242,29 @@ fn resume_view_lists_open_work_and_authorization_need() {
     assert!(view.needs_authorization);
     assert_eq!(view.task_id, "task-1");
 }
+
+#[test]
+fn merge_is_symmetric_for_its_inputs() {
+    let live = version("a", 1, Some("hello"));
+    let tombstone = version("a", 2, None);
+    let forward = traceweave_portable::merge(&[live.clone()], &[tombstone.clone()]).unwrap();
+    let reverse = traceweave_portable::merge(&[tombstone], &[live]).unwrap();
+    assert_eq!(forward, reverse);
+    assert_eq!(forward, traceweave_portable::MergeResult::Tombstoned);
+
+    let left = version("a", 1, Some("left"));
+    let right = version("b", 1, Some("right"));
+    let forward = traceweave_portable::merge(&[left.clone()], &[right.clone()]).unwrap();
+    let reverse = traceweave_portable::merge(&[right], &[left]).unwrap();
+    match (forward, reverse) {
+        (
+            traceweave_portable::MergeResult::Live(mut first),
+            traceweave_portable::MergeResult::Live(mut second),
+        ) => {
+            first.sort();
+            second.sort();
+            assert_eq!(first, second);
+        }
+        (a, b) => panic!("unexpected merge results: {a:?} {b:?}"),
+    }
+}
