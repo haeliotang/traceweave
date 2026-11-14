@@ -177,6 +177,25 @@ validated before any network access: unknown keys, non-string values, a version 
 `expected_identity` that is not 64 hex characters fail immediately. Pins are checked against `/status`
 and cross-checked again inside the handoff import.
 
+## Troubleshooting
+
+| Symptom | Meaning | Fix |
+| --- | --- | --- |
+| `another process is serving this node` | the directory is locked by `serve` or another writer | stop the server or use a different `--dir` |
+| `unauthorized` | missing or wrong bearer token | pass `--token`, `--token-env` or `--token-file` |
+| `signed device request required` | the server requires a challenge-signed GET | add `--sign-requests true` and a token bound to the device |
+| `token is bound to another device` | token label is pinned to a different device id | issue a token for that device or drop the binding |
+| `handoff device is not enrolled` | the signing device is not in the identity book | `trust` the device first |
+| `handoff signer mismatch` | `--expected-device-id` differs from the signer | use the pinned device id or drop the pin |
+| `handoff identity mismatch` | `--expected-identity` differs from the state root | check that both nodes belong to the same personal identity |
+| `handoff audit head mismatch` | `--expected-audit-head` differs from the served head | re-pin after the peer's last write |
+| `handoff too old` / `signed in the future` | `--max-age-ms` or the 2-minute skew guard rejected it | adjust the bound or the peer clock |
+| `unknown pin key` / `pin version must be 1` | malformed pin file | fix the file, then retry |
+| `remote does not advertise signed handoffs` | peer does not speak TWPH1 | upgrade the peer or drop `--check-protocol` |
+| `request body too large` / `too many connections` | server caps reached | raise `--max-body-bytes` or `--max-connections` |
+| `io timeout` | slow client or peer | raise `--io-timeout-seconds` |
+
+
 ## Policies and adapter allowlists
 
 Policies travel with the state (v4+) and merge with **true-wins**: a `true` seen anywhere is kept.
