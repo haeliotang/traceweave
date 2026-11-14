@@ -3262,3 +3262,32 @@ fn three_node_exchange_converges_and_revocation_stops_it() {
     assert!(output.contains("revoked"), "unexpected error: {output}");
     assert_eq!(json(&ok(&["verify", "--dir", a.to_str().unwrap()]))["ok"], true);
 }
+
+// --- sync imports mailbox handoffs once ---
+
+#[test]
+fn sync_imports_mailbox_handoffs_once() {
+    let sandbox = Sandbox::new("sync");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    let mailbox = sandbox.file("mailbox");
+    std::fs::create_dir_all(&mailbox).unwrap();
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&["add-memory", "--dir", a_dir.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "via mailbox", "--at", "1200"]);
+    let a_key = key(&a_dir);
+    ok(&["trust", "--dir", b_dir.to_str().unwrap(), "--device-id",
+        a_key["device_id"].as_str().unwrap(), "--device-pubkey",
+        a_key["device_pubkey"].as_str().unwrap(), "--at", "1300"]);
+    ok(&["sign-handoff", "--dir", a_dir.to_str().unwrap(), "--out",
+        mailbox.join("a.twph").to_str().unwrap(), "--at", "1400"]);
+    let first = json(&ok(&["sync", "--dir", b_dir.to_str().unwrap(), "--mailbox", mailbox.to_str().unwrap()]));
+    assert_eq!(first["processed"], 1);
+    assert_eq!(first["imported"], 1);
+    assert_eq!(json(&ok(&["show", "--dir", b_dir.to_str().unwrap()]))["memories"], 1);
+    let second = json(&ok(&["sync", "--dir", b_dir.to_str().unwrap(), "--mailbox", mailbox.to_str().unwrap()]));
+    assert_eq!(second["imported"], 0);
+    assert_eq!(second["results"][0]["status"], "already_seen");
+    assert_eq!(json(&ok(&["verify", "--dir", b_dir.to_str().unwrap()]))["ok"], true);
+}

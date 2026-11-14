@@ -851,3 +851,18 @@ Receipt (local): `agent_os/build/twph1-20261114/receipt.json`.
 Coordination is manual (signed handoffs); there is no network sync daemon, and revocation is local.
 
 Receipt (local): `agent_os/build/three-node-20261114/receipt.json`.
+
+## Mailbox sync (2026-11-14)
+
+`sync --dir D --mailbox DIR [--passphrase P]` imports signed/sealed handoffs from a directory once,
+deduplicated by file SHA-256 in `sync-seen.json`.
+
+| Check | Result |
+| --- | --- |
+| First sync | processed 1, imported 1, memory merged |
+| Second sync | `already_seen`, imported 0 |
+| `verify` | ok (`ef83f510…`) |
+
+It is one-shot (no watch loop or network daemon); refused handoffs are reported but not marked seen.
+
+Receipt (local): `agent_os/build/sync-20261114/receipt.json`.

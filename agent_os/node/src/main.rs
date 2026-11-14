@@ -999,6 +999,101 @@ fn command_sign_handoff(args: &Args) -> NodeResult<String> {
     .to_string())
 }
 
+fn import_handoff_bytes(
+    node: &mut Node,
+    bytes: &[u8],
+    passphrase: Option<&str>,
+    accept_incoming: bool,
+) -> NodeResult<serde_json::Value> {
+    let sealed = bytes.len() >= 5
+        && (&bytes[..5] == SEALED_HANDOFF_MAGIC || &bytes[..5] == SEALED_ARGON2_MAGIC);
+    let signed_plain = bytes.len() >= 5 && &bytes[..5] == HANDOFF_MAGIC;
+    let (spki, signed_at, state) = if sealed {
+        let passphrase = passphrase.ok_or("sealed handoff needs --passphrase")?;
+        open_sealed_handoff(bytes, passphrase)?
+    } else if signed_plain {
+        open_signed_handoff(bytes)?
+    } else {
+        return Err("not a signed or sealed handoff".to_string());
+    };
+    let device_fingerprint = fingerprint(&spki);
+    let identity_book = node.state.identity.clone();
+    let device_id = identity_book
+        .as_ref()
+        .and_then(|book| book.device_for_fingerprint(&device_fingerprint))
+        .map(|entry| entry.device_id.clone())
+        .ok_or_else(|| format!("handoff device is not enrolled: {}", hex_encode(&device_fingerprint)))?;
+    ensure_handoff_device_active(identity_book.as_ref(), &device_id, signed_at)?;
+    let incoming = SubstrateState::from_bytes(&state)
+        .map_err(|error| format!("incoming state: {error}"))?;
+    let (memories, tasks, dropped, conflicts) =
+        merge_incoming(node, &incoming, &device_id, signed_at, accept_incoming)?;
+    node.save()?;
+    Ok(serde_json::json!({
+        "device_id": device_id,
+        "signed_at": signed_at,
+        "memories_merged": memories,
+        "tasks_added": tasks,
+        "grants_not_imported": dropped,
+        "task_conflicts": conflicts,
+    }))
+}
+
+/// Import signed/sealed handoffs from a mailbox directory, once (dedup by file hash).
+fn command_sync(args: &Args) -> NodeResult<String> {
+    let mut node = Node::open(Path::new(args.get("dir")?))?;
+    let mailbox = PathBuf::from(args.get("mailbox")?);
+    let passphrase = args.optional("passphrase");
+    let accept = args.optional("accept-incoming") == Some("true");
+    let seen_path = node.dir.join("sync-seen.json");
+    let mut seen: Vec<String> = if seen_path.exists() {
+        serde_json::from_slice(&fs::read(&seen_path).map_err(|error| format!("read seen index: {error}"))?)
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let mut results = Vec::new();
+    let mut entries: Vec<PathBuf> = fs::read_dir(&mailbox)
+        .map_err(|error| format!("read mailbox: {error}"))?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.is_file() && path.extension().map(|ext| ext == "twph" || ext == "twph3").unwrap_or(false))
+        .collect();
+    entries.sort();
+    for path in entries {
+        let bytes = match fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                results.push(serde_json::json!({"file": path.file_name().and_then(|n| n.to_str()), "status": "unreadable", "error": error.to_string()}));
+                continue;
+            }
+        };
+        let digest = hex_encode(&Sha256::digest(&bytes));
+        if seen.contains(&digest) {
+            results.push(serde_json::json!({"file": path.file_name().and_then(|n| n.to_str()), "status": "already_seen"}));
+            continue;
+        }
+        match import_handoff_bytes(&mut node, &bytes, passphrase, accept) {
+            Ok(imported) => {
+                seen.push(digest);
+                results.push(serde_json::json!({"file": path.file_name().and_then(|n| n.to_str()), "status": "imported", "result": imported}));
+            }
+            Err(error) => {
+                results.push(serde_json::json!({"file": path.file_name().and_then(|n| n.to_str()), "status": "refused", "error": error}));
+            }
+        }
+    }
+    fs::write(&seen_path, serde_json::to_vec_pretty(&seen).map_err(|error| format!("seen: {error}"))?)
+        .map_err(|error| format!("write seen index: {error}"))?;
+    let imported = results.iter().filter(|row| row["status"] == "imported").count();
+    Ok(serde_json::json!({
+        "mailbox": mailbox.display().to_string(),
+        "processed": results.len(),
+        "imported": imported,
+        "results": results,
+    })
+    .to_string())
+}
+
 fn command_seal_handoff(args: &Args) -> NodeResult<String> {
     let node = Node::open(Path::new(args.get("dir")?))?;
     let out = PathBuf::from(args.get("out")?);
@@ -3409,6 +3504,7 @@ fn run(args: Args) -> NodeResult<String> {
         "import-signed" => command_import_signed(&args),
         "import-sealed" => command_import_sealed(&args),
         "seal-handoff" => command_seal_handoff(&args),
+        "sync" => command_sync(&args),
         "sign-handoff" => command_sign_handoff(&args),
         "import" => command_import(&args),
         "preview-import" => command_preview_import(&args),
