@@ -2,8 +2,9 @@
 
 Status: design plus a branch implementation. No Android code changes on `main`; the frozen 0.1.5 app
 keeps PBKDF2. The writer lives on `trackb/production-export` (commit `0f06486`) and does not change the
-0.1.5 database schema. It compiles with JDK 17 against `android.jar` + BouncyCastle; it has not been
-packaged into an APK or exercised on the Pixel yet.
+0.1.5 database schema. It compiles with JDK 17 against `android.jar` + BouncyCastle, and the branch build produced a 2.0 MB
+APK with v2/v3 signatures using a throwaway development keystore. It has not been exercised on the
+Pixel yet.
 
 ## Goal
 
@@ -53,7 +54,9 @@ Two details that cost time and are easy to get wrong:
 Implemented in `agent_os/android/src/com/inceptless/traceweave/Twph3Sealer.java`: the exporter now
 calls `Twph3Sealer.seal(...)` for passphrase exports (magic `TWPH3`, Argon2id + AES-256-GCM, header as
 AAD). `agent_os/scripts/build_android.py` gained `--extra-classpath` (javac) and `--extra-dex` (d8)
-so the packaging step can include the provider jar. The writer compiles cleanly with JDK 17.
+so the packaging step can include the provider jar. A full branch build with BouncyCastle and a
+throwaway keystore produced `agent-os.apk` (2,085,895 bytes) with v2/v3 signatures; the release
+identity was not used.
 
 1. Add BouncyCastle (`org.bouncycastle:bcprov-jdk18on`) on the Track B branch only and use
    `Argon2BytesGenerator` with `Argon2Parameters.ARGON2_id`, version `0x13`, m=19456, t=2, p=1.

@@ -36,8 +36,8 @@ G1–G10. The ones that matter most for the next step:
 
 G1 has a design, a working cross-language reference (a Java/BouncyCastle writer produces a TWPH3 the
 Rust node verifies and imports, `agent_os/scripts/twph3_java_vector.sh`), and a branch implementation:
-the exporter calls `Twph3Sealer` on `trackb/production-export` (commit `0f06486`). An APK build with the
-provider jar and an on-device round-trip are still pending.
+the exporter calls `Twph3Sealer` on `trackb/production-export` (commit `0f06486`). An APK build with the provider jar
+succeeds on the branch (2.0 MB, throwaway dev key); an on-device round-trip is still pending.
 
 G7 was resolved on 2026-11-14: `/handoff` GETs record into `http-audit.json` only, so they no longer
 advance the canonical chain and pins stay valid across rejected pulls. Each HTTP audit record now
