@@ -2060,6 +2060,30 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
         .optional("max-age-ms")
         .map(str::to_string)
         .or_else(|| pin.as_ref().and_then(|value| value["max_age_ms"].as_u64()).map(|value| value.to_string()));
+    let mut protocol_warnings: Vec<String> = Vec::new();
+    if let Some(advertised) = &protocol_pins {
+        let mut required: Vec<&str> = Vec::new();
+        if expected_device.is_some() {
+            required.push("device");
+        }
+        if expected_identity.is_some() {
+            required.push("identity");
+        }
+        if expected_head.is_some() {
+            required.push("audit_head");
+        }
+        if expected_policies.is_some() {
+            required.push("policies_sha256");
+        }
+        if expected_max_age.is_some() {
+            required.push("max_age_ms");
+        }
+        for name in required {
+            if !advertised.iter().any(|pin| pin == name) {
+                protocol_warnings.push(format!("peer does not advertise the {name} pin"));
+            }
+        }
+    }
     if expected_head.is_some() || expected_device.is_some() || expected_identity.is_some() || expected_policies.is_some() {
         let mut probe = std::net::TcpStream::connect(host_port).map_err(|error| format!("connect: {error}"))?;
         probe.set_read_timeout(Some(std::time::Duration::from_secs(30))).ok();
@@ -2148,6 +2172,7 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
         "pushed": pushed,
         "protocol_checked": protocol_checked,
         "protocol_pins": protocol_pins,
+        "protocol_warnings": protocol_warnings,
     })
     .to_string())
 }
