@@ -26,8 +26,8 @@ pub use identity::{
     IdentityError, IdentityRotation, RootKey, Trust, IDENTITY_FORMAT_VERSION,
 };
 pub use checkpoint::{
-    CheckpointError, CheckpointStep, EffectOutcome, EffectStatus, ExternalEffect, ResumeView,
-    StepStatus, TaskCheckpoint, TaskStatus,
+    CheckpointError, CheckpointStep, ConflictRecord, EffectOutcome, EffectStatus, ExternalEffect,
+    ResumeView, StepStatus, TaskCheckpoint, TaskStatus,
 };
 pub use policy::{authorize, Decision, Grant, GrantRequest};
 pub use ports::{AuditAnchorPort, DeviceIdentityPort, StateStorePort};

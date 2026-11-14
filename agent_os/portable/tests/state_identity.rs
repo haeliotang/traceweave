@@ -254,7 +254,7 @@ fn old_envelopes_migrate_and_the_current_version_is_required_canonical() {
     assert_eq!(state.version, traceweave_portable::STATE_FORMAT_VERSION);
     assert!(SubstrateState::from_canonical_bytes(v2.as_bytes()).is_err());
     let v3 = state.canonical_bytes().unwrap();
-    assert_eq!(SubstrateState::from_canonical_bytes(&v3).unwrap().version, 4);
+    assert_eq!(SubstrateState::from_canonical_bytes(&v3).unwrap().version, 5);
     // Reordered or spaced v2 bytes are not canonical and must not migrate silently.
     let padded = r#"{ "version":2, "memories":{}, "tasks":{},"grants":[],"audit":{"entries":[]}}"#;
     assert!(SubstrateState::from_bytes(padded.as_bytes()).is_err());
@@ -268,4 +268,14 @@ fn version_three_exporter_payload_is_canonical() {
     assert_eq!(state.version, traceweave_portable::STATE_FORMAT_VERSION);
     assert_eq!(state.tasks["task-1"].steps[0].payload.as_deref(), Some("do it"));
     assert_eq!(state.tasks["task-1"].resume_view().open_steps, vec![0]);
+}
+
+#[test]
+fn version_four_envelopes_migrate_to_version_five() {
+    let v4 = r#"{"version":4,"memories":{},"tasks":{},"grants":[],"audit":{"entries":[]}}"#;
+    let state = SubstrateState::from_bytes(v4.as_bytes()).expect("v4 migrates");
+    assert_eq!(state.version, 5);
+    assert!(SubstrateState::from_canonical_bytes(v4.as_bytes()).is_err());
+    let v5 = state.canonical_bytes().unwrap();
+    assert_eq!(SubstrateState::from_canonical_bytes(&v5).unwrap().version, 5);
 }

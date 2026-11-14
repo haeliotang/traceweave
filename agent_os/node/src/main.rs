@@ -28,8 +28,8 @@ use p256::pkcs8::EncodePublicKey;
 use sha2::{Digest, Sha256};
 use traceweave_portable::{
     fingerprint, authorize, CheckpointStep, Clock, Decision, DeviceEnrollment, DeviceRevocation,
-    AuditChain, EffectOutcome, Grant, GrantRequest, IdentityBook, StepStatus, SubstrateState,
-    TaskCheckpoint, Trust,
+    AuditChain, ConflictRecord, EffectOutcome, Grant, GrantRequest, IdentityBook, StepStatus,
+    SubstrateState, TaskCheckpoint, Trust,
     Version, IDENTITY_FORMAT_VERSION,
 };
 
@@ -449,6 +449,7 @@ fn merge_incoming(
             .map(|local| checkpoint.updated_at > local.updated_at)
             .unwrap_or(true);
         if newer {
+            let mut accepted_conflicts: Vec<ConflictRecord> = Vec::new();
             let regressions: Vec<u32> = node
                 .state
                 .tasks
@@ -480,24 +481,15 @@ fn merge_incoming(
                 node.state
                     .audit
                     .append(format!("task-conflict:{task_id}:{regressions:?}").as_bytes());
-                let path = node.dir.join("conflicts.json");
-                let mut records: Vec<serde_json::Value> = if path.exists() {
-                    serde_json::from_slice(&fs::read(&path).map_err(|error| format!("read conflicts: {error}"))?)
-                        .unwrap_or_default()
-                } else {
-                    Vec::new()
-                };
-                records.push(serde_json::json!({
-                    "task_id": task_id,
-                    "kind": "regressed_steps",
-                    "steps": regressions,
-                    "from_device": from_device,
-                    "signed_at": signed_at,
-                    "local_updated_at": node.state.tasks.get(task_id).map(|task| task.updated_at),
-                    "incoming_updated_at": checkpoint.updated_at,
-                }));
-                fs::write(&path, serde_json::to_vec_pretty(&records).map_err(|error| format!("conflicts: {error}"))?)
-                    .map_err(|error| format!("write conflicts: {error}"))?;
+                accepted_conflicts.push(ConflictRecord {
+                    at: signed_at,
+                    kind: "regressed_steps".to_string(),
+                    steps: regressions,
+                    from_device: from_device.to_string(),
+                    signed_at,
+                    local_updated_at: node.state.tasks.get(task_id).map(|task| task.updated_at).unwrap_or(0),
+                    incoming_updated_at: checkpoint.updated_at,
+                });
                 conflicts += 1;
             }
             if !accept_incoming {
@@ -514,6 +506,7 @@ fn merge_incoming(
             // Authority never travels with the checkpoint: the receiving device must authorize
             // again, even if the sender had already done so.
             let mut local = checkpoint.clone();
+            local.conflicts.extend(accepted_conflicts);
             local.needs_authorization = true;
             local.refresh_status();
             node.state.put_task(local).map_err(|error| format!("task {task_id}: {error}"))?;
@@ -1049,15 +1042,23 @@ fn command_import_sealed(args: &Args) -> NodeResult<String> {
 }
 
 fn command_conflicts(args: &Args) -> NodeResult<String> {
-    let dir = PathBuf::from(args.get("dir")?);
-    let path = dir.join("conflicts.json");
-    let records: Vec<serde_json::Value> = if path.exists() {
-        serde_json::from_slice(&fs::read(&path).map_err(|error| format!("read conflicts: {error}"))?)
-            .map_err(|error| format!("conflicts.json: {error}"))?
-    } else {
-        Vec::new()
-    };
-    Ok(serde_json::json!({"count": records.len(), "conflicts": records}).to_string())
+    let node = Node::open(Path::new(args.get("dir")?))?;
+    let mut records = Vec::new();
+    for task in node.state.tasks.values() {
+        for conflict in &task.conflicts {
+            records.push(serde_json::json!({
+                "task_id": task.task_id,
+                "kind": conflict.kind,
+                "steps": conflict.steps,
+                "from_device": conflict.from_device,
+                "signed_at": conflict.signed_at,
+                "local_updated_at": conflict.local_updated_at,
+                "incoming_updated_at": conflict.incoming_updated_at,
+            }));
+        }
+    }
+    let count = records.len();
+    Ok(serde_json::json!({"count": count, "conflicts": records}).to_string())
 }
 
 fn command_task_list(args: &Args) -> NodeResult<String> {
@@ -1074,6 +1075,7 @@ fn command_task_list(args: &Args) -> NodeResult<String> {
                 "open_steps": task.resume_view().open_steps,
                 "needs_authorization": task.needs_authorization,
                 "updated_at": task.updated_at,
+                "conflicts": task.conflicts.len(),
             })
         })
         .collect();
@@ -1089,16 +1091,7 @@ fn command_status(args: &Args) -> NodeResult<String> {
         .filter(|id| !node.state.is_tombstoned(id))
         .count();
     let head = node.state.audit.entries().last().map(|entry| hex_encode(&entry.hash));
-    let conflicts_count = {
-        let path = node.dir.join("conflicts.json");
-        if path.exists() {
-            serde_json::from_slice::<Vec<serde_json::Value>>(&fs::read(&path).unwrap_or_default())
-                .map(|records| records.len())
-                .unwrap_or(0)
-        } else {
-            0
-        }
-    };
+    let conflicts_count: usize = node.state.tasks.values().map(|task| task.conflicts.len()).sum();
     Ok(serde_json::json!({
         "device_id": node.device_id,
         "device_fingerprint": hex_encode(&fingerprint(&node.identity.public_der())),

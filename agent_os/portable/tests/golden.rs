@@ -84,7 +84,7 @@ fn golden_canonical_bytes_are_stable() {
     let digest = sha256_hex(&bytes);
     assert_eq!(
         digest,
-        "c7f30ce19627c6d68d9a2be8f1414c8588640a48680cf572ec06debfe9324809",
+        "fd29eb1f884be422a7baf490388a25ac571f711a6b3fecfa604a99866161ff84",
         "canonical state format changed; bump STATE_FORMAT_VERSION and document the migration"
     );
 

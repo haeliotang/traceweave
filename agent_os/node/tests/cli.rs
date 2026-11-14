@@ -2549,7 +2549,7 @@ fn policies_migrate_with_the_state() {
     assert_eq!(b_run["executed"].as_array().unwrap().len(), 0, "strict policy must migrate to B");
     let b_state: serde_json::Value =
         serde_json::from_slice(&std::fs::read(b_dir.join("state.bin")).unwrap()).unwrap();
-    assert_eq!(b_state["version"], 4);
+    assert_eq!(b_state["version"], 5);
     assert_eq!(b_state["policies"]["strict_synthesis"], true);
 
     // require_signed_adapters as a state policy also gates adapter loading.
@@ -2832,7 +2832,7 @@ fn task_list_and_status_summarize_state() {
         .map(|task| task["updated_at"].as_i64().unwrap()).collect();
     assert!(updates.contains(&1200) && updates.contains(&1210), "new tasks carry updated_at");
     let status = json(&ok(&["status", "--dir", dir.to_str().unwrap()]));
-    assert_eq!(status["state_version"], 4);
+    assert_eq!(status["state_version"], 5);
     assert_eq!(status["memories"], 1);
     assert_eq!(status["tombstones"], 1);
     assert_eq!(status["tasks"], 2);
@@ -2992,4 +2992,20 @@ fn import_refuses_to_regress_completed_steps() {
     assert_eq!(record["conflicts"][0]["task_id"], "task-1");
     assert_eq!(record["conflicts"][0]["steps"], serde_json::json!([0]));
     assert_eq!(json(&ok(&["status", "--dir", a_dir.to_str().unwrap()]))["conflicts"], 1);
+
+    // The conflict record is canonical state and travels to another node.
+    let c_dir = sandbox.dir("c");
+    init(&c_dir, "1800");
+    let a_key = key(&a_dir);
+    ok(&["trust", "--dir", c_dir.to_str().unwrap(), "--device-id",
+        a_key["device_id"].as_str().unwrap(), "--device-pubkey",
+        a_key["device_pubkey"].as_str().unwrap(), "--at", "1900"]);
+    let exported = sandbox.file("a-after-conflict.twpn");
+    ok(&["export", "--dir", a_dir.to_str().unwrap(), "--out", exported.to_str().unwrap(),
+        "--passphrase", "conflict"]);
+    ok(&["import", "--dir", c_dir.to_str().unwrap(), "--in", exported.to_str().unwrap(),
+        "--passphrase", "conflict", "--from-device", a_key["device_id"].as_str().unwrap(),
+        "--signed-at", "1700"]);
+    let carried = json(&ok(&["conflicts", "--dir", c_dir.to_str().unwrap()]));
+    assert_eq!(carried["count"], 1, "conflict records must travel with the task");
 }

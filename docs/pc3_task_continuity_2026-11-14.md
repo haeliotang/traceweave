@@ -727,7 +727,8 @@ Receipt (local): `agent_os/build/regression-20261114/receipt.json`.
 
 ## Readable conflict records (2026-11-14)
 
-Accepted step regressions are written to `conflicts.json` and surfaced by `conflicts` and `status`.
+Accepted step regressions are recorded in the canonical checkpoint (`TaskCheckpoint.conflicts`,
+state format v5) and surfaced by `conflicts`, `status` and `task-list`.
 
 | Check | Result |
 | --- | --- |
@@ -736,6 +737,7 @@ Accepted step regressions are written to `conflicts.json` and surfaced by `confl
 | `status` | `conflicts: 1` |
 | `verify` | ok (`892b70a0…`) |
 
-`conflicts.json` is a local file, not canonical state, so it does not migrate between nodes.
+Because the records are canonical state, they migrate: a third node importing the task also sees
+the conflict (state version 5). The old `conflicts.json` file is no longer read.
 
 Receipt (local): `agent_os/build/conflicts-20261114/receipt.json`.

@@ -136,9 +136,9 @@ post-restart `verify`. Key material can live in the macOS **login Keychain** ins
 files (`init --keychain-service`); the node directory then holds only a service marker and
 `state.bin`. State envelopes are versioned: `TWPN1` (PBKDF2) stays readable, and `TWPN2` adds Argon2id for
 node-to-node backups; imports auto-detect the magic and reject a wrong passphrase or tampering.
-The canonical state itself is version 4: it carries optional per-step payloads so a resumed plan
-can continue with the same inputs, and policies (signed adapters, strict synthesis) that migrate
-with the personal state; v1/v2/v3 states migrate in memory. The Track B Android
+The canonical state itself is version 5: it carries optional per-step payloads, policies (signed
+adapters, strict synthesis, model allowlists) and accepted task-conflict records, all of which
+migrate with the personal state; v1-v4 states migrate in memory. The Track B Android
 exporter now emits v3 with step payloads as well.
 
 A third backend targets Linux Secret Service through `secret-tool`

@@ -64,6 +64,19 @@ pub struct CheckpointStep {
     pub payload: Option<String>,
 }
 
+/// A recorded divergence accepted during import (state format v5+).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConflictRecord {
+    pub at: i64,
+    /// Stable machine-readable kind, e.g. `regressed_steps`.
+    pub kind: String,
+    pub steps: Vec<u32>,
+    pub from_device: String,
+    pub signed_at: i64,
+    pub local_updated_at: i64,
+    pub incoming_updated_at: i64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExternalEffect {
     pub operation_id: String,
@@ -81,6 +94,9 @@ pub struct TaskCheckpoint {
     pub status: TaskStatus,
     pub steps: Vec<CheckpointStep>,
     pub effects: BTreeMap<String, ExternalEffect>,
+    /// Accepted conflicts, carried with the checkpoint (v5+).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conflicts: Vec<ConflictRecord>,
     pub updated_at: i64,
     /// Set when resuming; the adapter must re-authorize before any external effect.
     pub needs_authorization: bool,
@@ -103,6 +119,7 @@ impl TaskCheckpoint {
             status: TaskStatus::Queued,
             steps,
             effects: BTreeMap::new(),
+            conflicts: Vec::new(),
             updated_at: 0,
             needs_authorization: true,
         }
