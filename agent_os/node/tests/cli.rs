@@ -3148,3 +3148,63 @@ fn verify_state_checks_an_envelope_offline() {
         "--passphrase", "verify"]);
     assert!(!success, "tampered envelope must fail: {output}");
 }
+
+// --- verify-state also verifies TWPH1 signed handoffs ---
+
+#[test]
+fn verify_state_checks_a_signed_handoff() {
+    let sandbox = Sandbox::new("verify-signed");
+    let node_dir = sandbox.dir("node");
+    init(&node_dir, "1000");
+    ok(&["trust", "--dir", node_dir.to_str().unwrap(), "--device-id", "android-1",
+        "--device-pubkey", &hex(&fake_device_spki(9)), "--at", "2000"]);
+    let state = portable_state_with_memory("mem-1", "signed history");
+    let handoff = sandbox.file("signed.twph");
+    std::fs::write(&handoff, make_signed_handoff(9, 4000, &state)).unwrap();
+    let verified = json(&ok(&[
+        "verify-state", "--in", handoff.to_str().unwrap(), "--dir", node_dir.to_str().unwrap(),
+    ]));
+    assert_eq!(verified["signed"], true);
+    assert_eq!(verified["memories"], 1);
+    assert_eq!(verified["device"]["enrollment"]["active"], true);
+    assert_eq!(verified["device"]["enrollment"]["device_id"], "android-1");
+
+    let mut bytes = std::fs::read(&handoff).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 1;
+    let tampered = sandbox.file("tampered.twph");
+    std::fs::write(&tampered, bytes).unwrap();
+    let (success, output) = node(&["verify-state", "--in", tampered.to_str().unwrap()]);
+    assert!(!success, "tampered signed handoff must fail: {output}");
+    assert!(output.contains("signature"), "unexpected error: {output}");
+}
+
+// --- A node can emit a TWPH1 signed handoff and another node imports it ---
+
+#[test]
+fn node_signed_handoff_imports_and_verifies() {
+    let sandbox = Sandbox::new("node-twph1");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&["add-memory", "--dir", a_dir.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "signed from node", "--at", "1200"]);
+    let a_key = key(&a_dir);
+    ok(&["trust", "--dir", b_dir.to_str().unwrap(), "--device-id",
+        a_key["device_id"].as_str().unwrap(), "--device-pubkey",
+        a_key["device_pubkey"].as_str().unwrap(), "--at", "1300"]);
+    let handoff = sandbox.file("a.twph");
+    ok(&["sign-handoff", "--dir", a_dir.to_str().unwrap(), "--out", handoff.to_str().unwrap(),
+        "--at", "1400"]);
+    let bytes = std::fs::read(&handoff).unwrap();
+    assert_eq!(&bytes[..5], b"TWPH1");
+    let verified = json(&ok(&["verify-state", "--in", handoff.to_str().unwrap(),
+        "--dir", b_dir.to_str().unwrap()]));
+    assert_eq!(verified["signed"], true);
+    assert_eq!(verified["device"]["enrollment"]["active"], true);
+    let imported = json(&ok(&["import-signed", "--dir", b_dir.to_str().unwrap(),
+        "--in", handoff.to_str().unwrap()]));
+    assert_eq!(imported["memories_merged"], 1);
+    assert_eq!(json(&ok(&["verify", "--dir", b_dir.to_str().unwrap()]))["ok"], true);
+}

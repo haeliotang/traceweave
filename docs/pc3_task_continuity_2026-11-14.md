@@ -822,3 +822,19 @@ Verification proves key possession and integrity, not current trust; the `--dir`
 identity book's opinion.
 
 Receipt (local): `agent_os/build/verify-sealed-20261114/receipt.json`.
+
+## TWPH1 signed handoffs (2026-11-14)
+
+`verify-state` now also recognizes `TWPH1`; `sign-handoff` lets a node emit one (plaintext, signed by
+the device key).
+
+| Check | Result |
+| --- | --- |
+| `sign-handoff` | 1666 B, magic `TWPH1`, state sha256 `5739f566…` |
+| `verify-state --dir` | `signed: true`, device active, state v5 |
+| `import-signed` | 1 memory merged |
+| `verify` | ok (`e7ce2da0…`) |
+
+`sign-handoff` is plaintext; use `seal-handoff` for encryption.
+
+Receipt (local): `agent_os/build/twph1-20261114/receipt.json`.
