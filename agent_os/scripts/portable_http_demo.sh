@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Inceptless <support@inceptless.com>
+# SPDX-License-Identifier: Apache-2.0
+#
+# Reproducible loopback-HTTP Portable Substrate demo:
+#   A serves signed state behind a bearer token and a device challenge;
+#   B pulls and pushes its own state; A revokes B; B's next push is refused.
+#
+# Requirements: the traceweave-node binary (TRACEWEAVE_NODE_BIN).
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+NODE="${TRACEWEAVE_NODE_BIN:-$ROOT/agent_os/node/target/debug/traceweave-node}"
+if [[ ! -x "$NODE" ]]; then
+  echo "traceweave-node not found at $NODE (set TRACEWEAVE_NODE_BIN)" >&2
+  exit 1
+fi
+WORK="${1:-$(mktemp -d -t traceweave-http)}"
+A="$WORK/a"
+B="$WORK/b"
+TOKEN="demo-token-1234567890"
+PORT="$(python3 - <<'PY'
+import socket
+s = socket.socket()
+s.bind(("127.0.0.1", 0))
+print(s.getsockname()[1])
+s.close()
+PY
+)"
+SERVER_PID=""
+cleanup() {
+  if [[ -n "$SERVER_PID" ]]; then kill "$SERVER_PID" 2>/dev/null || true; fi
+}
+trap cleanup EXIT
+echo "== workdir: $WORK (port $PORT)"
+
+"$NODE" init --dir "$A" --at 1000 >/dev/null
+"$NODE" init --dir "$B" --at 1100 >/dev/null
+"$NODE" add-memory --dir "$A" --memory-id mem-a --content "memory from A" --at 1200 >/dev/null
+"$NODE" add-memory --dir "$B" --memory-id mem-b --content "memory from B" --at 1210 >/dev/null
+A_KEY="$("$NODE" key --dir "$A")"
+B_KEY="$("$NODE" key --dir "$B")"
+A_ID="$(python3 -c 'import json,sys;print(json.loads(sys.argv[1])["device_id"])' "$A_KEY")"
+A_SPKI="$(python3 -c 'import json,sys;print(json.loads(sys.argv[1])["device_pubkey"])' "$A_KEY")"
+B_ID="$(python3 -c 'import json,sys;print(json.loads(sys.argv[1])["device_id"])' "$B_KEY")"
+B_SPKI="$(python3 -c 'import json,sys;print(json.loads(sys.argv[1])["device_pubkey"])' "$B_KEY")"
+"$NODE" trust --dir "$B" --device-id "$A_ID" --device-pubkey "$A_SPKI" --at 1400 >/dev/null
+"$NODE" trust --dir "$A" --device-id "$B_ID" --device-pubkey "$B_SPKI" --at 1400 >/dev/null
+
+echo "== A serves; B pulls with a signed challenge and pushes its own state"
+"$NODE" serve --dir "$A" --port "$PORT" --tokens "b-device:$TOKEN:$B_ID" --require-device true >"$WORK/serve.log" 2>&1 &
+SERVER_PID=$!
+for _ in $(seq 1 40); do
+  if python3 - "$PORT" <<'PY'
+import socket, sys
+try:
+    s = socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=0.2)
+    s.close()
+except OSError:
+    raise SystemExit(1)
+PY
+  then break; fi
+  sleep 0.1
+done
+"$NODE" sync-url --dir "$B" --url "http://127.0.0.1:$PORT" --token "$TOKEN" --sign-requests true --push true >/dev/null
+
+A_MEMORIES="$("$NODE" show --dir "$A" | python3 -c 'import json,sys;print(json.load(sys.stdin)["memories"])')"
+B_MEMORIES="$("$NODE" show --dir "$B" | python3 -c 'import json,sys;print(json.load(sys.stdin)["memories"])')"
+[[ "$A_MEMORIES" == "2" && "$B_MEMORIES" == "2" ]] || { echo "FAIL: expected 2/2 memories, got $A_MEMORIES/$B_MEMORIES"; exit 1; }
+
+echo "== A revokes B; B's next push is refused"
+"$NODE" revoke --dir "$A" --device-id "$B_ID" --reason demo --at 5000 >/dev/null
+if "$NODE" sync-url --dir "$B" --url "http://127.0.0.1:$PORT" --token "$TOKEN" --sign-requests true --push true >/dev/null 2>&1; then
+  echo "FAIL: push from a revoked device succeeded"
+  exit 1
+fi
+
+"$NODE" verify --dir "$A" >/dev/null
+"$NODE" verify --dir "$B" >/dev/null
+echo "== PASS: HTTP continuity, signed requests, and revocation"

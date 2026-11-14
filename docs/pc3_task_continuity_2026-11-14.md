@@ -1089,3 +1089,18 @@ Receipt (local): `agent_os/build/io-timeout-20261114/receipt.json`.
 The cap is derived from `Content-Length`; a chunked client is not fully guarded.
 
 Receipt (local): `agent_os/build/body-cap-20261114/receipt.json`.
+
+## One-command HTTP demo (2026-11-14)
+
+`agent_os/scripts/portable_http_demo.sh` runs the loopback HTTP experiment: A serves behind a
+device-bound token and signed challenge, B pulls and pushes, A revokes B and refuses the next push.
+
+| Check | Result |
+| --- | --- |
+| Exchange | A 2 memories, B 2 memories |
+| Revocation | push refused |
+| `verify` | both nodes ok |
+
+It needs a prebuilt `traceweave-node` and uses a demo token/timestamps.
+
+Receipt (local): `agent_os/build/http-demo-20261114/receipt.json`.
