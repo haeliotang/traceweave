@@ -883,3 +883,20 @@ It watches a local directory only; there is no network transport, and refused ha
 each loop.
 
 Receipt (local): `agent_os/build/sync-watch-20261114/receipt.json`.
+
+## Publishing from sync (2026-11-14)
+
+`sync --publish true` writes this node's own signed handoff (`TWPH1`, or `TWPH3` with a passphrase)
+into the mailbox and skips its own file on later runs.
+
+| Check | Result |
+| --- | --- |
+| A publishes | 1 file `node-…-*.twph` |
+| B imports | 1 memory merged |
+| A rereads | `own_handoff` |
+| `verify` (B) | ok (`61b0ef43…`) |
+
+The state is republished only when its canonical digest changes; the filename prefix identifies the
+publisher's own handoff.
+
+Receipt (local): `agent_os/build/sync-publish-20261114/receipt.json`.

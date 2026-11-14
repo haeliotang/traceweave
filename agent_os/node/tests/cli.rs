@@ -3320,3 +3320,34 @@ fn sync_watch_runs_bounded() {
     assert_eq!(report["last"]["imported"], 0);
     assert_eq!(json(&ok(&["show", "--dir", b_dir.to_str().unwrap()]))["memories"], 1);
 }
+
+// --- sync --publish writes this node's own handoff to the mailbox ---
+
+#[test]
+fn sync_publish_writes_a_handoff() {
+    let sandbox = Sandbox::new("sync-publish");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    let mailbox = sandbox.file("mailbox");
+    std::fs::create_dir_all(&mailbox).unwrap();
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&["add-memory", "--dir", a_dir.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "published", "--at", "1200"]);
+    let a_key = key(&a_dir);
+    ok(&["trust", "--dir", b_dir.to_str().unwrap(), "--device-id",
+        a_key["device_id"].as_str().unwrap(), "--device-pubkey",
+        a_key["device_pubkey"].as_str().unwrap(), "--at", "1300"]);
+    let published = json(&ok(&["sync", "--dir", a_dir.to_str().unwrap(),
+        "--mailbox", mailbox.to_str().unwrap(), "--publish", "true"]));
+    assert_eq!(published["published"], 1);
+    let files: Vec<String> = std::fs::read_dir(&mailbox).unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().to_string())
+        .collect();
+    assert!(files.iter().any(|name| name.ends_with(".twph")), "signed handoff must be published");
+    // B imports A's published handoff; A's own file is skipped by A on later runs.
+    let imported = json(&ok(&["sync", "--dir", b_dir.to_str().unwrap(), "--mailbox", mailbox.to_str().unwrap()]));
+    assert_eq!(imported["imported"], 1);
+    let again = json(&ok(&["sync", "--dir", a_dir.to_str().unwrap(), "--mailbox", mailbox.to_str().unwrap()]));
+    assert!(again["results"].as_array().unwrap().iter().any(|row| row["status"] == "own_handoff"));
+}

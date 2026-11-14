@@ -969,10 +969,7 @@ fn command_recover(args: &Args) -> NodeResult<String> {
 /// Encrypted, device-signed handoff: `TWPH2 | signed_at | spki | sig | salt | nonce | ct`.
 /// The DER signature covers `domain || signed_at || state`; the state itself is encrypted with
 /// PBKDF2-HMAC-SHA256 (600k, the archive KDF) + AES-256-GCM, and the header is the AAD.
-fn command_sign_handoff(args: &Args) -> NodeResult<String> {
-    let node = Node::open(Path::new(args.get("dir")?))?;
-    let out = PathBuf::from(args.get("out")?);
-    let at = now_millis(args)?;
+fn signed_handoff_bytes(node: &Node, at: i64) -> NodeResult<Vec<u8>> {
     let state = node.state.canonical_bytes().map_err(|error| format!("encode: {error}"))?;
     let mut message = Vec::with_capacity(HANDOFF_DOMAIN.len() + 8 + state.len());
     message.extend_from_slice(HANDOFF_DOMAIN);
@@ -989,12 +986,52 @@ fn command_sign_handoff(args: &Args) -> NodeResult<String> {
     envelope.extend_from_slice(&state);
     envelope.extend_from_slice(&(signature.len() as u32).to_be_bytes());
     envelope.extend_from_slice(&signature);
+    Ok(envelope)
+}
+
+fn sealed_handoff_bytes(node: &Node, passphrase: &str, at: i64) -> NodeResult<Vec<u8>> {
+    let state = node.state.canonical_bytes().map_err(|error| format!("encode: {error}"))?;
+    let mut message = Vec::with_capacity(HANDOFF_DOMAIN.len() + 8 + state.len());
+    message.extend_from_slice(HANDOFF_DOMAIN);
+    message.extend_from_slice(&at.to_be_bytes());
+    message.extend_from_slice(&state);
+    let signature = node.device.sign(&message)?;
+    let spki = node.device.public_der();
+    let salt = random_bytes::<SALT_LEN>()?;
+    let nonce = random_bytes::<NONCE_LEN>()?;
+    let mut header = Vec::new();
+    header.extend_from_slice(SEALED_ARGON2_MAGIC);
+    header.extend_from_slice(&at.to_be_bytes());
+    header.extend_from_slice(&(spki.len() as u32).to_be_bytes());
+    header.extend_from_slice(&spki);
+    header.extend_from_slice(&(signature.len() as u32).to_be_bytes());
+    header.extend_from_slice(&signature);
+    header.extend_from_slice(&(SALT_LEN as u16).to_be_bytes());
+    header.extend_from_slice(&salt);
+    header.extend_from_slice(&(NONCE_LEN as u16).to_be_bytes());
+    header.extend_from_slice(&nonce);
+    let key = argon2_key(passphrase, &salt)?;
+    let cipher = Aes256Gcm::new_from_slice(&key).map_err(|_| "cipher init".to_string())?;
+    let ciphertext = cipher
+        .encrypt(Nonce::from_slice(&nonce), Payload { msg: &state, aad: &header })
+        .map_err(|_| "encryption failed".to_string())?;
+    let mut envelope = header;
+    envelope.extend_from_slice(&(ciphertext.len() as u32).to_be_bytes());
+    envelope.extend_from_slice(&ciphertext);
+    Ok(envelope)
+}
+
+fn command_sign_handoff(args: &Args) -> NodeResult<String> {
+    let node = Node::open(Path::new(args.get("dir")?))?;
+    let out = PathBuf::from(args.get("out")?);
+    let at = now_millis(args)?;
+    let envelope = signed_handoff_bytes(&node, at)?;
     fs::write(&out, &envelope).map_err(|error| format!("write {}: {error}", out.display()))?;
     Ok(serde_json::json!({
         "out": out.display().to_string(),
         "bytes": envelope.len(),
         "signed_at": at,
-        "state_sha256": hex_encode(&Sha256::digest(&state)),
+        "state_sha256": hex_encode(&Sha256::digest(node.state.canonical_bytes().map_err(|error| format!("encode: {error}"))?)),
     })
     .to_string())
 }
@@ -1068,6 +1105,14 @@ fn sync_once(
                 continue;
             }
         };
+        if path
+            .file_name()
+            .map(|name| name.to_string_lossy().starts_with(&node.device_id))
+            .unwrap_or(false)
+        {
+            results.push(serde_json::json!({"file": path.file_name().and_then(|n| n.to_str()), "status": "own_handoff"}));
+            continue;
+        }
         let digest = hex_encode(&Sha256::digest(&bytes));
         if seen.contains(&digest) {
             results.push(serde_json::json!({"file": path.file_name().and_then(|n| n.to_str()), "status": "already_seen"}));
@@ -1100,8 +1145,34 @@ fn command_sync(args: &Args) -> NodeResult<String> {
     let passphrase = args.optional("passphrase");
     let accept = args.optional("accept-incoming") == Some("true");
     let watch = args.optional("watch") == Some("true");
+    let publish = args.optional("publish") == Some("true");
+    let mut last_published: Option<[u8; 32]> = None;
+    let mut published = 0usize;
+    let publish_now = |node: &Node, last: &mut Option<[u8; 32]>, published: &mut usize| -> NodeResult<()> {
+        let state = node.state.canonical_bytes().map_err(|error| format!("encode: {error}"))?;
+        let digest: [u8; 32] = Sha256::digest(&state).into();
+        if *last == Some(digest) {
+            return Ok(());
+        }
+        let at = now_millis(args)?;
+        let (bytes, extension) = match passphrase {
+            Some(passphrase) => (sealed_handoff_bytes(node, passphrase, at)?, "twph3"),
+            None => (signed_handoff_bytes(node, at)?, "twph"),
+        };
+        let name = format!("{}-{at}.{extension}", node.device_id);
+        fs::write(mailbox.join(name), bytes).map_err(|error| format!("publish: {error}"))?;
+        *last = Some(digest);
+        *published += 1;
+        Ok(())
+    };
     if !watch {
-        return Ok(sync_once(&mut node, &mailbox, passphrase, accept)?.to_string());
+        let report = sync_once(&mut node, &mailbox, passphrase, accept)?;
+        if publish {
+            publish_now(&node, &mut last_published, &mut published)?;
+        }
+        let mut value = report;
+        value["published"] = serde_json::json!(published);
+        return Ok(value.to_string());
     }
     let interval: u64 = args.optional("interval-seconds").unwrap_or("5").parse().map_err(|_| "--interval-seconds must be a number".to_string())?;
     let max_runs: u64 = args.optional("max-runs").unwrap_or("0").parse().map_err(|_| "--max-runs must be a number".to_string())?;
@@ -1110,9 +1181,18 @@ fn command_sync(args: &Args) -> NodeResult<String> {
     loop {
         let report = sync_once(&mut node, &mailbox, passphrase, accept)?;
         imported += report["imported"].as_u64().unwrap_or(0) as usize;
+        if publish {
+            publish_now(&node, &mut last_published, &mut published)?;
+        }
         runs += 1;
         if max_runs > 0 && runs >= max_runs {
-            return Ok(serde_json::json!({"runs": runs, "imported": imported, "last": report}).to_string());
+            return Ok(serde_json::json!({
+                "runs": runs,
+                "imported": imported,
+                "published": published,
+                "last": report
+            })
+            .to_string());
         }
         std::thread::sleep(std::time::Duration::from_secs(interval));
     }
@@ -1123,35 +1203,7 @@ fn command_seal_handoff(args: &Args) -> NodeResult<String> {
     let out = PathBuf::from(args.get("out")?);
     let passphrase = args.get("passphrase")?.to_string();
     let at = now_millis(args)?;
-    let state = node.state.canonical_bytes().map_err(|error| format!("encode: {error}"))?;
-    let mut message = Vec::with_capacity(HANDOFF_DOMAIN.len() + 8 + state.len());
-    message.extend_from_slice(HANDOFF_DOMAIN);
-    message.extend_from_slice(&at.to_be_bytes());
-    message.extend_from_slice(&state);
-    // The handoff is signed by the enrolled device key (the identity key is not a device entry).
-    let signature = node.device.sign(&message)?;
-    let spki = node.device.public_der();
-    let salt = random_bytes::<SALT_LEN>()?;
-    let nonce = random_bytes::<NONCE_LEN>()?;
-    let mut header = Vec::new();
-    header.extend_from_slice(SEALED_ARGON2_MAGIC);
-    header.extend_from_slice(&at.to_be_bytes());
-    header.extend_from_slice(&(spki.len() as u32).to_be_bytes());
-    header.extend_from_slice(&spki);
-    header.extend_from_slice(&(signature.len() as u32).to_be_bytes());
-    header.extend_from_slice(&signature);
-    header.extend_from_slice(&(SALT_LEN as u16).to_be_bytes());
-    header.extend_from_slice(&salt);
-    header.extend_from_slice(&(NONCE_LEN as u16).to_be_bytes());
-    header.extend_from_slice(&nonce);
-    let key = argon2_key(&passphrase, &salt)?;
-    let cipher = Aes256Gcm::new_from_slice(&key).map_err(|_| "cipher init".to_string())?;
-    let ciphertext = cipher
-        .encrypt(Nonce::from_slice(&nonce), Payload { msg: &state, aad: &header })
-        .map_err(|_| "encryption failed".to_string())?;
-    let mut envelope = header;
-    envelope.extend_from_slice(&(ciphertext.len() as u32).to_be_bytes());
-    envelope.extend_from_slice(&ciphertext);
+    let envelope = sealed_handoff_bytes(&node, &passphrase, at)?;
     fs::write(&out, &envelope).map_err(|error| format!("write {}: {error}", out.display()))?;
     Ok(serde_json::json!({
         "out": out.display().to_string(),
@@ -1159,7 +1211,7 @@ fn command_seal_handoff(args: &Args) -> NodeResult<String> {
         "kdf": "argon2id",
         "magic": "TWPH3",
         "signed_at": at,
-        "state_sha256": hex_encode(&Sha256::digest(&state)),
+        "state_sha256": hex_encode(&Sha256::digest(node.state.canonical_bytes().map_err(|error| format!("encode: {error}"))?)),
     })
     .to_string())
 }
