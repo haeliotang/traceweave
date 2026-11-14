@@ -68,7 +68,7 @@ model choices are replaceable; history migrates but authority does not.
 
 ## Phase close (2026-11-14)
 
-- Latest full sweep: `agent_os/build/verify-sweep30-20261114/receipt.json` — portable 39, node 119,
+- Latest full sweep: `agent_os/build/verify-sweep31-20261114/receipt.json` — portable 39, node 121,
   three demos, Java TWPH3 vector, REUSE 2104/2104.
 - Track B branch: `trackb/production-export` at `f8b6b2b` (TWPH3 writer `0f06486`, policy export
   `f0cebce`, policy editor `abc2467`, isolated variant `f8b6b2b`); pushed 2026-11-14 as a research
