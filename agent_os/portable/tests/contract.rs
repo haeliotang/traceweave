@@ -268,3 +268,15 @@ fn merge_is_symmetric_for_its_inputs() {
         (a, b) => panic!("unexpected merge results: {a:?} {b:?}"),
     }
 }
+
+#[test]
+fn policies_survive_a_canonical_roundtrip() {
+    let mut state = SubstrateState::new();
+    state.policies.insert("strict_synthesis".to_string(), true);
+    state.policies.insert("allow_adapter.echo".to_string(), true);
+    state.policies.insert("deny_adapter.legacy".to_string(), true);
+    let bytes = state.canonical_bytes().unwrap();
+    let restored = SubstrateState::from_bytes(&bytes).unwrap();
+    assert_eq!(restored.policies, state.policies);
+    assert_eq!(restored.canonical_bytes().unwrap(), bytes);
+}

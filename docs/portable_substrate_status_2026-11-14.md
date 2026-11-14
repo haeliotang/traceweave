@@ -13,7 +13,7 @@ Track B, host-side research.
 
 | Item | Status | Evidence |
 | --- | --- | --- |
-| state v5 canonical bytes | done | `agent_os/portable` 38 tests |
+| state v5 canonical bytes | done | `agent_os/portable` 39 tests |
 | vector-clock memory + tombstones | done | `memory_deletion_travels_as_a_tombstone` |
 | task checkpoints, payloads, conflicts | done | state v5 golden `fd29eb1f…` |
 | order-independent policy merge | done | `contract.rs` |
@@ -122,7 +122,7 @@ agent_os/scripts/portable_recovery_demo.sh
 Or run `agent_os/scripts/portable_verify_all.sh` for both suites and all three demos; it prefers
 `rustup run 1.94.0 cargo` and accepts `TRACEWEAVE_RUST_TOOLCHAIN` as an override.
 
-Last full sweep (2026-11-14): portable 38, node 110, continuity/HTTP/recovery demos PASS
+Last full sweep (2026-11-14): portable 39, node 110, continuity/HTTP/recovery demos PASS
 (`agent_os/build/verify-sweep7-20261114/receipt.json`, local). The HTTP demo writes a pin file
 (device, identity root, audit head, policy digest), rejects wrong identity/head/device/policy pins,
 then pulls. The three scripts also run in the `portable-core` CI job.
