@@ -52,6 +52,17 @@ value = json.loads(sys.argv[1])
 assert value["needs_authorization"] is True, value
 PY
 
+echo "== re-authorize and continue the recovered task"
+"$NODE" authorize --dir "$B" --task task-1 --capability file.write --scope note.md --at 3500 >/dev/null
+"$NODE" complete-step --dir "$B" --task task-1 --index 0 --at 3600 >/dev/null
+TASK2="$("$NODE" task --dir "$B" --task task-1)"
+python3 - "$TASK2" <<'JSON'
+import json, sys
+value = json.loads(sys.argv[1])
+assert value["status"] == "completed", value
+assert value["needs_authorization"] is False, value
+JSON
+
 A_KEY="$("$NODE" key --dir "$A")"
 A_ID="$(python3 -c 'import json,sys;print(json.loads(sys.argv[1])["device_id"])' "$A_KEY")"
 echo "== A is revoked; its later handoff is refused"
