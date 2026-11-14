@@ -3468,3 +3468,41 @@ fn passphrase_file_must_be_private() {
     assert!(!success, "group/other-readable passphrase file must be refused: {output}");
     assert!(output.contains("must not be readable"), "unexpected error: {output}");
 }
+
+// --- A passphrase can come from the macOS Keychain (macOS only) ---
+
+#[cfg(target_os = "macos")]
+#[test]
+fn passphrase_can_come_from_the_keychain() {
+    let service = format!(
+        "traceweave.test.pass.{}",
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    );
+    let account = "traceweave-test";
+    let add = Command::new("security")
+        .args(["add-generic-password", "-U", "-s", &service, "-a", account, "-w", "keychain-pass-123"])
+        .output()
+        .unwrap();
+    assert!(add.status.success(), "could not add test keychain item");
+    let sandbox = Sandbox::new("passphrase-keychain");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&["add-memory", "--dir", a_dir.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "from keychain", "--at", "1200"]);
+    let envelope = sandbox.file("a.twpn");
+    ok(&["export", "--dir", a_dir.to_str().unwrap(), "--out", envelope.to_str().unwrap(),
+        "--passphrase-keychain", &service, "--passphrase-account", account, "--kdf", "argon2"]);
+    let a_key = key(&a_dir);
+    ok(&["trust", "--dir", b_dir.to_str().unwrap(), "--device-id",
+        a_key["device_id"].as_str().unwrap(), "--device-pubkey",
+        a_key["device_pubkey"].as_str().unwrap(), "--at", "1300"]);
+    ok(&["import", "--dir", b_dir.to_str().unwrap(), "--in", envelope.to_str().unwrap(),
+        "--passphrase-keychain", &service, "--passphrase-account", account,
+        "--from-device", a_key["device_id"].as_str().unwrap(), "--signed-at", "1200"]);
+    assert_eq!(json(&ok(&["show", "--dir", b_dir.to_str().unwrap()]))["memories"], 1);
+    let _ = Command::new("security")
+        .args(["delete-generic-password", "-s", &service, "-a", account])
+        .output();
+}

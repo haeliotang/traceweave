@@ -980,6 +980,22 @@ fn passphrase_option(args: &Args) -> NodeResult<Option<String>> {
         }
         return Ok(Some(value));
     }
+    if let Some(service) = args.optional("passphrase-keychain") {
+        #[cfg(target_os = "macos")]
+        {
+            let account = args.optional("passphrase-account").unwrap_or("traceweave");
+            let value = security(&["find-generic-password", "-s", service, "-a", account, "-w"])?;
+            if value.is_empty() {
+                return Err("keychain item is empty".to_string());
+            }
+            return Ok(Some(value));
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = service;
+            return Err("--passphrase-keychain is only supported on macOS".to_string());
+        }
+    }
     if let Some(path) = args.optional("passphrase-file") {
         #[cfg(unix)]
         {

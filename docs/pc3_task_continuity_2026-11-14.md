@@ -950,3 +950,19 @@ Commands that need a passphrase accept `--passphrase`, `--passphrase-env NAME`, 
 secret to the process environment.
 
 Receipt (local): `agent_os/build/passfile-20261114/receipt.json`.
+
+## Keychain passphrases (2026-11-14)
+
+`--passphrase-keychain SERVICE [--passphrase-account ACCOUNT]` reads the passphrase from the macOS
+Keychain (`security find-generic-password`).
+
+| Check | Result |
+| --- | --- |
+| Export | Argon2id, 1525 bytes |
+| Import | 1 memory merged |
+| Cleanup | demo keychain item deleted |
+| `verify` | ok (`45a2890c…`) |
+
+macOS only; the node does not create the keychain item, and the default account is `traceweave`.
+
+Receipt (local): `agent_os/build/keychain-pass-20261114/receipt.json`.
