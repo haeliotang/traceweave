@@ -4492,6 +4492,8 @@ fn serve_status_supports_pending_only() {
     stream.write_all(b"GET /status?pending_only=1 HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer token-pending-123456\r\nConnection: close\r\n\r\n").unwrap();
     let mut response = Vec::new();
     stream.read_to_end(&mut response).unwrap();
+    let header = String::from_utf8_lossy(&response).to_string();
+    assert!(header.contains("Cache-Control: no-store"), "missing cache header");
     let split = response.windows(4).position(|window| window == b"\r\n\r\n").unwrap();
     let value: serde_json::Value = serde_json::from_slice(&response[split + 4..]).unwrap();
     assert_eq!(value["pending_only"], true);
