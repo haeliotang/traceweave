@@ -29,4 +29,12 @@ echo "== HTTP demo"
 echo "== recovery demo"
 "$ROOT/agent_os/scripts/portable_recovery_demo.sh" "$WORK/recovery" >/dev/null
 
+BCPROV_JAR="${BCPROV_JAR:-/opt/homebrew/share/android-commandlinetools/cmdline-tools/latest/lib/external/org/bouncycastle/bcprov-jdk18on/1.79/bcprov-jdk18on-1.79.jar}"
+if command -v javac >/dev/null 2>&1 && [[ -f "$BCPROV_JAR" ]]; then
+  echo "== Java TWPH3 vector"
+  BCPROV_JAR="$BCPROV_JAR" "$ROOT/agent_os/scripts/twph3_java_vector.sh" "$WORK/twph3-java" | tail -1
+else
+  echo "== Java TWPH3 vector skipped (javac or BouncyCastle jar missing)"
+fi
+
 echo "== PASS: tests and demos"
