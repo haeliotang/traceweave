@@ -5403,7 +5403,6 @@ fn trpt_tls_refuses_a_server_key_mismatch() {
     init(&c_dir, "1100");
     let a_key = key(&a_dir);
     let c_key = key(&c_dir);
-    let a_pub = a_key["device_pubkey"].as_str().unwrap().to_string();
     let c_pub = c_key["device_pubkey"].as_str().unwrap().to_string();
     ok(&["trust", "--dir", a_dir.to_str().unwrap(), "--device-id",
         c_key["device_id"].as_str().unwrap(), "--device-pubkey", &c_pub, "--at", "1300"]);

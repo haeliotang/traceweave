@@ -33,7 +33,7 @@ For a one-page orientation, see the [phase summary](portable_substrate_phase_sum
 
 | Item | Status | Evidence |
 | --- | --- | --- |
-| headless node binary | done | `agent_os/node`, 121 tests |
+| headless node binary | done | `agent_os/node`, 123 tests |
 | device key signing (file / Keychain / agent / Secret Service) | done | `key`, `sign-handoff`, `seal-handoff` |
 | encrypted state envelopes (`TWPN1/2`) | done | `export --kdf argon2` |
 | signed / sealed handoffs (`TWPH1/2/3`) | done | `sign-handoff`, `seal-handoff`, `import-*` |
@@ -99,8 +99,9 @@ Each gap has a stable id for cross-references.
 
 - **G1** Android `TWPH3`; Argon2id is not implemented in the Android exporter.
 - **G2** Android does not emit canonical conflict records or adapter/model allowlists.
-- **G3** Loopback HTTP plus a signed-message TRPT/1 prototype (`trpt-pull`, `POST /trpt/handoff`);
-  no TLS, no channel binding, no remote deployment.
+- **G3** TRPT/1 runs over TLS 1.3 with device-key certificates, channel binding, signed envelopes and
+  persisted nonces (`trpt-pull`, `POST /trpt/handoff`); tested across a LAN address on one host, not
+  a two-host WAN deployment.
 - **G4** Cross-process locking is advisory `flock` and Unix-only; `--max-connections` (default 32)
   bounds serving threads but each connection is still blocking.
 - **G5** Secure Enclave keys remain blocked by entitlement, so the host uses software or
@@ -132,7 +133,7 @@ Or run `agent_os/scripts/portable_verify_all.sh` for both suites and all three d
 `rustup run 1.94.0 cargo` and accepts `TRACEWEAVE_RUST_TOOLCHAIN` as an override.
 
 Last full sweep (2026-11-14): portable 39, node 116, continuity/HTTP/recovery demos PASS
-(`agent_os/build/verify-sweep31-20261114/receipt.json`, local). The sweep also runs the Java TWPH3
+(`agent_os/build/verify-sweep32-20261114/receipt.json`, local). The sweep also runs the Java TWPH3
 vector when `javac` and a BouncyCastle jar are present (skipped otherwise). The HTTP demo writes a pin file
 (device id and key, identity root, audit head, policy digest), rejects wrong identity/head/device/
 policy/key pins, then pulls (rejected pulls no longer advance the canonical chain, so the pin stays valid). The three scripts also run in the `portable-core` CI job.

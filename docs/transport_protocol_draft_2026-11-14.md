@@ -1,18 +1,21 @@
 # Transport protocol draft: TRPT/1
 
-Status: **message layer prototype implemented** (`trpt-pull` + `POST /trpt/handoff`), with explicit
-deviations from this draft:
+Status: **implemented** with TLS 1.3, device-key certificates and channel binding
+(`trpt-pull` + `POST /trpt/handoff`):
 
-- no TLS and no channel binding: `channel_binding` is the fixed placeholder `loopback-no-tls`, so the
-  prototype is loopback-only and does not provide confidentiality or MITM protection;
+- TLS 1.3 only, self-signed certificate per device key (no CA); the server checks the client SPKI
+  against its identity book, the client pins the server SPKI;
+- channel binding from `TLS-Exporter("EXPORTER-traceweave-channel-v1", "trpt", 32)` is carried in the
+  signed request and checked by the server;
 - requests and responses are signed (`traceweave-trpt-request-v1` /
-  `traceweave-trpt-response-v1`), nonces are replay-checked in memory, timestamps are bounded, and
-  the request signer must be enrolled and active;
-- the response carries the handoff in `body_hex` and is verified against a pinned server key.
+  `traceweave-trpt-response-v1`), nonces are replay-checked from `<node>/trpt-nonces.json`, timestamps
+  are bounded, and the signer must be enrolled and active;
+- the handoff is carried as `body_hex` and verified against a pinned server key.
 
-The rest of this document is the target design, not the current code. It follows
-[the transport threat model](transport_threat_model_2026-11-14.md) and is not part of the frozen 0.1.5
-transport.
+Deviations from the target design: no hostname validation (key pinning instead), no TLS-layer
+revocation check (the server enforces revocation during the handshake), TLS 1.2 disabled. See
+[the TLS/remote record](proof_trpt_tls_remote_2026-11-14.md). The rest of this document remains the
+target design; it is not part of the frozen 0.1.5 transport.
 
 ## 1. Transport and identity
 

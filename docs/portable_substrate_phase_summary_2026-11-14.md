@@ -14,7 +14,7 @@ model choices are replaceable; history migrates but authority does not.
 | Layer | State | Evidence |
 | --- | --- | --- |
 | Portable core (`agent_os/portable`) | vector-clock memories, tombstones, task checkpoints, true-wins policies, audit chain, canonical envelope, migrations v1–v4 | 39 tests; `STATE_FORMAT_VERSION = 5` |
-| Reference node (`agent_os/node`) | identity root + device keys, sessions, trust/revoke, grants, signed and sealed handoffs, recovery, policies, HTTP loopback transport, pins (including signed pin files), timestamps, audit segments, previews | 121 tests; three demos |
+| Reference node (`agent_os/node`) | identity root + device keys, sessions, trust/revoke, grants, signed and sealed handoffs, recovery, policies, HTTP loopback transport, pins (including signed pin files), timestamps, audit segments, previews | 123 tests; three demos |
 | Heterogeneous proof (Proof H) | Android → macOS archive, Keystore/device-key signatures, v1–v12 | `docs/proof_h_heterogeneous_2026-11-13.md` |
 | Android Track B (branch) | TWPH3 writer (Argon2id), policy table + minimal editor, isolated `applicationId` variant, real-device round-trip with synthetic data | `trackb/production-export` commits `0f06486`, `f0cebce`, `abc2467`, `f8b6b2b`; [device record](proof_trackb_twph3_device_2026-11-14.md) |
 
@@ -31,8 +31,10 @@ model choices are replaceable; history migrates but authority does not.
 
 ## What is designed but not built
 
-- **Transport hardening (G3)**: threat model, TRPT/1 draft, and a signed-message prototype
-  (`trpt-pull` + `POST /trpt/handoff`). No TLS/Noise, no real channel binding; loopback only.
+- **Transport hardening (G3)**: threat model, TRPT/1 draft, and an implementation with TLS 1.3
+  device-key certificates, channel binding, signed envelopes and persisted nonces
+  (`trpt-pull` + `POST /trpt/handoff`). A LAN-address run passed; it is still one physical host and
+  not a production transport.
 - **Device key rotation**: contract and invariants; no command.
 - **Android conflict export (G2)**: memory candidates are not v5 task conflicts; needs a product
   decision.
@@ -48,7 +50,8 @@ model choices are replaceable; history migrates but authority does not.
 
 ## Honest limits
 
-- HTTP is loopback research code; there is no remote transport.
+- TRPT/1 now runs over TLS 1.3, but only one physical host has been used; there is no two-host WAN
+  evidence and no production hardening.
 - Demos are loopback and single-machine.
 - Android branch work is device-tested through the isolated variant with synthetic data, including a
   synthetic schema-20 → 21 probe ([record](proof_trackb_schema_migration_2026-11-14.md)); a real
@@ -59,7 +62,7 @@ model choices are replaceable; history migrates but authority does not.
 ## Quality checks (2026-11-14)
 
 - `reuse lint`: 2104 / 2104 files with copyright and license information, 0 read errors.
-- `cargo test --locked`: portable 39, node 121.
+- `cargo test --locked`: portable 39, node 123.
 - `cargo fmt --check` reports pre-existing drift in both crates. It is not enforced here; a
   repository-wide reformat is deliberately deferred to avoid a large diff next to the frozen 0.1.5
   release and the Track B branch.
@@ -68,7 +71,7 @@ model choices are replaceable; history migrates but authority does not.
 
 ## Phase close (2026-11-14)
 
-- Latest full sweep: `agent_os/build/verify-sweep31-20261114/receipt.json` — portable 39, node 121,
+- Latest full sweep: `agent_os/build/verify-sweep32-20261114/receipt.json` — portable 39, node 123,
   three demos, Java TWPH3 vector, REUSE 2104/2104.
 - Track B branch: `trackb/production-export` at `f8b6b2b` (TWPH3 writer `0f06486`, policy export
   `f0cebce`, policy editor `abc2467`, isolated variant `f8b6b2b`); pushed 2026-11-14 as a research

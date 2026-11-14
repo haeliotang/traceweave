@@ -1,7 +1,9 @@
 # Android conflict and policy export plan (G2)
 
 Status: policy export is implemented on `trackb/production-export` (commits `f0cebce`,
-`abc2467`), including a minimal policy editor; conflict export remains a design decision. The frozen 0.1.5 database and wire format stay untouched.
+`abc2467`), including a minimal policy editor. The conflict decision is made and a canonical task
+conflict has passed a device round-trip; see [the conflict model](conflict_model_2026-11-14.md).
+Conflict creation is still test scaffolding, not a product workflow. The frozen 0.1.5 database and wire format stay untouched.
 
 ## What the host accepts
 

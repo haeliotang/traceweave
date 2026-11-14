@@ -1508,7 +1508,6 @@ fn command_sync(args: &Args) -> NodeResult<String> {
 }
 
 fn http_read_request<S: std::io::Read>(stream: &mut S, max_body: usize) -> NodeResult<(String, String, Vec<u8>)> {
-    use std::io::Read;
     let mut buffer = Vec::new();
     let mut chunk = [0u8; 4096];
     let header_end;
@@ -1561,7 +1560,6 @@ fn header_value(headers: &str, name: &str) -> Option<String> {
 }
 
 fn http_write_response<S: std::io::Write>(stream: &mut S, status: &str, content_type: &str, body: &[u8]) -> NodeResult<()> {
-    use std::io::Write;
     let header = format!(
         "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
         body.len()
@@ -1822,12 +1820,6 @@ fn tls_self_signed(key: &NodeKey) -> NodeResult<(rustls::pki_types::CertificateD
     ))
 }
 
-fn tls_exporter(conn: &rustls::Connection) -> NodeResult<String> {
-    let output = conn
-        .export_keying_material([0u8; 32], b"EXPORTER-traceweave-channel-v1", Some(b"trpt"))
-        .map_err(|error| format!("channel binding: {error}"))?;
-    Ok(hex_encode(&output))
-}
 
 fn trpt_server_config(dir: &Path, key: &NodeKey) -> NodeResult<std::sync::Arc<rustls::ServerConfig>> {
     let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
@@ -1974,7 +1966,10 @@ fn handle_http_connection(
         .unwrap_or_else(|_| "unknown".to_string());
     let _ = stream.set_read_timeout(Some(cfg.io_timeout));
     let _ = stream.set_write_timeout(Some(cfg.io_timeout));
-    handle_http_stream(stream, cfg, challenges, trpt_nonces, node_lock, remote, None)
+    let mut stream = stream;
+    let result = handle_http_stream(&mut stream, cfg, challenges, trpt_nonces, node_lock, remote, None);
+    let _ = stream.shutdown(std::net::Shutdown::Both);
+    result
 }
 
 fn handle_http_stream<S: std::io::Read + std::io::Write>(
@@ -2353,8 +2348,14 @@ fn command_serve(args: &Args) -> NodeResult<String> {
             break;
         }
         if active.load(std::sync::atomic::Ordering::SeqCst) >= cfg.max_connections {
+            use std::io::Read;
             let mut stream = stream;
+            // Drain the pending request so closing with a 503 does not turn into an RST.
+            let _ = stream.set_read_timeout(Some(std::time::Duration::from_millis(200)));
+            let mut discard = [0u8; 4096];
+            let _ = stream.read(&mut discard);
             let _ = http_write_response(&mut stream, "503 Service Unavailable", "application/json", b"{\"error\":\"too many connections\"}");
+            let _ = stream.shutdown(std::net::Shutdown::Both);
             continue;
         }
         active.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
