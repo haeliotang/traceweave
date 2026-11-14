@@ -5004,6 +5004,8 @@ fn preview_import_reads_a_signed_handoff() {
     assert_eq!(preview["signer_would_be_refused"], false);
     assert_eq!(preview["memories_new"], serde_json::json!(["mem-1"]));
     assert_eq!(json(&ok(&["show", "--dir", node_dir.to_str().unwrap()]))["memories"], 0);
+    ok(&["preview-import", "--dir", node_dir.to_str().unwrap(),
+        "--in", handoff.to_str().unwrap(), "--require-active-signer", "true"]);
 
     // Revoked signers are flagged in the preview.
     ok(&["revoke", "--dir", node_dir.to_str().unwrap(), "--device-id", "android-1",
@@ -5014,6 +5016,10 @@ fn preview_import_reads_a_signed_handoff() {
         "--in", later.to_str().unwrap()]));
     assert_eq!(preview["signer_status"], "revoked");
     assert_eq!(preview["signer_would_be_refused"], true);
+    let (success, output) = node(&["preview-import", "--dir", node_dir.to_str().unwrap(),
+        "--in", later.to_str().unwrap(), "--require-active-signer", "true"]);
+    assert!(!success);
+    assert!(output.contains("not active"), "unexpected: {output}");
     let before = sandbox.file("before.twph");
     std::fs::write(&before, make_signed_handoff(9, 2500, &state)).unwrap();
     let preview = json(&ok(&["preview-import", "--dir", node_dir.to_str().unwrap(),

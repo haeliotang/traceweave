@@ -4590,6 +4590,14 @@ fn command_preview_import(args: &Args) -> NodeResult<String> {
         (_, None, _) => ("not_enrolled", false),
         _ => ("unknown", false),
     };
+    if args.optional("require-active-signer") == Some("true")
+        && signer_status != "active"
+    {
+        return Err(format!(
+            "signer is not active: {}",
+            signer_device_id.as_deref().unwrap_or("not enrolled")
+        ));
+    }
     let incoming_root = incoming
         .identity
         .as_ref()
