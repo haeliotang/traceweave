@@ -4849,3 +4849,45 @@ fn troubleshooting_table_matches_emitted_errors() {
     let _ = child.kill();
     let _ = child.wait();
 }
+
+// --- sync-url pins the remote policy digest ---
+
+#[test]
+fn sync_url_pins_the_remote_policies() {
+    let sandbox = Sandbox::new("sync-policies");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&["policy-set", "--dir", a_dir.to_str().unwrap(), "--name", "allow_adapter.alpha",
+        "--value", "true", "--reason", "test", "--at", "1200"]);
+    ok(&["add-memory", "--dir", a_dir.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "policy pinned", "--at", "1210"]);
+    let digest = json(&ok(&["status", "--dir", a_dir.to_str().unwrap()]))["policies_sha256"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let a_key = key(&a_dir);
+    ok(&["trust", "--dir", b_dir.to_str().unwrap(), "--device-id",
+        a_key["device_id"].as_str().unwrap(), "--device-pubkey",
+        a_key["device_pubkey"].as_str().unwrap(), "--at", "1300"]);
+    let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
+        .args(["serve", "--dir", a_dir.to_str().unwrap(), "--port", &port.to_string(),
+            "--tokens", "client:token-policy-123456"])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let url = format!("http://127.0.0.1:{port}");
+    let (success, output) = node(&["sync-url", "--dir", b_dir.to_str().unwrap(), "--url", &url,
+        "--token", "token-policy-123456", "--expected-policies-sha256", &"0".repeat(64)]);
+    assert!(!success);
+    assert!(output.contains("remote policies mismatch"), "unexpected: {output}");
+    let imported = json(&ok(&["sync-url", "--dir", b_dir.to_str().unwrap(), "--url", &url,
+        "--token", "token-policy-123456", "--expected-policies-sha256", &digest]));
+    assert_eq!(imported["imported"]["memories_merged"], 1);
+    let _ = child.kill();
+    let _ = child.wait();
+}

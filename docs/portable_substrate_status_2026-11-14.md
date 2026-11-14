@@ -31,7 +31,7 @@ Track B, host-side research.
 
 | Item | Status | Evidence |
 | --- | --- | --- |
-| headless node binary | done | `agent_os/node`, 108 tests |
+| headless node binary | done | `agent_os/node`, 109 tests |
 | device key signing (file / Keychain / agent / Secret Service) | done | `key`, `sign-handoff`, `seal-handoff` |
 | encrypted state envelopes (`TWPN1/2`) | done | `export --kdf argon2` |
 | signed / sealed handoffs (`TWPH1/2/3`) | done | `sign-handoff`, `seal-handoff`, `import-*` |
@@ -40,6 +40,7 @@ Track B, host-side research.
 | pinned remote/device/head checks | done | `--expected-device-id`, `--expected-audit-head` |
 | pinned identity root | done | `--expected-identity` |
 | policy digest in status | done | `policies_sha256` (CLI + HTTP) |
+| pinned policy digest | done | `--expected-policies-sha256` |
 | handoff timestamp guards | done | future always refused; `--max-age-ms` opt-in |
 | pins from one JSON file | done | `--pin-file`, versioned and validated |
 | sealed push and read-only status | done | `sealed_push_is_accepted`, `sync_url_pins_the_remote_audit_head` |
