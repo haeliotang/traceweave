@@ -1732,6 +1732,9 @@ fn handle_http_connection(
                 }
             }
         }
+        ("GET", "/protocol") => {
+            let _ = http_write_response(&mut stream, "200 OK", "application/json", protocol_value().to_string().as_bytes());
+        }
         ("GET", p) if p == "/status" || p.starts_with("/status?") => {
             let _guard = node_lock.lock().map_err(|_| "node lock poisoned".to_string())?;
             let node = Node::open_unlocked(&cfg.dir)?;
@@ -2816,9 +2819,9 @@ fn command_sign_adapters(args: &Args) -> NodeResult<String> {
     Ok(serde_json::json!({"signed": true, "bytes": bytes.len(), "signature_bytes": signature.len()}).to_string())
 }
 
-fn command_protocol(_args: &Args) -> NodeResult<String> {
+fn protocol_value() -> serde_json::Value {
     let capabilities: Vec<String> = capability_specs().into_iter().map(|spec| spec.id.to_string()).collect();
-    Ok(serde_json::json!({
+    serde_json::json!({
         "state_format_version": STATE_FORMAT_VERSION,
         "identity_format_version": IDENTITY_FORMAT_VERSION,
         "state_magic": "TWPN",
@@ -2842,7 +2845,10 @@ fn command_protocol(_args: &Args) -> NodeResult<String> {
         ],
         "capabilities": capabilities,
     })
-    .to_string())
+}
+
+fn command_protocol(_args: &Args) -> NodeResult<String> {
+    Ok(protocol_value().to_string())
 }
 
 fn command_capabilities(args: &Args) -> NodeResult<String> {
