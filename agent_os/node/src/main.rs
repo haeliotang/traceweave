@@ -3972,6 +3972,16 @@ fn command_verify_state(args: &Args) -> NodeResult<String> {
         .filter(|id| !state.is_tombstoned(id))
         .count();
     let audit_head = state.audit.entries().last().map(|entry| hex_encode(&entry.hash));
+    let head_matches = match args.optional("expected-head") {
+        Some(expected) => {
+            let actual = audit_head.clone().unwrap_or_else(|| "0".repeat(64));
+            if !actual.eq_ignore_ascii_case(expected) {
+                return Err(format!("audit head mismatch: expected {expected}, got {actual}"));
+            }
+            Some(true)
+        }
+        None => None,
+    };
     let device = spki.as_ref().and_then(|spki| {
         let fingerprint = fingerprint(spki);
         Some(serde_json::json!({
@@ -4006,6 +4016,7 @@ fn command_verify_state(args: &Args) -> NodeResult<String> {
         "audit_entries": state.audit.len(),
         "audit_verified": state.audit.verify(),
         "audit_head": audit_head,
+        "head_matches": head_matches,
         "signed": signed,
         "signed_at": signed_at,
         "device": device,

@@ -3135,6 +3135,14 @@ fn verify_state_checks_an_envelope_offline() {
     assert_eq!(info["audit_verified"], true);
     assert_eq!(info["audit_head"].as_str().unwrap().len(), 64);
     assert_eq!(info["signed"], false);
+    let head = info["audit_head"].as_str().unwrap();
+    let pinned = json(&ok(&["verify-state", "--in", envelope.to_str().unwrap(),
+        "--passphrase", "verify", "--expected-head", head]));
+    assert_eq!(pinned["head_matches"], true);
+    let (success, output) = node(&["verify-state", "--in", envelope.to_str().unwrap(),
+        "--passphrase", "verify", "--expected-head", &"0".repeat(64)]);
+    assert!(!success, "wrong expected head must fail: {output}");
+    assert!(output.contains("audit head mismatch"), "unexpected error: {output}");
 
     let (success, output) = node(&["verify-state", "--in", envelope.to_str().unwrap(),
         "--passphrase", "wrong"]);

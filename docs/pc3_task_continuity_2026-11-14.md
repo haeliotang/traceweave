@@ -1407,3 +1407,17 @@ Receipt (local): `agent_os/build/status-summary-20261114/receipt.json`.
 The head comes from the envelope, not a live node; it does not prove provenance.
 
 Receipt (local): `agent_os/build/verify-state-head-20261114/receipt.json`.
+
+## Pinning an audit head (2026-11-14)
+
+`verify-state --expected-head HEX` refuses a mismatching head and reports `head_matches: true` on a
+match.
+
+| Check | Result |
+| --- | --- |
+| Correct head | `head_matches: true` |
+| Wrong head | REFUSED: `audit head mismatch` |
+
+The expected head must be distributed out of band; pinning proves chain continuity, not provenance.
+
+Receipt (local): `agent_os/build/expected-head-20261114/receipt.json`.
