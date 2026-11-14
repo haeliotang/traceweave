@@ -41,7 +41,8 @@ Track B 的目标不是继续增加 Android 功能，而是把个人计算核心
 | **Proof 1** | 仍为 `BLOCKED_BY_HARDWARE`——需要第二台物理 Android 设备 |
 
 一键验收：`agent_os/scripts/portable_verify_all.sh`（测试 + 三个演练）；逐项状态见
-[状态矩阵](docs/portable_substrate_status_2026-11-14.md)。Track A（0.1.5）保持冻结，Track B
+[状态矩阵](docs/portable_substrate_status_2026-11-14.md)，概览与下一步见
+[短报告](docs/portable_substrate_next_steps_2026-11-14.md)。Track A（0.1.5）保持冻结，Track B
 在本地分支推进，不改变冻结的数据库与线协议。
 
 ## 0. 下载与安装
