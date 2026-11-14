@@ -900,3 +900,20 @@ The state is republished only when its canonical digest changes; the filename pr
 publisher's own handoff.
 
 Receipt (local): `agent_os/build/sync-publish-20261114/receipt.json`.
+
+## Loopback HTTP transport (2026-11-14)
+
+`serve --dir D --port P --token T [--once true]` exposes `GET /handoff`, `POST /handoff` and
+`GET /status` on 127.0.0.1, requiring a bearer token (≥16 chars). `sync-url --url http://127.0.0.1:P
+--token T [--push true]` pulls (and optionally pushes) a signed handoff.
+
+| Check | Result |
+| --- | --- |
+| serve | 1 request served on port 48232 with a token |
+| sync-url | 1 memory merged, push disabled |
+| `verify` | ok (`82999974…`) |
+
+The served handoff is `TWPH1` (signed, plaintext) over plain HTTP; this is a loopback research
+transport, not a remote protocol.
+
+Receipt (local): `agent_os/build/http-sync-20261114/receipt.json`.

@@ -1198,6 +1198,159 @@ fn command_sync(args: &Args) -> NodeResult<String> {
     }
 }
 
+fn http_read_request(stream: &mut std::net::TcpStream) -> NodeResult<(String, String, Vec<u8>)> {
+    use std::io::Read;
+    let mut buffer = Vec::new();
+    let mut chunk = [0u8; 4096];
+    let header_end;
+    loop {
+        let read = stream.read(&mut chunk).map_err(|error| format!("read request: {error}"))?;
+        if read == 0 {
+            return Err("connection closed before headers".to_string());
+        }
+        buffer.extend_from_slice(&chunk[..read]);
+        if let Some(position) = buffer.windows(4).position(|window| window == b"\r\n\r\n") {
+            header_end = position + 4;
+            break;
+        }
+        if buffer.len() > 64 * 1024 {
+            return Err("request headers too large".to_string());
+        }
+    }
+    let headers = String::from_utf8_lossy(&buffer[..header_end]).to_string();
+    let request_line = headers.lines().next().unwrap_or("").to_string();
+    let content_length = headers
+        .lines()
+        .find_map(|line| {
+            let lower = line.to_ascii_lowercase();
+            lower.strip_prefix("content-length:").map(|value| value.trim().parse::<usize>().unwrap_or(0))
+        })
+        .unwrap_or(0);
+    while buffer.len() < header_end + content_length {
+        let read = stream.read(&mut chunk).map_err(|error| format!("read body: {error}"))?;
+        if read == 0 {
+            break;
+        }
+        buffer.extend_from_slice(&chunk[..read]);
+    }
+    let body = buffer[header_end..].to_vec();
+    Ok((request_line, headers, body))
+}
+
+fn http_write_response(stream: &mut std::net::TcpStream, status: &str, content_type: &str, body: &[u8]) -> NodeResult<()> {
+    use std::io::Write;
+    let header = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    stream.write_all(header.as_bytes()).map_err(|error| format!("write header: {error}"))?;
+    stream.write_all(body).map_err(|error| format!("write body: {error}"))?;
+    stream.flush().map_err(|error| format!("flush: {error}"))
+}
+
+/// Serve a signed handoff over loopback HTTP (research transport, no authentication).
+fn command_serve(args: &Args) -> NodeResult<String> {
+    use std::net::TcpListener;
+    let port: u16 = args.get("port")?.parse().map_err(|_| "--port must be a number".to_string())?;
+    let once = args.optional("once") == Some("true");
+    let token = args.get("token")?.to_string();
+    if token.len() < 16 {
+        return Err("--token must be at least 16 characters".to_string());
+    }
+    let listener = TcpListener::bind(("127.0.0.1", port)).map_err(|error| format!("bind: {error}"))?;
+    let local = listener.local_addr().map_err(|error| format!("addr: {error}"))?;
+    let mut served = 0usize;
+    for stream in listener.incoming() {
+        let mut stream = match stream {
+            Ok(stream) => stream,
+            Err(error) => return Err(format!("accept: {error}")),
+        };
+        let (request_line, headers, body) = match http_read_request(&mut stream) {
+            Ok(value) => value,
+            Err(_) => continue,
+        };
+        let authorized = headers
+            .to_ascii_lowercase()
+            .lines()
+            .any(|line| line.trim() == format!("authorization: bearer {}", token.to_ascii_lowercase()));
+        if !authorized {
+            http_write_response(&mut stream, "401 Unauthorized", "application/json", b"{\"error\":\"unauthorized\"}")?;
+            served += 1;
+            if once { break; }
+            continue;
+        }
+        let mut parts = request_line.split_whitespace();
+        let method = parts.next().unwrap_or("");
+        let path = parts.next().unwrap_or("");
+        match (method, path) {
+            ("GET", "/handoff") => {
+                let node = Node::open(Path::new(args.get("dir")?))?;
+                let bytes = signed_handoff_bytes(&node, now_millis(args)?)?;
+                http_write_response(&mut stream, "200 OK", "application/octet-stream", &bytes)?;
+            }
+            ("POST", "/handoff") => {
+                let mut node = Node::open(Path::new(args.get("dir")?))?;
+                match import_handoff_bytes(&mut node, &body, args.optional("passphrase"), args.optional("accept-incoming") == Some("true")) {
+                    Ok(value) => http_write_response(&mut stream, "200 OK", "application/json", value.to_string().as_bytes())?,
+                    Err(error) => http_write_response(&mut stream, "400 Bad Request", "application/json", serde_json::json!({"error": error}).to_string().as_bytes())?,
+                }
+            }
+            ("GET", "/status") => {
+                let node = Node::open(Path::new(args.get("dir")?))?;
+                let value = serde_json::json!({
+                    "device_id": node.device_id,
+                    "memories": node.state.memories.len(),
+                    "tasks": node.state.tasks.len(),
+                    "state_version": node.state.version,
+                });
+                http_write_response(&mut stream, "200 OK", "application/json", value.to_string().as_bytes())?;
+            }
+            _ => http_write_response(&mut stream, "404 Not Found", "application/json", b"{\"error\":\"not found\"}")?,
+        }
+        served += 1;
+        if once {
+            break;
+        }
+    }
+    Ok(serde_json::json!({"served": served, "port": local.port()}).to_string())
+}
+
+fn command_sync_url(args: &Args) -> NodeResult<String> {
+    use std::io::{Read, Write};
+    let mut node = Node::open(Path::new(args.get("dir")?))?;
+    let address = args.get("url")?.to_string();
+    let authority = address
+        .strip_prefix("http://")
+        .ok_or("--url must be http://127.0.0.1:PORT")?;
+    let host_port = authority.split('/').next().unwrap_or(authority);
+    let mut stream = std::net::TcpStream::connect(host_port).map_err(|error| format!("connect: {error}"))?;
+    stream.set_read_timeout(Some(std::time::Duration::from_secs(30))).ok();
+    let token = args.optional("token").unwrap_or("");
+    let auth = if token.is_empty() { String::new() } else { format!("Authorization: Bearer {token}\r\n") };
+    let request = format!("GET /handoff HTTP/1.1\r\nHost: {host_port}\r\n{auth}Connection: close\r\n\r\n");
+    stream.write_all(request.as_bytes()).map_err(|error| format!("send: {error}"))?;
+    let mut response = Vec::new();
+    stream.read_to_end(&mut response).map_err(|error| format!("read: {error}"))?;
+    let split = response.windows(4).position(|window| window == b"\r\n\r\n").ok_or("bad response")?;
+    let body = &response[split + 4..];
+    let imported = import_handoff_bytes(&mut node, body, args.optional("passphrase"), args.optional("accept-incoming") == Some("true"))?;
+    let mut pushed = false;
+    if args.optional("push") == Some("true") {
+        let bytes = signed_handoff_bytes(&node, now_millis(args)?)?;
+        let mut stream = std::net::TcpStream::connect(host_port).map_err(|error| format!("connect: {error}"))?;
+        let header = format!(
+            "POST /handoff HTTP/1.1\r\nHost: {host_port}\r\n{auth}Content-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            bytes.len()
+        );
+        stream.write_all(header.as_bytes()).map_err(|error| format!("send: {error}"))?;
+        stream.write_all(&bytes).map_err(|error| format!("send: {error}"))?;
+        let mut reply = Vec::new();
+        stream.read_to_end(&mut reply).ok();
+        pushed = true;
+    }
+    Ok(serde_json::json!({"imported": imported, "pushed": pushed}).to_string())
+}
+
 fn command_seal_handoff(args: &Args) -> NodeResult<String> {
     let node = Node::open(Path::new(args.get("dir")?))?;
     let out = PathBuf::from(args.get("out")?);
@@ -3581,6 +3734,8 @@ fn run(args: Args) -> NodeResult<String> {
         "import-sealed" => command_import_sealed(&args),
         "seal-handoff" => command_seal_handoff(&args),
         "sync" => command_sync(&args),
+        "sync-url" => command_sync_url(&args),
+        "serve" => command_serve(&args),
         "sign-handoff" => command_sign_handoff(&args),
         "import" => command_import(&args),
         "preview-import" => command_preview_import(&args),
