@@ -3987,3 +3987,46 @@ fn serve_rejects_unknown_protocol() {
     let _ = child.kill();
     let _ = child.wait();
 }
+
+// --- serve refuses connections beyond --max-connections ---
+
+#[test]
+fn serve_caps_concurrent_connections() {
+    use std::io::{Read, Write};
+    let sandbox = Sandbox::new("conn-cap");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&["add-memory", "--dir", a_dir.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "capped", "--at", "1200"]);
+    let a_key = key(&a_dir);
+    ok(&["trust", "--dir", b_dir.to_str().unwrap(), "--device-id",
+        a_key["device_id"].as_str().unwrap(), "--device-pubkey",
+        a_key["device_pubkey"].as_str().unwrap(), "--at", "1300"]);
+    let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
+        .args(["serve", "--dir", a_dir.to_str().unwrap(), "--port", &port.to_string(),
+            "--tokens", "client:token-cap-123456", "--max-connections", "1",
+            "--io-timeout-seconds", "1"])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let idle = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let mut second = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    second.write_all(b"GET /status HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer token-cap-123456\r\nConnection: close\r\n\r\n").unwrap();
+    let mut response = String::new();
+    second.read_to_string(&mut response).unwrap();
+    assert!(response.starts_with("HTTP/1.1 503"), "unexpected response: {response}");
+    drop(idle);
+    drop(second);
+    std::thread::sleep(std::time::Duration::from_millis(1300));
+    let imported = json(&ok(&["sync-url", "--dir", b_dir.to_str().unwrap(),
+        "--url", &format!("http://127.0.0.1:{port}"), "--token", "token-cap-123456"]));
+    assert_eq!(imported["imported"]["memories_merged"], 1);
+    let _ = child.kill();
+    let _ = child.wait();
+}

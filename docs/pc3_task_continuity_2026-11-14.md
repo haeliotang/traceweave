@@ -1273,3 +1273,18 @@ values with `400 unsupported http protocol version`; `sync-url` sends version 1.
 Only the HTTP transport is versioned here; state and identity versions are separate.
 
 Receipt (local): `agent_os/build/protocol-version-20261114/receipt.json`.
+
+## Connection cap (2026-11-14)
+
+`serve --max-connections N` (default 32) answers `503 Service Unavailable` above the cap; a slot is
+freed when its connection finishes or times out.
+
+| Check | Result |
+| --- | --- |
+| One idle connection held, second request | 503 |
+| After the idle slot times out | 1 memory merged |
+| `verify` | ok (`2e24cfd3…`) |
+
+The cap is per process and not a queue; idle connections hold a slot until timeout.
+
+Receipt (local): `agent_os/build/conn-cap-20261114/receipt.json`.

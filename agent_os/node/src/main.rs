@@ -1432,6 +1432,7 @@ struct ServeConfig {
     seal_passphrase: Option<String>,
     max_body: usize,
     io_timeout: std::time::Duration,
+    max_connections: usize,
 }
 
 fn serve_now() -> i64 {
@@ -1698,6 +1699,11 @@ fn command_serve(args: &Args) -> NodeResult<String> {
             .transpose()
             .map_err(|_| "seal passphrase environment variable is not set".to_string())?,
     };
+    let max_connections: usize = args
+        .optional("max-connections")
+        .unwrap_or("32")
+        .parse()
+        .map_err(|_| "--max-connections must be a number".to_string())?;
     let cfg = ServeConfig {
         dir: PathBuf::from(args.get("dir")?),
         tokens,
@@ -1705,12 +1711,14 @@ fn command_serve(args: &Args) -> NodeResult<String> {
         seal_passphrase,
         max_body,
         io_timeout: std::time::Duration::from_secs(io_timeout_seconds.max(1)),
+        max_connections: max_connections.max(1),
     };
     let _node_lock_file = lock_node_directory(&cfg.dir)?;
     let listener = TcpListener::bind(("127.0.0.1", port)).map_err(|error| format!("bind: {error}"))?;
     let local = listener.local_addr().map_err(|error| format!("addr: {error}"))?;
     let challenges = Arc::new(Mutex::new(std::collections::HashMap::new()));
     let node_lock = Arc::new(Mutex::new(()));
+    let active = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let mut served = 0usize;
     for stream in listener.incoming() {
         let stream = match stream {
@@ -1722,11 +1730,19 @@ fn command_serve(args: &Args) -> NodeResult<String> {
             let _ = handle_http_connection(stream, &cfg, &challenges, &node_lock);
             break;
         }
+        if active.load(std::sync::atomic::Ordering::SeqCst) >= cfg.max_connections {
+            let mut stream = stream;
+            let _ = http_write_response(&mut stream, "503 Service Unavailable", "application/json", b"{\"error\":\"too many connections\"}");
+            continue;
+        }
+        active.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let cfg = cfg.clone();
         let challenges = Arc::clone(&challenges);
         let node_lock = Arc::clone(&node_lock);
+        let active_thread = Arc::clone(&active);
         std::thread::spawn(move || {
             let _ = handle_http_connection(stream, &cfg, &challenges, &node_lock);
+            active_thread.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
         });
     }
     Ok(serde_json::json!({"served": served, "port": local.port()}).to_string())
