@@ -4571,6 +4571,25 @@ fn command_preview_import(args: &Args) -> NodeResult<String> {
             Some(_) => {}
         }
     }
+    let (signer_status, signer_would_be_refused) = match (
+        node.state.identity.as_ref(),
+        signer_device_id.as_deref(),
+        signed_at,
+    ) {
+        (Some(book), Some(device), Some(at)) => match book.trust(device) {
+            Trust::Active => ("active", false),
+            Trust::Revoked { revoked_at } => {
+                if at < revoked_at {
+                    ("revoked_before_signed_at", false)
+                } else {
+                    ("revoked", true)
+                }
+            }
+            Trust::Unknown => ("unknown", false),
+        },
+        (_, None, _) => ("not_enrolled", false),
+        _ => ("unknown", false),
+    };
     let incoming_root = incoming
         .identity
         .as_ref()
@@ -4583,6 +4602,8 @@ fn command_preview_import(args: &Args) -> NodeResult<String> {
         "signed": signed || sealed,
         "signed_at": signed_at,
         "signer_device_id": signer_device_id,
+        "signer_status": signer_status,
+        "signer_would_be_refused": signer_would_be_refused,
         "identity_fingerprint": incoming_root.map(|root| hex_encode(&root)),
         "identity_matches": identity_matches,
         "memories_new": new_memories,
