@@ -18,6 +18,7 @@ traceweave-node session-revoke --dir D --session ID
 traceweave-node key     --dir D
 traceweave-node show    --dir D
 traceweave-node status  --dir D [--pending-only true]
+# status reports device_fingerprint, identity_fingerprint and the canonical state_sha256
 traceweave-node audit-http --dir D [--limit N]
 traceweave-node trust   --dir D --device-id ID --device-pubkey SPKI_HEX [--at MS]
 traceweave-node revoke  --dir D --device-id ID --reason TEXT [--at MS]
