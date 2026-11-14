@@ -31,7 +31,7 @@ Track B, host-side research.
 
 | Item | Status | Evidence |
 | --- | --- | --- |
-| headless node binary | done | `agent_os/node`, 107 tests |
+| headless node binary | done | `agent_os/node`, 108 tests |
 | device key signing (file / Keychain / agent / Secret Service) | done | `key`, `sign-handoff`, `seal-handoff` |
 | encrypted state envelopes (`TWPN1/2`) | done | `export --kdf argon2` |
 | signed / sealed handoffs (`TWPH1/2/3`) | done | `sign-handoff`, `seal-handoff`, `import-*` |
@@ -114,6 +114,6 @@ agent_os/scripts/portable_recovery_demo.sh
 Or run `agent_os/scripts/portable_verify_all.sh` for both suites and all three demos; it prefers
 `rustup run 1.94.0 cargo` and accepts `TRACEWEAVE_RUST_TOOLCHAIN` as an override.
 
-Last full sweep (2026-11-14): portable 38, node 107, continuity/HTTP/recovery demos PASS
+Last full sweep (2026-11-14): portable 38, node 108, continuity/HTTP/recovery demos PASS
 (`agent_os/build/verify-sweep2-20261114/receipt.json`, local). The three
 scripts also run in the `portable-core` CI job.

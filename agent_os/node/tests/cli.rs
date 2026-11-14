@@ -4798,3 +4798,29 @@ fn sync_url_accepts_max_age_in_pin_files() {
     assert!(!ok);
     assert!(output.contains("positive integer"), "unexpected error: {output}");
 }
+
+// --- the troubleshooting table documents errors the binary actually emits ---
+
+#[test]
+fn troubleshooting_table_matches_emitted_errors() {
+    let readme = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/README.md")).unwrap();
+    let sandbox = Sandbox::new("docs-errors");
+    let node_dir = sandbox.dir("node");
+    init(&node_dir, "1000");
+
+    let bad_pin = sandbox.file("bad-pin.json");
+    std::fs::write(&bad_pin, r#"{"version": 2}"#).unwrap();
+    let (_, output) = node(&["sync-url", "--dir", node_dir.to_str().unwrap(),
+        "--url", "http://127.0.0.1:1", "--token", "token-docs-1234567890",
+        "--pin-file", bad_pin.to_str().unwrap()]);
+    assert!(output.contains("pin version must be 1"), "unexpected: {output}");
+    assert!(readme.contains("pin version must be 1"));
+
+    let state = portable_state_with_memory("mem-1", "docs");
+    let handoff = sandbox.file("stranger.twph");
+    std::fs::write(&handoff, make_signed_handoff(11, 4000, &state)).unwrap();
+    let (_, output) = node(&["import-signed", "--dir", node_dir.to_str().unwrap(),
+        "--in", handoff.to_str().unwrap()]);
+    assert!(output.contains("not enrolled"), "unexpected: {output}");
+    assert!(readme.contains("handoff device is not enrolled"));
+}
