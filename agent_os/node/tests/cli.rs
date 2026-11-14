@@ -3620,4 +3620,9 @@ fn serve_audits_token_labels() {
         serde_json::from_slice(&std::fs::read(a_dir.join("http-audit.json")).unwrap()).unwrap();
     assert_eq!(audit[0]["token_label"], "phone");
     assert_eq!(audit[0]["path"], "/handoff");
+    let query = json(&ok(&["audit-http", "--dir", a_dir.to_str().unwrap()]));
+    assert_eq!(query["count"], 1);
+    assert_eq!(query["per_label"]["phone"], 1);
+    assert_eq!(query["recent"][0]["path"], "/handoff");
+    assert_eq!(json(&ok(&["status", "--dir", a_dir.to_str().unwrap()]))["http_requests"], 1);
 }

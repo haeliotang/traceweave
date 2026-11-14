@@ -17,6 +17,8 @@ traceweave-node session-list   --dir D
 traceweave-node session-revoke --dir D --session ID
 traceweave-node key     --dir D
 traceweave-node show    --dir D
+traceweave-node status  --dir D
+traceweave-node audit-http --dir D [--limit N]
 traceweave-node trust   --dir D --device-id ID --device-pubkey SPKI_HEX [--at MS]
 traceweave-node revoke  --dir D --device-id ID --reason TEXT [--at MS]
 traceweave-node add-memory --dir D --content TEXT [--memory-id ID] [--at MS]

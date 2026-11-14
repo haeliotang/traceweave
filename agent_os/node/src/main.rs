@@ -1629,6 +1629,31 @@ fn command_import_sealed(args: &Args) -> NodeResult<String> {
     .to_string())
 }
 
+fn command_audit_http(args: &Args) -> NodeResult<String> {
+    let dir = PathBuf::from(args.get("dir")?);
+    let path = dir.join("http-audit.json");
+    let mut records: Vec<serde_json::Value> = if path.exists() {
+        serde_json::from_slice(&fs::read(&path).map_err(|error| format!("read http audit: {error}"))?)
+            .map_err(|error| format!("http-audit.json: {error}"))?
+    } else {
+        Vec::new()
+    };
+    let limit: usize = args.optional("limit").unwrap_or("50").parse().map_err(|_| "--limit must be a number".to_string())?;
+    let mut per_label: BTreeMap<String, usize> = BTreeMap::new();
+    for record in &records {
+        let label = record["token_label"].as_str().unwrap_or("unknown").to_string();
+        *per_label.entry(label).or_insert(0) += 1;
+    }
+    records.reverse();
+    records.truncate(limit);
+    Ok(serde_json::json!({
+        "count": per_label.values().sum::<usize>(),
+        "per_label": per_label,
+        "recent": records,
+    })
+    .to_string())
+}
+
 fn command_conflicts(args: &Args) -> NodeResult<String> {
     let node = Node::open(Path::new(args.get("dir")?))?;
     let mut records = Vec::new();
@@ -1680,6 +1705,11 @@ fn command_status(args: &Args) -> NodeResult<String> {
         .count();
     let head = node.state.audit.entries().last().map(|entry| hex_encode(&entry.hash));
     let conflicts_count: usize = node.state.tasks.values().map(|task| task.conflicts.len()).sum();
+    let http_requests = fs::read(node.dir.join("http-audit.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Vec<serde_json::Value>>(&bytes).ok())
+        .map(|records| records.len())
+        .unwrap_or(0);
     Ok(serde_json::json!({
         "device_id": node.device_id,
         "device_fingerprint": hex_encode(&fingerprint(&node.identity.public_der())),
@@ -1692,6 +1722,7 @@ fn command_status(args: &Args) -> NodeResult<String> {
         "audit_entries": node.state.audit.len(),
         "audit_head": head,
         "conflicts": conflicts_count,
+        "http_requests": http_requests,
         "capabilities": capability_specs().iter().filter(|spec| spec.available).count(),
     })
     .to_string())
@@ -3877,6 +3908,7 @@ fn run(args: Args) -> NodeResult<String> {
         "task" => command_task(&args),
         "task-list" => command_task_list(&args),
         "conflicts" => command_conflicts(&args),
+        "audit-http" => command_audit_http(&args),
         "status" => command_status(&args),
         "recover" => command_recover(&args),
         "authorize" => command_authorize(&args),

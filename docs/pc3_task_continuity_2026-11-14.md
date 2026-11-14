@@ -1011,3 +1011,18 @@ Token entries may be `label:secret`; `serve` records the matching label in `http
 Labels are local metadata, not bound to a device identity.
 
 Receipt (local): `agent_os/build/token-labels-20261114/receipt.json`.
+
+## HTTP audit query (2026-11-14)
+
+`audit-http --dir D [--limit N]` summarizes `http-audit.json` per token label and lists recent
+requests; `status` reports `http_requests`.
+
+| Check | Result |
+| --- | --- |
+| `audit-http` | count 1, `phone: 1`, recent `/handoff` |
+| `status.http_requests` | 1 |
+| `verify` | ok (`2d8a09d6…`) |
+
+Counts come from a local file, not canonical state.
+
+Receipt (local): `agent_os/build/token-labels-20261114/receipt.json`.
