@@ -31,8 +31,8 @@ traceweave-node serve    --dir D --port P --token T [--require-device true] [--i
 traceweave-node sync-url --dir D --url http://127.0.0.1:P --token T (or --token-env NAME / --token-file PATH / --tokens LIST / --tokens-file PATH (label:token)) [--sign-requests true] [--push true] [--check-protocol true] [--expected-device-id ID] [--expected-identity HEX] [--expected-audit-head HEX] [--max-age-ms N] [--pin-file FILE] [--accept-incoming true]
 traceweave-node sync     --dir D --mailbox DIR [--passphrase TEXT] [--watch true --interval-seconds N --max-runs N] [--publish true]
 traceweave-node preview-import --dir D --in FILE [--passphrase TEXT] [--require-active-signer true]
-traceweave-node import-signed --dir D --in HANDOFF.twph [--max-age-ms N] [--expected-policies-sha256 HEX] [--expected-device-pubkey HEX]
-traceweave-node import-sealed  --dir D --in HANDOFF.twph --passphrase TEXT [--max-age-ms N] [--expected-policies-sha256 HEX] [--expected-device-pubkey HEX]
+traceweave-node import-signed --dir D --in HANDOFF.twph [--max-age-ms N] [--expected-audit-head HEX] [--expected-policies-sha256 HEX] [--expected-device-pubkey HEX]
+traceweave-node import-sealed  --dir D --in HANDOFF.twph --passphrase TEXT [--max-age-ms N] [--expected-audit-head HEX] [--expected-policies-sha256 HEX] [--expected-device-pubkey HEX]
 traceweave-node task     --dir D --task ID
 traceweave-node set-payload --dir D --task ID --index N --text TEXT
 traceweave-node authorize --dir D --task ID --capability C --scope S [--agent A] [--ttl-ms N]

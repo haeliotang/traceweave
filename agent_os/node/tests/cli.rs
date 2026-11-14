@@ -5121,3 +5121,25 @@ fn preview_import_reports_policy_deltas() {
     assert!(preview["policies_unset"].as_array().unwrap().iter().any(|p| p == "allow_adapter.gone"));
     assert_eq!(preview["policies_changed"], serde_json::json!([]));
 }
+
+// --- import-signed can pin the incoming audit head ---
+
+#[test]
+fn import_signed_checks_the_audit_head() {
+    let sandbox = Sandbox::new("signed-audit-head");
+    let node_dir = sandbox.dir("node");
+    init(&node_dir, "1000");
+    ok(&["trust", "--dir", node_dir.to_str().unwrap(),
+        "--device-id", "android-1", "--device-pubkey", &hex(&fake_device_spki(9)), "--at", "2000"]);
+    let state = portable_state_with_memory("mem-1", "audit head");
+    let handoff = sandbox.file("handoff.twph");
+    std::fs::write(&handoff, make_signed_handoff(9, 4000, &state)).unwrap();
+    let zeros = "0".repeat(64);
+    let (success, output) = node(&["import-signed", "--dir", node_dir.to_str().unwrap(),
+        "--in", handoff.to_str().unwrap(), "--expected-audit-head", &"1".repeat(64)]);
+    assert!(!success);
+    assert!(output.contains("audit head mismatch"), "unexpected: {output}");
+    let imported = json(&ok(&["import-signed", "--dir", node_dir.to_str().unwrap(),
+        "--in", handoff.to_str().unwrap(), "--expected-audit-head", &zeros]));
+    assert_eq!(imported["memories_merged"], 1);
+}

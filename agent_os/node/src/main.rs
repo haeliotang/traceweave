@@ -2283,6 +2283,17 @@ fn command_import_sealed(args: &Args) -> NodeResult<String> {
         }
     }
     let (identity_fingerprint, identity_matches) = identity_match_fields(&node, &incoming);
+    if let Some(expected) = args.optional("expected-audit-head") {
+        let actual = incoming
+            .audit
+            .entries()
+            .last()
+            .map(|entry| hex_encode(&entry.hash))
+            .unwrap_or_else(|| "0".repeat(64));
+        if !actual.eq_ignore_ascii_case(expected) {
+            return Err(format!("audit head mismatch: expected {expected}, got {actual}"));
+        }
+    }
     if let Some(expected) = args.optional("expected-policies-sha256") {
         let actual = policies_digest(&incoming.policies);
         if actual != expected {
@@ -4229,6 +4240,17 @@ fn command_import_signed(args: &Args) -> NodeResult<String> {
         }
     }
     let (identity_fingerprint, identity_matches) = identity_match_fields(&node, &incoming);
+    if let Some(expected) = args.optional("expected-audit-head") {
+        let actual = incoming
+            .audit
+            .entries()
+            .last()
+            .map(|entry| hex_encode(&entry.hash))
+            .unwrap_or_else(|| "0".repeat(64));
+        if !actual.eq_ignore_ascii_case(expected) {
+            return Err(format!("audit head mismatch: expected {expected}, got {actual}"));
+        }
+    }
     if let Some(expected) = args.optional("expected-policies-sha256") {
         let actual = policies_digest(&incoming.policies);
         if actual != expected {
