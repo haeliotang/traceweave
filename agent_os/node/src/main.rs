@@ -1983,7 +1983,21 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
     let pin: Option<serde_json::Value> = match args.optional("pin-file") {
         Some(path) => {
             let bytes = fs::read(path).map_err(|error| format!("read pin file: {error}"))?;
-            Some(serde_json::from_slice(&bytes).map_err(|error| format!("pin file: {error}"))?)
+            let value: serde_json::Value =
+                serde_json::from_slice(&bytes).map_err(|error| format!("pin file: {error}"))?;
+            let object = value.as_object().ok_or("pin file must be a JSON object")?;
+            for (key, item) in object {
+                if !matches!(key.as_str(), "expected_device_id" | "expected_identity" | "expected_audit_head") {
+                    return Err(format!("unknown pin key: {key}"));
+                }
+                let text = item.as_str().ok_or_else(|| format!("pin {key} must be a string"))?;
+                if key == "expected_identity"
+                    && (text.len() != 64 || !text.chars().all(|c| c.is_ascii_hexdigit()))
+                {
+                    return Err("pin expected_identity must be 64 hex characters".to_string());
+                }
+            }
+            Some(value)
         }
         None => None,
     };

@@ -4697,3 +4697,30 @@ fn sync_url_reads_pins_from_a_file() {
     let _ = child.kill();
     let _ = child.wait();
 }
+
+// --- pin files are validated before any network access ---
+
+#[test]
+fn sync_url_rejects_bad_pin_files() {
+    let sandbox = Sandbox::new("sync-pin-bad");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    let unknown = sandbox.file("unknown.json");
+    std::fs::write(&unknown, r#"{"expected_device_id": 1}"#).unwrap();
+    let (ok, _) = node(&["sync-url", "--dir", dir.to_str().unwrap(),
+        "--url", "http://127.0.0.1:1", "--token", "token-pinbad-123456",
+        "--pin-file", unknown.to_str().unwrap()]);
+    assert!(!ok, "non-string pin must be rejected");
+    let unknown_key = sandbox.file("unknown-key.json");
+    std::fs::write(&unknown_key, r#"{"surprise": "x"}"#).unwrap();
+    let (ok, _) = node(&["sync-url", "--dir", dir.to_str().unwrap(),
+        "--url", "http://127.0.0.1:1", "--token", "token-pinbad-123456",
+        "--pin-file", unknown_key.to_str().unwrap()]);
+    assert!(!ok, "unknown pin key must be rejected");
+    let bad_identity = sandbox.file("bad-identity.json");
+    std::fs::write(&bad_identity, r#"{"expected_identity": "not-hex"}"#).unwrap();
+    let (ok, _) = node(&["sync-url", "--dir", dir.to_str().unwrap(),
+        "--url", "http://127.0.0.1:1", "--token", "token-pinbad-123456",
+        "--pin-file", bad_identity.to_str().unwrap()]);
+    assert!(!ok, "malformed identity pin must be rejected");
+}
