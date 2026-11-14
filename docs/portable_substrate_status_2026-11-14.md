@@ -24,12 +24,14 @@ Track B, host-side research.
 
 | Item | Status | Evidence |
 | --- | --- | --- |
-| headless node binary | done | `agent_os/node`, 87 tests |
+| headless node binary | done | `agent_os/node`, 89 tests |
 | device key signing (file / Keychain / agent / Secret Service) | done | `key`, `sign-handoff`, `seal-handoff` |
 | encrypted state envelopes (`TWPN1/2`) | done | `export --kdf argon2` |
 | signed / sealed handoffs (`TWPH1/2/3`) | done | `sign-handoff`, `seal-handoff`, `import-*` |
 | mailbox sync (one-shot, watch, publish) | done | `sync`, `sync --watch`, `sync --publish` |
 | loopback HTTP transport + tokens + challenges | done | `serve`, `sync-url`, `--max-connections` |
+| pinned remote/device/head checks | done | `--expected-device-id`, `--expected-audit-head` |
+| sealed push and read-only status | done | `sealed_push_is_accepted`, `sync_url_pins_the_remote_audit_head` |
 | protocol introspection and negotiation | done | `protocol`, `X-Traceweave-Protocol` |
 | node-directory lock, atomic saves, read-only snapshots | done | `flock`, `Node::open_readonly` |
 
@@ -40,6 +42,7 @@ Track B, host-side research.
 | personal root from recovery secret (PRS) | done | `init --recovery-secret` |
 | device enrollment, revocation, history vs authority | done | `trust`, `revoke`, `recover --revoke-others` |
 | recovery from envelope / signed / sealed input | done | `portable_recovery_demo.sh` |
+| recovery keeps the backup audit chain | done | `recovery_accepts_a_signed_handoff` |
 | recovery verifies audit chain and active signer | done | `recovery_refuses_an_unenrolled_signer` |
 | audit chain carried through recovery | done | recovered `audit_entries`, `TWAS1` |
 | grants dropped, task needs re-authorization | done | recovery demo output |
@@ -49,6 +52,7 @@ Track B, host-side research.
 | Item | Status | Evidence |
 | --- | --- | --- |
 | task checkpoints cross devices | done | `task_continuity_resumes_on_another_node_without_replaying_effects` |
+| recovery continues a real effect | done | `portable_recovery_demo.sh` (`effect-execute`) |
 | engine swap preserves task identity | done | `engine_swap_preserves_task_identity_and_requires_its_own_grant` / synthesis tests |
 | exactly-once local effects | done | `effect-execute`, duplicate refused |
 | external effects (HTTP/clipboard/reminders/calendar) | host-side done | CLI tests with loopback fixtures |
@@ -83,6 +87,9 @@ Track B, host-side research.
 5. Secure Enclave keys remain blocked by entitlement, so the host uses software or non-exportable
    Keychain key agents.
 6. Proof 1 still requires two physical Android devices.
+7. HTTP remains loopback-only with bearer tokens; there is no TLS or remote transport design.
+8. `/handoff` audit events are recorded after the handoff is built, so the served head reflects the
+   pre-request chain.
 
 ## Reproduce
 

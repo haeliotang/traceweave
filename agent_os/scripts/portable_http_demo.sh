@@ -69,7 +69,25 @@ B_MEMORIES="$("$NODE" show --dir "$B" | python3 -c 'import json,sys;print(json.l
 [[ "$A_MEMORIES" == "2" && "$B_MEMORIES" == "2" ]] || { echo "FAIL: expected 2/2 memories, got $A_MEMORIES/$B_MEMORIES"; exit 1; }
 
 echo "== A revokes B; B's next push is refused"
+# Writes take the node lock, so stop the server before mutating A.
+kill "$SERVER_PID" 2>/dev/null || true
+wait "$SERVER_PID" 2>/dev/null || true
+SERVER_PID=""
 "$NODE" revoke --dir "$A" --device-id "$B_ID" --reason demo --at 5000 >/dev/null
+"$NODE" serve --dir "$A" --port "$PORT" --tokens "b-device:$TOKEN:$B_ID" --require-device true >"$WORK/serve2.log" 2>&1 &
+SERVER_PID=$!
+for _ in $(seq 1 40); do
+  if python3 - "$PORT" <<'PROBE'
+import socket, sys
+try:
+    s = socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=0.2)
+    s.close()
+except OSError:
+    raise SystemExit(1)
+PROBE
+  then break; fi
+  sleep 0.1
+done
 if "$NODE" sync-url --dir "$B" --url "http://127.0.0.1:$PORT" --token "$TOKEN" --sign-requests true --push true >/dev/null 2>&1; then
   echo "FAIL: push from a revoked device succeeded"
   exit 1
