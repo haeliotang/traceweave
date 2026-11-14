@@ -1258,6 +1258,17 @@ fn command_sign_handoff(args: &Args) -> NodeResult<String> {
     .to_string())
 }
 
+fn identity_match_fields(node: &Node, incoming: &SubstrateState) -> (Option<String>, bool) {
+    let incoming_root = incoming
+        .identity
+        .as_ref()
+        .and_then(|book| book.current_root())
+        .map(|root| fingerprint(&root.pubkey));
+    let local_root = fingerprint(&node.identity.public_der());
+    let matches = incoming_root.as_ref().map(|root| root == &local_root).unwrap_or(false);
+    (incoming_root.map(|root| hex_encode(&root)), matches)
+}
+
 fn import_handoff_bytes(
     node: &mut Node,
     bytes: &[u8],
@@ -1307,12 +1318,21 @@ fn import_handoff_bytes(
             ));
         }
     }
+    let incoming_root = incoming
+        .identity
+        .as_ref()
+        .and_then(|book| book.current_root())
+        .map(|root| fingerprint(&root.pubkey));
+    let local_root = fingerprint(&node.identity.public_der());
+    let identity_matches = incoming_root.as_ref().map(|root| root == &local_root).unwrap_or(false);
     let (memories, tasks, dropped, conflicts) =
         merge_incoming(node, &incoming, &device_id, signed_at, accept_incoming)?;
     node.save()?;
     Ok(serde_json::json!({
         "device_id": device_id,
         "signed_at": signed_at,
+        "identity_fingerprint": incoming_root.map(|root| hex_encode(&root)),
+        "identity_matches": identity_matches,
         "memories_merged": memories,
         "tasks_added": tasks,
         "grants_not_imported": dropped,
@@ -2106,12 +2126,15 @@ fn command_import_sealed(args: &Args) -> NodeResult<String> {
     ensure_handoff_device_active(identity_book.as_ref(), &device_id, signed_at)?;
     let incoming = SubstrateState::from_bytes(&state)
         .map_err(|error| format!("incoming state: {error}"))?;
+    let (identity_fingerprint, identity_matches) = identity_match_fields(&node, &incoming);
     let (memories, tasks, dropped, conflicts) = merge_incoming(&mut node, &incoming, &device_id, signed_at, args.optional("accept-incoming") == Some("true"))?;
     node.save()?;
     Ok(serde_json::json!({
         "device_id": device_id,
         "device_fingerprint": hex_encode(&device_fingerprint),
         "signed_at": signed_at,
+        "identity_fingerprint": identity_fingerprint,
+        "identity_matches": identity_matches,
         "memories_merged": memories,
         "tasks_added": tasks,
         "grants_not_imported": dropped,
@@ -4023,12 +4046,15 @@ fn command_import_signed(args: &Args) -> NodeResult<String> {
 
     let incoming = SubstrateState::from_bytes(&state_bytes)
         .map_err(|error| format!("incoming state: {error}"))?;
+    let (identity_fingerprint, identity_matches) = identity_match_fields(&node, &incoming);
     let (memories, tasks, dropped, conflicts) = merge_incoming(&mut node, &incoming, &device_id, signed_at, args.optional("accept-incoming") == Some("true"))?;
     node.save()?;
     Ok(serde_json::json!({
         "device_id": device_id,
         "device_fingerprint": hex_encode(&device_fingerprint),
         "signed_at": signed_at,
+        "identity_fingerprint": identity_fingerprint,
+        "identity_matches": identity_matches,
         "memories_merged": memories,
         "tasks_added": tasks,
         "grants_not_imported": dropped,

@@ -3735,6 +3735,7 @@ fn signed_challenge_guards_get_handoff() {
         "--url", &format!("http://127.0.0.1:{port}"), "--token", "token-challenge-123456",
         "--sign-requests", "true"]));
     assert_eq!(signed["imported"]["memories_merged"], 1);
+    assert_eq!(signed["imported"]["identity_matches"], false);
     let _ = child.kill();
     let _ = child.wait();
 }
