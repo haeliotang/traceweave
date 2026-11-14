@@ -230,3 +230,20 @@ The payloads are the plan prompts; the Mac node does not execute the Android dem
 capabilities yet. Android handoffs still use PBKDF2 for `TWPH2`.
 
 Receipt (local): `agent_os/build/proofh-v9-v3-20261114/receipt.json`.
+
+## Proof H v10 — Android state v4 (2026-11-14)
+
+The Track B exporter now writes canonical state **version 4**.
+
+| Step | Result |
+| --- | --- |
+| Sealed export (`trackb/production-export`, commit `96518dd`) | 1564 B, state sha256 `f39779c1…`, fingerprint `544a9e2e…` |
+| macOS `import-sealed` | 2 memories + 2 tasks, state version 4 |
+| Payloads | `本地规则兜底规划：读取本地便笺`, `使用本地规则整理多步观察` |
+| `verify` | ok (`b9d3ac75…`) |
+| Restore | official 0.1.5 reinstalled; exporter gone; device file removed |
+
+The Android exporter does not emit policies yet (empty policy map), and its handoffs still use
+PBKDF2.
+
+Receipt (local): `agent_os/build/proofh-v10-v4-20261114/receipt.json`.
