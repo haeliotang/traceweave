@@ -2598,3 +2598,48 @@ fn model_allowlist_blocks_other_models() {
     let state = std::fs::read_to_string(dir.join("state.bin")).unwrap();
     assert!(!state.contains("ollama:qwen2.5:3b:Hi"), "blocked model must not be called");
 }
+
+// --- Deletion intent is a tombstone that travels and cannot be resurrected ---
+
+#[test]
+fn memory_deletion_travels_as_a_tombstone() {
+    let sandbox = Sandbox::new("tombstone");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&["add-memory", "--dir", a_dir.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "secret", "--at", "1200"]);
+    let deleted = json(&ok(&["delete-memory", "--dir", a_dir.to_str().unwrap(),
+        "--memory-id", "mem-1", "--at", "1300"]));
+    assert_eq!(deleted["tombstoned"], true);
+    // A later local write cannot resurrect it.
+    let resurrect = json(&ok(&["add-memory", "--dir", a_dir.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "resurrect", "--at", "1400"]));
+    assert_eq!(resurrect["merged"], "Tombstoned");
+    let a_show = json(&ok(&["show", "--dir", a_dir.to_str().unwrap()]));
+    assert_eq!(a_show["memories"], 0);
+    assert_eq!(a_show["tombstones"], 1);
+
+    let a_key = key(&a_dir);
+    ok(&[
+        "trust", "--dir", b_dir.to_str().unwrap(),
+        "--device-id", a_key["device_id"].as_str().unwrap(),
+        "--device-pubkey", a_key["device_pubkey"].as_str().unwrap(), "--at", "1500",
+    ]);
+    let envelope = sandbox.file("a.twpn");
+    ok(&["export", "--dir", a_dir.to_str().unwrap(), "--out", envelope.to_str().unwrap(),
+        "--passphrase", "tombstone"]);
+    ok(&["import", "--dir", b_dir.to_str().unwrap(), "--in", envelope.to_str().unwrap(),
+        "--passphrase", "tombstone", "--from-device", a_key["device_id"].as_str().unwrap(),
+        "--signed-at", "1400"]);
+    let b_show = json(&ok(&["show", "--dir", b_dir.to_str().unwrap()]));
+    assert_eq!(b_show["memories"], 0, "deleted memory must not arrive live");
+    assert_eq!(b_show["tombstones"], 1, "the deletion intent must arrive");
+    // B also cannot resurrect it.
+    let b_resurrect = json(&ok(&["add-memory", "--dir", b_dir.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "b version", "--at", "1600"]));
+    assert_eq!(b_resurrect["merged"], "Tombstoned");
+    assert_eq!(json(&ok(&["show", "--dir", b_dir.to_str().unwrap()]))["memories"], 0);
+    assert_eq!(json(&ok(&["verify", "--dir", b_dir.to_str().unwrap()]))["ok"], true);
+}

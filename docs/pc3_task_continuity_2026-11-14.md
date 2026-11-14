@@ -561,3 +561,20 @@ The portable-core CI job runs the same script; without Ollama the synthesis step
 deterministic fallback. Timestamps are fixed for reproducibility.
 
 Receipt (local): `agent_os/build/continuity-demo-20261114/receipt.json`.
+
+## Deletion travels as a tombstone (2026-11-14)
+
+`delete-memory` writes a tombstone version (value `None`). The deletion intent crosses nodes and a
+later local or remote write cannot resurrect the memory.
+
+| Check | Result |
+| --- | --- |
+| A deletes `mem-1` | `Tombstoned`; memories 0, tombstones 1 |
+| A re-adds `mem-1` | `Tombstoned`; memories 0 |
+| Export → B import | B memories 0, tombstones 1 |
+| B re-adds `mem-1` | `Tombstoned`; memories 0 |
+| `verify` | ok (`ca6ad6cf…`) |
+
+Only deletion is exposed; there is no undelete, and Android has no delete command yet.
+
+Receipt (local): `agent_os/build/tombstone-20261114/receipt.json`.

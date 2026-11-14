@@ -2611,6 +2611,44 @@ fn command_revoke(args: &Args) -> NodeResult<String> {
     Ok(serde_json::json!({"revoked": peer_id, "at": at, "reason": reason}).to_string())
 }
 
+fn command_delete_memory(args: &Args) -> NodeResult<String> {
+    let mut node = Node::open(Path::new(args.get("dir")?))?;
+    let at = now_millis(args)?;
+    let memory_id = args.get("memory-id")?.to_string();
+    let actor = node.device_id.clone();
+    let versions = node
+        .state
+        .memories
+        .get(&memory_id)
+        .ok_or_else(|| format!("unknown memory: {memory_id}"))?;
+    let counter = versions
+        .iter()
+        .filter_map(|version| version.clock.0.get(&actor).copied())
+        .max()
+        .unwrap_or(0)
+        + 1;
+    let mut clock = BTreeMap::new();
+    clock.insert(actor.clone(), counter);
+    node.state
+        .merge_memory_from_device(
+            &actor,
+            at,
+            &memory_id,
+            &[Version { clock: Clock(clock), value: None }],
+        )
+        .map_err(|error| format!("delete: {error}"))?;
+    node.state.audit.append(format!("deleted-memory:{memory_id}").as_bytes());
+    node.save()?;
+    Ok(serde_json::json!({
+        "memory_id": memory_id,
+        "actor": actor,
+        "counter": counter,
+        "at": at,
+        "tombstoned": node.state.is_tombstoned(&memory_id),
+    })
+    .to_string())
+}
+
 fn command_add_memory(args: &Args) -> NodeResult<String> {
     let mut node = Node::open(Path::new(args.get("dir")?))?;
     let at = now_millis(args)?;
@@ -2746,6 +2784,7 @@ fn run(args: Args) -> NodeResult<String> {
         "trust" => command_trust(&args),
         "revoke" => command_revoke(&args),
         "add-memory" => command_add_memory(&args),
+        "delete-memory" => command_delete_memory(&args),
         "add-task" => command_add_task(&args),
         "task" => command_task(&args),
         "recover" => command_recover(&args),
