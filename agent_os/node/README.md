@@ -30,6 +30,7 @@ traceweave-node merge-state  --dir D --in STATE.bin --from-device ID --signed-at
 traceweave-node serve    --dir D --port P --token T [--require-device true] [--io-timeout-seconds N] [--max-body-bytes N] [--max-connections N] (or --token-env NAME / --token-file PATH / --tokens LIST / --tokens-file PATH (label:token)) [--once true] [--seal-passphrase TEXT]
 traceweave-node sync-url --dir D --url http://127.0.0.1:P --token T (or --token-env NAME / --token-file PATH / --tokens LIST / --tokens-file PATH (label:token)) [--sign-requests true] [--push true] [--check-protocol true] [--expected-device-id ID] [--expected-identity HEX] [--expected-audit-head HEX] [--max-age-ms N] [--pin-file FILE] [--accept-incoming true]
 traceweave-node sync     --dir D --mailbox DIR [--passphrase TEXT] [--watch true --interval-seconds N --max-runs N] [--publish true]
+traceweave-node preview-import --dir D --in FILE [--passphrase TEXT]
 traceweave-node import-signed --dir D --in HANDOFF.twph [--max-age-ms N] [--expected-policies-sha256 HEX] [--expected-device-pubkey HEX]
 traceweave-node import-sealed  --dir D --in HANDOFF.twph --passphrase TEXT [--max-age-ms N] [--expected-policies-sha256 HEX] [--expected-device-pubkey HEX]
 traceweave-node task     --dir D --task ID

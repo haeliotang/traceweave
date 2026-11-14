@@ -4982,3 +4982,24 @@ fn handoff_get_does_not_advance_the_audit_head() {
     let _ = child.kill();
     let _ = child.wait();
 }
+
+// --- preview-import understands signed handoffs and names the signer ---
+
+#[test]
+fn preview_import_reads_a_signed_handoff() {
+    let sandbox = Sandbox::new("preview-signed");
+    let node_dir = sandbox.dir("node");
+    init(&node_dir, "1000");
+    ok(&["trust", "--dir", node_dir.to_str().unwrap(),
+        "--device-id", "android-1", "--device-pubkey", &hex(&fake_device_spki(9)), "--at", "2000"]);
+    let state = portable_state_with_memory("mem-1", "preview signed");
+    let handoff = sandbox.file("handoff.twph");
+    std::fs::write(&handoff, make_signed_handoff(9, 4000, &state)).unwrap();
+    let preview = json(&ok(&["preview-import", "--dir", node_dir.to_str().unwrap(),
+        "--in", handoff.to_str().unwrap()]));
+    assert_eq!(preview["signed"], true);
+    assert_eq!(preview["signed_at"], 4000);
+    assert_eq!(preview["signer_device_id"], "android-1");
+    assert_eq!(preview["memories_new"], serde_json::json!(["mem-1"]));
+    assert_eq!(json(&ok(&["show", "--dir", node_dir.to_str().unwrap()]))["memories"], 0);
+}

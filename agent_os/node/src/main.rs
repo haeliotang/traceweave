@@ -4516,9 +4516,37 @@ fn command_verify_state(args: &Args) -> NodeResult<String> {
 fn command_preview_import(args: &Args) -> NodeResult<String> {
     let node = Node::open_readonly(Path::new(args.get("dir")?))?;
     let bytes = fs::read(args.get("in")?).map_err(|error| format!("read handoff: {error}"))?;
-    let plaintext = decrypt_any(&require_passphrase(args)?, &bytes)?;
-    let incoming = SubstrateState::from_bytes(&plaintext)
-        .map_err(|error| format!("incoming state: {error}"))?;
+    let passphrase = args.optional("passphrase");
+    let signed = bytes.len() >= 5 && &bytes[..5] == HANDOFF_MAGIC;
+    let sealed = bytes.len() >= 5
+        && (&bytes[..5] == SEALED_HANDOFF_MAGIC || &bytes[..5] == SEALED_ARGON2_MAGIC);
+    let (incoming, signed_at, signer_device_id) = if signed || sealed {
+        let (spki, at, state) = if sealed {
+            open_sealed_handoff(&bytes, passphrase.ok_or("sealed handoff needs --passphrase")?)?
+        } else {
+            open_signed_handoff(&bytes)?
+        };
+        let fp = fingerprint(&spki);
+        let signer = node
+            .state
+            .identity
+            .as_ref()
+            .and_then(|book| book.device_for_fingerprint(&fp))
+            .map(|entry| entry.device_id.clone());
+        (
+            SubstrateState::from_bytes(&state).map_err(|error| format!("incoming state: {error}"))?,
+            Some(at),
+            signer,
+        )
+    } else {
+        let plaintext = decrypt_any(passphrase.ok_or("envelope needs --passphrase")?, &bytes)?;
+        (
+            SubstrateState::from_bytes(&plaintext)
+                .map_err(|error| format!("incoming state: {error}"))?,
+            None,
+            None,
+        )
+    };
     let mut new_memories = Vec::new();
     let mut updated_memories = Vec::new();
     let mut tombstones = Vec::new();
@@ -4552,6 +4580,9 @@ fn command_preview_import(args: &Args) -> NodeResult<String> {
     let identity_matches = incoming_root.as_ref().map(|root| root == &local_root).unwrap_or(false);
     Ok(serde_json::json!({
         "from_state_version": incoming.version,
+        "signed": signed || sealed,
+        "signed_at": signed_at,
+        "signer_device_id": signer_device_id,
         "identity_fingerprint": incoming_root.map(|root| hex_encode(&root)),
         "identity_matches": identity_matches,
         "memories_new": new_memories,
