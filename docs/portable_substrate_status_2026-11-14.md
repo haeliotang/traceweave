@@ -19,6 +19,7 @@ Track B, host-side research.
 | order-independent policy merge | done | `contract.rs` |
 | merge symmetry for live/tombstone inputs | done | `merge_is_symmetric_for_its_inputs` |
 | policy true-wins in both directions | done | `policy_true_wins_in_both_directions` |
+| adapter allowlists merge | done | `adapter_allowlists_merge_across_nodes` |
 | audit hash chain | done | `verify` / `audit-verify` |
 | canonical-only reader rejects v1–v4 bytes | done | `version_four_envelopes_migrate_to_version_five` |
 
@@ -26,7 +27,7 @@ Track B, host-side research.
 
 | Item | Status | Evidence |
 | --- | --- | --- |
-| headless node binary | done | `agent_os/node`, 90 tests |
+| headless node binary | done | `agent_os/node`, 91 tests |
 | device key signing (file / Keychain / agent / Secret Service) | done | `key`, `sign-handoff`, `seal-handoff` |
 | encrypted state envelopes (`TWPN1/2`) | done | `export --kdf argon2` |
 | signed / sealed handoffs (`TWPH1/2/3`) | done | `sign-handoff`, `seal-handoff`, `import-*` |
