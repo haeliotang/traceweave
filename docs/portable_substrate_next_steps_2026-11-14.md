@@ -62,8 +62,9 @@ also carries the state audit head observed when it was written.
    [the TRPT/1 draft](transport_protocol_draft_2026-11-14.md).
 4. **Proof 1**: the release gate, unchanged. It needs the second physical Android device; the
    Track B work does not substitute for it.
-5. Smaller follow-ups: pin-file signatures (G9), keep-alive `/protocol` so the check can become
-   default (G8), and a negative `max_age_ms` case in the HTTP demo. Device key rotation is sketched in
+5. Smaller follow-ups: pin-file signatures (G9; design in
+   [the pin-signing plan](pin_file_signing_plan_2026-11-14.md)), keep-alive `/protocol` so the check
+   can become default (G8), and a negative `max_age_ms` case in the HTTP demo. Device key rotation is sketched in
    [the rotation plan](device_key_rotation_plan_2026-11-14.md).
 
 ## Boundaries that should not move
