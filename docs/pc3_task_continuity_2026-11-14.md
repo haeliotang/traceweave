@@ -790,3 +790,17 @@ The seal is signed by the **enrolled device key**; the first version signed with
 was correctly rejected as "not enrolled".
 
 Receipt (local): `agent_os/build/twph3-20261114/receipt.json`.
+
+## Offline envelope verification (2026-11-14)
+
+`verify-state --in F --passphrase P` decrypts and validates a state envelope without applying it.
+
+| Check | Result |
+| --- | --- |
+| State | version 5, memories 1, tombstones 1, tasks 1, audit 4 verified |
+| Signed | false (TWPN is encrypted, not signed) |
+| Wrong passphrase / tampered | REFUSED |
+
+Use sealed/signed handoffs when provenance matters.
+
+Receipt (local): `agent_os/build/verify-state-20261114/receipt.json`.

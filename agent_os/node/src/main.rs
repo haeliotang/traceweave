@@ -2989,6 +2989,33 @@ fn command_export(args: &Args) -> NodeResult<String> {
 }
 
 /// Show what an encrypted state would add, without applying it.
+/// Verify an encrypted state envelope offline without applying it.
+fn command_verify_state(args: &Args) -> NodeResult<String> {
+    let bytes = fs::read(args.get("in")?).map_err(|error| format!("read handoff: {error}"))?;
+    let plaintext = decrypt_any(args.get("passphrase")?, &bytes)?;
+    let state = SubstrateState::from_bytes(&plaintext)
+        .map_err(|error| format!("incoming state: {error}"))?;
+    let live = state
+        .memories
+        .keys()
+        .filter(|id| !state.is_tombstoned(id))
+        .count();
+    Ok(serde_json::json!({
+        "state_version": state.version,
+        "plaintext_sha256": hex_encode(&Sha256::digest(&plaintext)),
+        "memories": live,
+        "tombstones": state.tombstone_count(),
+        "tasks": state.tasks.len(),
+        "grants": state.grants.len(),
+        "policies": state.policies,
+        "audit_entries": state.audit.len(),
+        "audit_verified": state.audit.verify(),
+        "signed": false,
+        "note": "TWPN exports are encrypted but not signed; use sealed/signed handoffs for provenance",
+    })
+    .to_string())
+}
+
 fn command_preview_import(args: &Args) -> NodeResult<String> {
     let node = Node::open(Path::new(args.get("dir")?))?;
     let bytes = fs::read(args.get("in")?).map_err(|error| format!("read handoff: {error}"))?;
@@ -3306,6 +3333,7 @@ fn run(args: Args) -> NodeResult<String> {
         "seal-handoff" => command_seal_handoff(&args),
         "import" => command_import(&args),
         "preview-import" => command_preview_import(&args),
+        "verify-state" => command_verify_state(&args),
         "verify" => command_verify(&args),
         "audit" => command_audit(&args),
         "audit-export" => command_audit_export(&args),

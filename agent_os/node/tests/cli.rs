@@ -3099,3 +3099,44 @@ fn argon2_sealed_handoff_roundtrips() {
     assert!(!success, "wrong passphrase must fail: {output}");
     assert!(output.contains("wrong passphrase"), "unexpected error: {output}");
 }
+
+// --- verify-state checks an envelope offline without applying it ---
+
+#[test]
+fn verify_state_checks_an_envelope_offline() {
+    let sandbox = Sandbox::new("verify-state");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    ok(&["add-memory", "--dir", dir.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "live", "--at", "1100"]);
+    ok(&["add-memory", "--dir", dir.to_str().unwrap(), "--memory-id", "mem-2",
+        "--content", "gone", "--at", "1110"]);
+    ok(&["delete-memory", "--dir", dir.to_str().unwrap(), "--memory-id", "mem-2", "--at", "1120"]);
+    ok(&[
+        "add-task", "--dir", dir.to_str().unwrap(), "--task-id", "task-1",
+        "--goal", "verified task", "--steps", "file.write:note.md", "--at", "1200",
+    ]);
+    let envelope = sandbox.file("state.twpn");
+    ok(&["export", "--dir", dir.to_str().unwrap(), "--out", envelope.to_str().unwrap(),
+        "--passphrase", "verify", "--kdf", "argon2"]);
+    let info = json(&ok(&["verify-state", "--in", envelope.to_str().unwrap(), "--passphrase", "verify"]));
+    assert_eq!(info["state_version"], 5);
+    assert_eq!(info["memories"], 1);
+    assert_eq!(info["tombstones"], 1);
+    assert_eq!(info["tasks"], 1);
+    assert_eq!(info["audit_verified"], true);
+    assert_eq!(info["signed"], false);
+
+    let (success, output) = node(&["verify-state", "--in", envelope.to_str().unwrap(),
+        "--passphrase", "wrong"]);
+    assert!(!success, "wrong passphrase must fail: {output}");
+
+    let mut bytes = std::fs::read(&envelope).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 1;
+    let tampered = sandbox.file("tampered.twpn");
+    std::fs::write(&tampered, bytes).unwrap();
+    let (success, output) = node(&["verify-state", "--in", tampered.to_str().unwrap(),
+        "--passphrase", "verify"]);
+    assert!(!success, "tampered envelope must fail: {output}");
+}
