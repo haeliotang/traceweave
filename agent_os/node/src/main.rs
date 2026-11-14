@@ -78,9 +78,22 @@ impl Args {
 }
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
     let temp = path.with_extension(format!("tmp.{}", std::process::id()));
-    fs::write(&temp, bytes)?;
-    fs::rename(&temp, path)
+    let mut file = fs::File::create(&temp)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    drop(file);
+    fs::rename(&temp, path)?;
+    #[cfg(unix)]
+    {
+        if let Some(parent) = path.parent() {
+            if let Ok(dir) = fs::File::open(parent) {
+                let _ = dir.sync_all();
+            }
+        }
+    }
+    Ok(())
 }
 
 fn hex_encode(bytes: &[u8]) -> String {
@@ -734,9 +747,7 @@ impl Node {
 
     fn save(&self) -> NodeResult<()> {
         let bytes = self.state.canonical_bytes().map_err(|error| format!("encode: {error}"))?;
-        let temp = self.dir.join(format!("state.bin.tmp.{}", std::process::id()));
-        fs::write(&temp, &bytes).map_err(|error| format!("write state: {error}"))?;
-        fs::rename(&temp, self.dir.join("state.bin")).map_err(|error| format!("replace state: {error}"))
+        write_atomic(&self.dir.join("state.bin"), &bytes).map_err(|error| format!("write state: {error}"))
     }
 
     fn fingerprint_hex(&self) -> String {
