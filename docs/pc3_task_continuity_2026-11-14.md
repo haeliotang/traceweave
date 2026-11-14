@@ -1104,3 +1104,19 @@ device-bound token and signed challenge, B pulls and pushes, A revokes B and ref
 It needs a prebuilt `traceweave-node` and uses a demo token/timestamps.
 
 Receipt (local): `agent_os/build/http-demo-20261114/receipt.json`.
+
+## One-command recovery demo (2026-11-14)
+
+`agent_os/scripts/portable_recovery_demo.sh` exercises PC-2: A and B derive the same personal
+identity root from a recovery secret; B recovers A's encrypted backup and revokes A.
+
+| Check | Result |
+| --- | --- |
+| Recover | memories 1, tasks 1, grants 0, devices revoked 1 |
+| Task | `needs_authorization: true` |
+| A's later handoff | REFUSED |
+| `verify` (B) | ok |
+
+History migrates; authority does not. The recovery secret must match to derive the same root.
+
+Receipt (local): `agent_os/build/recovery-demo-20261114/receipt.json`.
