@@ -589,7 +589,7 @@ reconciled on one node travels back.
 | A writes `note.md`, crashes before recording | effect in flight |
 | B imports, sees `effects_needing_reconciliation: [op-1]` | — |
 | B reconciles succeeded + completes step | — |
-| B exports back; A imports | A sees `completed`, no pending effects |
+| B exports back; A imports with `--accept-incoming true` (A still had the in-flight effect) | A sees `completed`, no pending effects |
 | Effect files on A | exactly one `note.md` |
 | `verify` | ok (`3cc33a03…`) |
 

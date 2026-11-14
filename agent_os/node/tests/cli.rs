@@ -2700,7 +2700,7 @@ fn reconciled_task_flows_back_to_the_originating_node() {
         "--passphrase", "two-way"]);
     ok(&["import", "--dir", a_dir.to_str().unwrap(), "--in", second.to_str().unwrap(),
         "--passphrase", "two-way", "--from-device", b_key["device_id"].as_str().unwrap(),
-        "--signed-at", "1700"]);
+        "--signed-at", "1700", "--accept-incoming", "true"]);
     let a_view = json(&ok(&["task", "--dir", a_dir.to_str().unwrap(), "--task", "task-1"]));
     assert_eq!(a_view["status"], "completed", "A must see B's reconciled completion");
     assert_eq!(a_view["effects_needing_reconciliation"].as_array().unwrap().len(), 0);
