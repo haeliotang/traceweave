@@ -62,7 +62,9 @@ PY
   then break; fi
   sleep 0.1
 done
-"$NODE" sync-url --dir "$B" --url "http://127.0.0.1:$PORT" --token "$TOKEN" --sign-requests true --push true >/dev/null
+"$NODE" status --dir "$A" > "$WORK/status.json"
+python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); json.dump({"version":1,"expected_device_id":s["device_id"],"expected_identity":s["identity_fingerprint"],"expected_audit_head":s["audit_head"]}, open(sys.argv[2],"w"))' "$WORK/status.json" "$WORK/pin.json"
+"$NODE" sync-url --dir "$B" --url "http://127.0.0.1:$PORT" --token "$TOKEN" --sign-requests true --push true --pin-file "$WORK/pin.json" >/dev/null
 
 A_MEMORIES="$("$NODE" show --dir "$A" | python3 -c 'import json,sys;print(json.load(sys.stdin)["memories"])')"
 B_MEMORIES="$("$NODE" show --dir "$B" | python3 -c 'import json,sys;print(json.load(sys.stdin)["memories"])')"
@@ -88,7 +90,9 @@ PROBE
   then break; fi
   sleep 0.1
 done
-if "$NODE" sync-url --dir "$B" --url "http://127.0.0.1:$PORT" --token "$TOKEN" --sign-requests true --push true >/dev/null 2>&1; then
+if "$NODE" status --dir "$A" > "$WORK/status.json"
+python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); json.dump({"version":1,"expected_device_id":s["device_id"],"expected_identity":s["identity_fingerprint"],"expected_audit_head":s["audit_head"]}, open(sys.argv[2],"w"))' "$WORK/status.json" "$WORK/pin.json"
+"$NODE" sync-url --dir "$B" --url "http://127.0.0.1:$PORT" --token "$TOKEN" --sign-requests true --push true --pin-file "$WORK/pin.json" >/dev/null 2>&1; then
   echo "FAIL: push from a revoked device succeeded"
   exit 1
 fi
