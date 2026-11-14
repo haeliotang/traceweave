@@ -1,7 +1,9 @@
 # Android TWPH3 plan (G1)
 
-Status: design only. No Android code changes on `main`; the frozen 0.1.5 app keeps PBKDF2. The work
-belongs on `trackb/production-export` and does not change the 0.1.5 database schema.
+Status: design plus a branch implementation. No Android code changes on `main`; the frozen 0.1.5 app
+keeps PBKDF2. The writer lives on `trackb/production-export` (commit `0f06486`) and does not change the
+0.1.5 database schema. It compiles with JDK 17 against `android.jar` + BouncyCastle; it has not been
+packaged into an APK or exercised on the Pixel yet.
 
 ## Goal
 
@@ -47,6 +49,11 @@ Two details that cost time and are easy to get wrong:
   encode the named-curve SPKI by hand (prefix `3059301306072a8648ce3d020106082a8648ce3d030107034200`).
 
 ## Implementation on the branch
+
+Implemented in `agent_os/android/src/com/inceptless/traceweave/Twph3Sealer.java`: the exporter now
+calls `Twph3Sealer.seal(...)` for passphrase exports (magic `TWPH3`, Argon2id + AES-256-GCM, header as
+AAD). `agent_os/scripts/build_android.py` gained `--extra-classpath` (javac) and `--extra-dex` (d8)
+so the packaging step can include the provider jar. The writer compiles cleanly with JDK 17.
 
 1. Add BouncyCastle (`org.bouncycastle:bcprov-jdk18on`) on the Track B branch only and use
    `Argon2BytesGenerator` with `Argon2Parameters.ARGON2_id`, version `0x13`, m=19456, t=2, p=1.
