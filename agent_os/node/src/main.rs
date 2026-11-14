@@ -1837,7 +1837,9 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
             node.device_id
         );
     }
-    if let Some(expected) = args.optional("expected-audit-head") {
+    let expected_head = args.optional("expected-audit-head");
+    let expected_device = args.optional("expected-device-id");
+    if expected_head.is_some() || expected_device.is_some() {
         let mut probe = std::net::TcpStream::connect(host_port).map_err(|error| format!("connect: {error}"))?;
         probe.set_read_timeout(Some(std::time::Duration::from_secs(30))).ok();
         let request = format!("GET /status HTTP/1.1\r\nHost: {host_port}\r\nX-Traceweave-Protocol: {HTTP_PROTOCOL_VERSION}\r\n{auth}Connection: close\r\n\r\n");
@@ -1847,9 +1849,17 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
         let split = response.windows(4).position(|window| window == b"\r\n\r\n").ok_or("bad status response")?;
         let value: serde_json::Value = serde_json::from_slice(&response[split + 4..])
             .map_err(|error| format!("status json: {error}"))?;
-        let actual = value["audit_head"].as_str().unwrap_or("");
-        if !actual.eq_ignore_ascii_case(expected) {
-            return Err(format!("remote audit head mismatch: expected {expected}, got {actual}"));
+        if let Some(expected) = expected_head {
+            let actual = value["audit_head"].as_str().unwrap_or("");
+            if !actual.eq_ignore_ascii_case(expected) {
+                return Err(format!("remote audit head mismatch: expected {expected}, got {actual}"));
+            }
+        }
+        if let Some(expected) = expected_device {
+            let actual = value["device_id"].as_str().unwrap_or("");
+            if actual != expected {
+                return Err(format!("remote device mismatch: expected {expected}, got {actual}"));
+            }
         }
     }
     let mut stream = std::net::TcpStream::connect(host_port).map_err(|error| format!("connect: {error}"))?;

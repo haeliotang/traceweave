@@ -1451,3 +1451,18 @@ Receipt (local): `agent_os/build/remote-head-20261114/receipt.json`.
 Only `/handoff` requests are audited.
 
 Receipt (local): `agent_os/build/readonly-status-20261114/receipt.json`.
+
+## Pinning the remote device id (2026-11-14)
+
+`sync-url --expected-device-id ID` reads `/status` and refuses a different device before importing;
+it composes with `--expected-audit-head`.
+
+| Check | Result |
+| --- | --- |
+| Wrong device id | REFUSED: `remote device mismatch` |
+| Correct device id | 1 memory merged |
+| `verify` | ok (`3cc6c5b8…`) |
+
+The id still comes from `/status`; signature verification remains the authority for the handoff.
+
+Receipt (local): `agent_os/build/remote-device-20261114/receipt.json`.
