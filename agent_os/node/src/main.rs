@@ -1980,9 +1980,17 @@ fn command_sync_url(args: &Args) -> NodeResult<String> {
             return Err("remote does not advertise signed handoffs".to_string());
         }
     }
-    let expected_head = args.optional("expected-audit-head");
-    let expected_device = args.optional("expected-device-id");
-    let expected_identity = args.optional("expected-identity");
+    let pin: Option<serde_json::Value> = match args.optional("pin-file") {
+        Some(path) => {
+            let bytes = fs::read(path).map_err(|error| format!("read pin file: {error}"))?;
+            Some(serde_json::from_slice(&bytes).map_err(|error| format!("pin file: {error}"))?)
+        }
+        None => None,
+    };
+    let pin_str = |key: &str| pin.as_ref().and_then(|value| value[key].as_str());
+    let expected_head = args.optional("expected-audit-head").or_else(|| pin_str("expected_audit_head"));
+    let expected_device = args.optional("expected-device-id").or_else(|| pin_str("expected_device_id"));
+    let expected_identity = args.optional("expected-identity").or_else(|| pin_str("expected_identity"));
     if expected_head.is_some() || expected_device.is_some() || expected_identity.is_some() {
         let mut probe = std::net::TcpStream::connect(host_port).map_err(|error| format!("connect: {error}"))?;
         probe.set_read_timeout(Some(std::time::Duration::from_secs(30))).ok();
