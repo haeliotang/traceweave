@@ -658,3 +658,20 @@ two-way merge ordering).
 | `verify` | ok (`554eed3c…`) |
 
 Receipt (local): `agent_os/build/status-20261114/receipt.json`.
+
+## Recording foreign audit segments (2026-11-14)
+
+`audit-import` verifies a `TWAS1` segment and appends a local audit record naming the foreign device
+fingerprint and head.
+
+| Check | Result |
+| --- | --- |
+| A segment | 1 entry, head `3a986de3…`, 558 bytes |
+| B before | 0 audit entries |
+| B after import | 2 local entries (record + marker), head `cf9212e1…` |
+| Tampered segment | REFUSED |
+| `verify` | ok (`8e740f60…`) |
+
+The local chain records receipt, not the foreign entries; re-importing appends again.
+
+Receipt (local): `agent_os/build/audit-import-20261114/receipt.json`.

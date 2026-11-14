@@ -2840,3 +2840,33 @@ fn task_list_and_status_summarize_state() {
     assert!(status["audit_head"].as_str().unwrap().len() == 64);
     assert!(status["capabilities"].as_u64().unwrap() >= 6);
 }
+
+// --- A verified foreign audit segment is recorded in the local chain ---
+
+#[test]
+fn audit_import_records_a_foreign_segment() {
+    let sandbox = Sandbox::new("audit-import");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&["add-memory", "--dir", a_dir.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "audited", "--at", "1200"]);
+    let segment = sandbox.file("a.twas");
+    ok(&["audit-export", "--dir", a_dir.to_str().unwrap(), "--out", segment.to_str().unwrap()]);
+    let before = json(&ok(&["status", "--dir", b_dir.to_str().unwrap()]))["audit_entries"].as_u64().unwrap();
+    let imported = json(&ok(&["audit-import", "--dir", b_dir.to_str().unwrap(),
+        "--in", segment.to_str().unwrap()]));
+    assert_eq!(imported["entries"], 1);
+    assert_eq!(imported["local_audit_entries"], before + 2);
+    assert_eq!(json(&ok(&["verify", "--dir", b_dir.to_str().unwrap()]))["ok"], true);
+
+    let mut bytes = std::fs::read(&segment).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 1;
+    let tampered = sandbox.file("tampered.twas");
+    std::fs::write(&tampered, bytes).unwrap();
+    let (success, output) = node(&["audit-import", "--dir", b_dir.to_str().unwrap(),
+        "--in", tampered.to_str().unwrap()]);
+    assert!(!success, "tampered segment must fail: {output}");
+}

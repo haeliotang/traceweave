@@ -2907,19 +2907,18 @@ fn command_audit_export(args: &Args) -> NodeResult<String> {
     .to_string())
 }
 
-fn command_audit_verify(args: &Args) -> NodeResult<String> {
-    let bytes = fs::read(args.get("in")?).map_err(|error| format!("read segment: {error}"))?;
+fn parse_audit_segment(bytes: &[u8]) -> NodeResult<(Vec<u8>, serde_json::Value, AuditChain, Vec<u8>)> {
     if bytes.len() < 5 + 4 + 4 + 4 || &bytes[..5] != AUDIT_SEGMENT_MAGIC {
         return Err("not a TWAS1 audit segment".to_string());
     }
     let mut cursor = 5;
-    let spki_len = read_u32(&bytes, &mut cursor)?;
+    let spki_len = read_u32(bytes, &mut cursor)?;
     let spki = bytes.get(cursor..cursor + spki_len).ok_or("truncated spki")?.to_vec();
     cursor += spki_len;
-    let json_len = read_u32(&bytes, &mut cursor)?;
+    let json_len = read_u32(bytes, &mut cursor)?;
     let json = bytes.get(cursor..cursor + json_len).ok_or("truncated segment json")?.to_vec();
     cursor += json_len;
-    let sig_len = read_u32(&bytes, &mut cursor)?;
+    let sig_len = read_u32(bytes, &mut cursor)?;
     let signature = bytes.get(cursor..cursor + sig_len).ok_or("truncated signature")?.to_vec();
     cursor += sig_len;
     if cursor != bytes.len() {
@@ -2945,6 +2944,34 @@ fn command_audit_verify(args: &Args) -> NodeResult<String> {
             hash: decode("hash")?,
         });
     }
+    Ok((spki, value, chain, json))
+}
+
+fn command_audit_import(args: &Args) -> NodeResult<String> {
+    let mut node = Node::open(Path::new(args.get("dir")?))?;
+    let bytes = fs::read(args.get("in")?).map_err(|error| format!("read segment: {error}"))?;
+    let (spki, value, chain, _) = parse_audit_segment(&bytes)?;
+    if !chain.verify() {
+        return Err("audit segment chain does not verify".to_string());
+    }
+    let fingerprint = hex_encode(&fingerprint(&spki));
+    let head = value["head"].as_str().unwrap_or("none");
+    let record = format!("audit-segment:{fingerprint}:{head}");
+    node.state.audit.append(record.as_bytes());
+    node.state.audit.append(b"audit-segment-imported");
+    node.save()?;
+    Ok(serde_json::json!({
+        "device_fingerprint": fingerprint,
+        "entries": chain.len(),
+        "head": head,
+        "local_audit_entries": node.state.audit.len(),
+    })
+    .to_string())
+}
+
+fn command_audit_verify(args: &Args) -> NodeResult<String> {
+    let bytes = fs::read(args.get("in")?).map_err(|error| format!("read segment: {error}"))?;
+    let (spki, value, chain, _) = parse_audit_segment(&bytes)?;
     Ok(serde_json::json!({
         "device_id": value["device_id"],
         "device_fingerprint": hex_encode(&fingerprint(&spki)),
@@ -3052,6 +3079,7 @@ fn run(args: Args) -> NodeResult<String> {
         "audit" => command_audit(&args),
         "audit-export" => command_audit_export(&args),
         "audit-verify" => command_audit_verify(&args),
+        "audit-import" => command_audit_import(&args),
         other => Err(format!("unknown command: {other}")),
     }
 }
