@@ -1108,7 +1108,8 @@ Receipt (local): `agent_os/build/http-demo-20261114/receipt.json`.
 ## One-command recovery demo (2026-11-14)
 
 `agent_os/scripts/portable_recovery_demo.sh` exercises PC-2: A and B derive the same personal
-identity root from a recovery secret; B recovers A's encrypted backup and revokes A.
+identity root from a recovery secret; B recovers A's encrypted backup (and separately a signed and a
+sealed handoff) and revokes A.
 
 | Check | Result |
 | --- | --- |

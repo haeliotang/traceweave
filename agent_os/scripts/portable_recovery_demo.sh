@@ -62,3 +62,36 @@ if "$NODE" import-signed --dir "$B" --in "$WORK/a.twph" >/dev/null 2>&1; then
 fi
 "$NODE" verify --dir "$B" >/dev/null
 echo "== PASS: history migrated, grants dropped, A revoked"
+
+handoff_case() {
+  local name="$1" sealed="$2" base="$WORK/handoff-$1"
+  local ha="$base/a" hb="$base/b"
+  "$NODE" init --dir "$ha" --at 5000 --recovery-secret "$SECRET" >/dev/null
+  "$NODE" add-memory --dir "$ha" --memory-id mem-1 --content "history via $name" --at 5100 >/dev/null
+  local handoff="$base/a.twph"
+  if [[ "$sealed" == "true" ]]; then
+    handoff="$base/a.twph3"
+    "$NODE" seal-handoff --dir "$ha" --out "$handoff" --passphrase "$PASS" --at 5200 >/dev/null
+  else
+    "$NODE" sign-handoff --dir "$ha" --out "$handoff" --at 5200 >/dev/null
+  fi
+  "$NODE" init --dir "$hb" --at 6000 --recovery-secret "$SECRET" >/dev/null
+  local recovered
+  if [[ "$sealed" == "true" ]]; then
+    recovered="$("$NODE" recover --dir "$hb" --in "$handoff" --passphrase "$PASS" --revoke-others true --at 7000)"
+  else
+    recovered="$("$NODE" recover --dir "$hb" --in "$handoff" --revoke-others true --at 7000)"
+  fi
+  python3 - "$recovered" <<'JSON'
+import json, sys
+value = json.loads(sys.argv[1])
+assert value["memories"] == 1, value
+assert value["devices_revoked"] == 1, value
+JSON
+}
+
+echo "== recovery from a signed handoff"
+handoff_case signed false
+echo "== recovery from a sealed handoff"
+handoff_case sealed true
+echo "== PASS: envelope and handoff recovery"
