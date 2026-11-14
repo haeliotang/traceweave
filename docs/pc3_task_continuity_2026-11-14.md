@@ -773,3 +773,20 @@ lists them.
 `policy-history.json` is local, not canonical state; the audit chain stores only the hashed event.
 
 Receipt (local): `agent_os/build/policy-history-20261114/receipt.json`.
+
+## TWPH3 sealed handoffs (2026-11-14)
+
+`seal-handoff` produces a `TWPH3` envelope: same signed-state framing as `TWPH2`, but Argon2id
+(m=19456, t=2, p=1) instead of PBKDF2 600k. `import-sealed` accepts both and picks the KDF by magic.
+
+| Check | Result |
+| --- | --- |
+| Seal | 1698 B, magic `TWPH3`, state sha256 `b4a2e842…` |
+| Import | 1 memory merged |
+| Wrong passphrase | REFUSED |
+| `verify` | ok (`10463884…`) |
+
+The seal is signed by the **enrolled device key**; the first version signed with the identity key and
+was correctly rejected as "not enrolled".
+
+Receipt (local): `agent_os/build/twph3-20261114/receipt.json`.

@@ -3063,3 +3063,39 @@ fn policy_history_records_changes() {
     let shown = json(&ok(&["policy-show", "--dir", dir.to_str().unwrap()]));
     assert_eq!(shown["policies"]["strict_synthesis"], true);
 }
+
+// --- TWPH3 sealed handoffs use Argon2id and are accepted alongside TWPH2 ---
+
+#[test]
+fn argon2_sealed_handoff_roundtrips() {
+    let sandbox = Sandbox::new("twph3");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&["add-memory", "--dir", a_dir.to_str().unwrap(), "--memory-id", "mem-1",
+        "--content", "argon2 sealed", "--at", "1200"]);
+    let a_key = key(&a_dir);
+    ok(&[
+        "trust", "--dir", b_dir.to_str().unwrap(),
+        "--device-id", a_key["device_id"].as_str().unwrap(),
+        "--device-pubkey", a_key["device_pubkey"].as_str().unwrap(), "--at", "1300",
+    ]);
+    let sealed = sandbox.file("a.twph3");
+    let exported = json(&ok(&["seal-handoff", "--dir", a_dir.to_str().unwrap(),
+        "--out", sealed.to_str().unwrap(), "--passphrase", "argon2-pass", "--at", "1400"]));
+    assert_eq!(exported["magic"], "TWPH3");
+    let bytes = std::fs::read(&sealed).unwrap();
+    assert_eq!(&bytes[..5], b"TWPH3");
+    let imported = json(&ok(&[
+        "import-sealed", "--dir", b_dir.to_str().unwrap(), "--in", sealed.to_str().unwrap(),
+        "--passphrase", "argon2-pass",
+    ]));
+    assert_eq!(imported["memories_merged"], 1);
+    let (success, output) = node(&[
+        "import-sealed", "--dir", b_dir.to_str().unwrap(), "--in", sealed.to_str().unwrap(),
+        "--passphrase", "wrong",
+    ]);
+    assert!(!success, "wrong passphrase must fail: {output}");
+    assert!(output.contains("wrong passphrase"), "unexpected error: {output}");
+}

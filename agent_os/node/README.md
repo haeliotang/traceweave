@@ -83,7 +83,8 @@ shows its open steps on the receiving node. `import-signed`/`import-sealed` merg
 covered by `sealed_handoff_carries_resumable_task_steps`.
 
 State envelopes are versioned by magic: `TWPN1` uses PBKDF2-HMAC-SHA256 (100k), `TWPN2` uses
-Argon2id (m=19456 KiB, t=2, p=1). `export --kdf argon2` writes TWPN2 and `import` auto-detects
+Argon2id (m=19456 KiB, t=2, p=1). Sealed handoffs are `TWPH2` (PBKDF2 600k) or `TWPH3`
+(Argon2id) and `import-sealed` accepts both. `export --kdf argon2` writes TWPN2 and `import` auto-detects
 either; Android `TWPH2` handoffs still use PBKDF2.
 
 `import-signed` verifies a `TWPH1` handoff: a device-signed canonical state resolved by

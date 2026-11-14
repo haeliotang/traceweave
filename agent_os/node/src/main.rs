@@ -297,6 +297,7 @@ const KEYCHAIN_DEVICE: &str = "traceweave-device";
 
 const HANDOFF_MAGIC: &[u8; 5] = b"TWPH1";
 const SEALED_HANDOFF_MAGIC: &[u8; 5] = b"TWPH2";
+const SEALED_ARGON2_MAGIC: &[u8; 5] = b"TWPH3";
 const HANDOFF_DOMAIN: &[u8] = b"traceweave-portable-handoff-v1";
 
 const ARCHIVE_MAGIC: &[u8; 4] = b"TAOS";
@@ -968,12 +969,61 @@ fn command_recover(args: &Args) -> NodeResult<String> {
 /// Encrypted, device-signed handoff: `TWPH2 | signed_at | spki | sig | salt | nonce | ct`.
 /// The DER signature covers `domain || signed_at || state`; the state itself is encrypted with
 /// PBKDF2-HMAC-SHA256 (600k, the archive KDF) + AES-256-GCM, and the header is the AAD.
+fn command_seal_handoff(args: &Args) -> NodeResult<String> {
+    let node = Node::open(Path::new(args.get("dir")?))?;
+    let out = PathBuf::from(args.get("out")?);
+    let passphrase = args.get("passphrase")?.to_string();
+    let at = now_millis(args)?;
+    let state = node.state.canonical_bytes().map_err(|error| format!("encode: {error}"))?;
+    let mut message = Vec::with_capacity(HANDOFF_DOMAIN.len() + 8 + state.len());
+    message.extend_from_slice(HANDOFF_DOMAIN);
+    message.extend_from_slice(&at.to_be_bytes());
+    message.extend_from_slice(&state);
+    // The handoff is signed by the enrolled device key (the identity key is not a device entry).
+    let signature = node.device.sign(&message)?;
+    let spki = node.device.public_der();
+    let salt = random_bytes::<SALT_LEN>()?;
+    let nonce = random_bytes::<NONCE_LEN>()?;
+    let mut header = Vec::new();
+    header.extend_from_slice(SEALED_ARGON2_MAGIC);
+    header.extend_from_slice(&at.to_be_bytes());
+    header.extend_from_slice(&(spki.len() as u32).to_be_bytes());
+    header.extend_from_slice(&spki);
+    header.extend_from_slice(&(signature.len() as u32).to_be_bytes());
+    header.extend_from_slice(&signature);
+    header.extend_from_slice(&(SALT_LEN as u16).to_be_bytes());
+    header.extend_from_slice(&salt);
+    header.extend_from_slice(&(NONCE_LEN as u16).to_be_bytes());
+    header.extend_from_slice(&nonce);
+    let key = argon2_key(&passphrase, &salt)?;
+    let cipher = Aes256Gcm::new_from_slice(&key).map_err(|_| "cipher init".to_string())?;
+    let ciphertext = cipher
+        .encrypt(Nonce::from_slice(&nonce), Payload { msg: &state, aad: &header })
+        .map_err(|_| "encryption failed".to_string())?;
+    let mut envelope = header;
+    envelope.extend_from_slice(&(ciphertext.len() as u32).to_be_bytes());
+    envelope.extend_from_slice(&ciphertext);
+    fs::write(&out, &envelope).map_err(|error| format!("write {}: {error}", out.display()))?;
+    Ok(serde_json::json!({
+        "out": out.display().to_string(),
+        "bytes": envelope.len(),
+        "kdf": "argon2id",
+        "magic": "TWPH3",
+        "signed_at": at,
+        "state_sha256": hex_encode(&Sha256::digest(&state)),
+    })
+    .to_string())
+}
+
 fn command_import_sealed(args: &Args) -> NodeResult<String> {
     let mut node = Node::open(Path::new(args.get("dir")?))?;
     let bytes = fs::read(args.get("in")?).map_err(|error| format!("read sealed handoff: {error}"))?;
-    if bytes.len() < 5 + 8 + 4 + 4 + 2 + 2 + 4 || &bytes[..5] != SEALED_HANDOFF_MAGIC {
-        return Err("not a TWPH2 sealed handoff".to_string());
+    if bytes.len() < 5 + 8 + 4 + 4 + 2 + 2 + 4
+        || (&bytes[..5] != SEALED_HANDOFF_MAGIC && &bytes[..5] != SEALED_ARGON2_MAGIC)
+    {
+        return Err("not a TWPH2/TWPH3 sealed handoff".to_string());
     }
+    let argon2_sealed = &bytes[..5] == SEALED_ARGON2_MAGIC;
     let mut cursor = 5;
     let signed_at = i64::from_be_bytes(
         bytes.get(cursor..cursor + 8).ok_or("truncated signed_at")?.try_into().map_err(|_| "truncated")?,
@@ -1002,8 +1052,13 @@ fn command_import_sealed(args: &Args) -> NodeResult<String> {
         return Err("unexpected sealed handoff parameters".to_string());
     }
 
-    let mut key = [0u8; 32];
-    pbkdf2::pbkdf2_hmac::<Sha256>(args.get("passphrase")?.as_bytes(), &salt, ARCHIVE_ITERATIONS, &mut key);
+    let key: [u8; 32] = if argon2_sealed {
+        argon2_key(args.get("passphrase")?, &salt)?
+    } else {
+        let mut key = [0u8; 32];
+        pbkdf2::pbkdf2_hmac::<Sha256>(args.get("passphrase")?.as_bytes(), &salt, ARCHIVE_ITERATIONS, &mut key);
+        key
+    };
     let cipher = Aes256Gcm::new_from_slice(&key).map_err(|_| "cipher init".to_string())?;
     let state = cipher
         .decrypt(Nonce::from_slice(&nonce), Payload { msg: ciphertext, aad: &header })
@@ -3248,6 +3303,7 @@ fn run(args: Args) -> NodeResult<String> {
         "merge-state" => command_merge_state(&args),
         "import-signed" => command_import_signed(&args),
         "import-sealed" => command_import_sealed(&args),
+        "seal-handoff" => command_seal_handoff(&args),
         "import" => command_import(&args),
         "preview-import" => command_preview_import(&args),
         "verify" => command_verify(&args),
