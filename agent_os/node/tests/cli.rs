@@ -2877,3 +2877,63 @@ fn audit_import_records_a_foreign_segment() {
         "--in", tampered.to_str().unwrap()]);
     assert!(!success, "tampered segment must fail: {output}");
 }
+
+// --- An import refuses to overwrite a task with unresolved local effects ---
+
+#[test]
+fn import_refuses_to_overwrite_unresolved_local_effects() {
+    let sandbox = Sandbox::new("conflict");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    ok(&[
+        "add-task", "--dir", a_dir.to_str().unwrap(), "--task-id", "task-1",
+        "--goal", "write a note", "--steps", "file.write:note.md", "--at", "1200",
+    ]);
+    ok(&[
+        "authorize", "--dir", a_dir.to_str().unwrap(), "--task", "task-1",
+        "--capability", "file.write", "--scope", "note.md", "--ttl-ms", "600000", "--at", "1300",
+    ]);
+    let (success, _) = node(&[
+        "effect-execute", "--dir", a_dir.to_str().unwrap(), "--task", "task-1",
+        "--operation", "op-1", "--capability", "file.write", "--scope", "note.md",
+        "--content", "hello", "--crash-after-write", "true", "--at", "1400",
+    ]);
+    assert!(!success);
+    let a_key = key(&a_dir);
+    ok(&[
+        "trust", "--dir", b_dir.to_str().unwrap(),
+        "--device-id", a_key["device_id"].as_str().unwrap(),
+        "--device-pubkey", a_key["device_pubkey"].as_str().unwrap(), "--at", "1500",
+    ]);
+    let first = sandbox.file("a.twpn");
+    ok(&["export", "--dir", a_dir.to_str().unwrap(), "--out", first.to_str().unwrap(), "--passphrase", "conflict"]);
+    ok(&["import", "--dir", b_dir.to_str().unwrap(), "--in", first.to_str().unwrap(),
+        "--passphrase", "conflict", "--from-device", a_key["device_id"].as_str().unwrap(),
+        "--signed-at", "1400"]);
+    ok(&["reconcile-effect", "--dir", b_dir.to_str().unwrap(), "--task", "task-1",
+        "--operation", "op-1", "--outcome", "succeeded", "--at", "1600"]);
+    ok(&["complete-step", "--dir", b_dir.to_str().unwrap(), "--task", "task-1", "--index", "0", "--at", "1700"]);
+
+    let b_key = key(&b_dir);
+    ok(&[
+        "trust", "--dir", a_dir.to_str().unwrap(),
+        "--device-id", b_key["device_id"].as_str().unwrap(),
+        "--device-pubkey", b_key["device_pubkey"].as_str().unwrap(), "--at", "1800",
+    ]);
+    let second = sandbox.file("b.twpn");
+    ok(&["export", "--dir", b_dir.to_str().unwrap(), "--out", second.to_str().unwrap(), "--passphrase", "conflict"]);
+    let (success, output) = node(&[
+        "import", "--dir", a_dir.to_str().unwrap(), "--in", second.to_str().unwrap(),
+        "--passphrase", "conflict", "--from-device", b_key["device_id"].as_str().unwrap(),
+        "--signed-at", "1700",
+    ]);
+    assert!(!success, "unresolved effects must block the overwrite: {output}");
+    assert!(output.contains("unresolved local effects"), "unexpected error: {output}");
+
+    ok(&["import", "--dir", a_dir.to_str().unwrap(), "--in", second.to_str().unwrap(),
+        "--passphrase", "conflict", "--from-device", b_key["device_id"].as_str().unwrap(),
+        "--signed-at", "1700", "--accept-incoming", "true"]);
+    assert_eq!(json(&ok(&["task", "--dir", a_dir.to_str().unwrap(), "--task", "task-1"]))["status"], "completed");
+}

@@ -691,3 +691,19 @@ same segment again returns `already_imported: true` without touching the chain.
 Dedup keys on `(fingerprint, head)`; the index is a local file, not canonical state.
 
 Receipt (local): `agent_os/build/audit-dedup-20261114/receipt.json`.
+
+## Refusing to overwrite unresolved tasks (2026-11-14)
+
+Before replacing a local task with a newer incoming checkpoint, `merge_incoming` checks whether the
+local task has effects that still need reconciliation.
+
+| Check | Result |
+| --- | --- |
+| Import without `--accept-incoming` | REFUSED: `task task-1 has unresolved local effects ["op-1"]…` |
+| Import with `--accept-incoming true` | task replaced, `completed` |
+| `verify` | ok (`fb0c1787…`) |
+
+This is a safety gate, not a full three-way merge: accepting discards the local checkpoint, and only
+unreconciled effects block the import.
+
+Receipt (local): `agent_os/build/conflict-20261114/receipt.json`.

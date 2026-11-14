@@ -424,6 +424,7 @@ fn merge_incoming(
     incoming: &SubstrateState,
     from_device: &str,
     signed_at: i64,
+    accept_incoming: bool,
 ) -> NodeResult<(usize, usize, usize)> {
     let identity_book = node.state.identity.clone();
     if let Some(book) = identity_book {
@@ -447,6 +448,17 @@ fn merge_incoming(
             .map(|local| checkpoint.updated_at > local.updated_at)
             .unwrap_or(true);
         if newer {
+            if !accept_incoming {
+                if let Some(local) = node.state.tasks.get(task_id) {
+                    let pending = local.resume_view().effects_needing_reconciliation;
+                    if !pending.is_empty() {
+                        return Err(format!(
+                            "task {task_id} has unresolved local effects {:?}; resolve them or pass --accept-incoming true",
+                            pending
+                        ));
+                    }
+                }
+            }
             // Authority never travels with the checkpoint: the receiving device must authorize
             // again, even if the sender had already done so.
             let mut local = checkpoint.clone();
@@ -970,7 +982,7 @@ fn command_import_sealed(args: &Args) -> NodeResult<String> {
     ensure_handoff_device_active(identity_book.as_ref(), &device_id, signed_at)?;
     let incoming = SubstrateState::from_bytes(&state)
         .map_err(|error| format!("incoming state: {error}"))?;
-    let (memories, tasks, dropped) = merge_incoming(&mut node, &incoming, &device_id, signed_at)?;
+    let (memories, tasks, dropped) = merge_incoming(&mut node, &incoming, &device_id, signed_at, args.optional("accept-incoming") == Some("true"))?;
     node.save()?;
     Ok(serde_json::json!({
         "device_id": device_id,
@@ -2549,7 +2561,7 @@ fn command_merge_state(args: &Args) -> NodeResult<String> {
     let bytes = fs::read(args.get("in")?).map_err(|error| format!("read state: {error}"))?;
     let incoming = SubstrateState::from_bytes(&bytes).map_err(|error| format!("incoming: {error}"))?;
     let from = args.get("from-device")?.to_string();
-    let (memories, tasks, dropped) = merge_incoming(&mut node, &incoming, &from, signed_at)?;
+    let (memories, tasks, dropped) = merge_incoming(&mut node, &incoming, &from, signed_at, args.optional("accept-incoming") == Some("true"))?;
     node.save()?;
     Ok(serde_json::json!({
         "from_device": from,
@@ -2611,7 +2623,7 @@ fn command_import_signed(args: &Args) -> NodeResult<String> {
 
     let incoming = SubstrateState::from_bytes(&state_bytes)
         .map_err(|error| format!("incoming state: {error}"))?;
-    let (memories, tasks, dropped) = merge_incoming(&mut node, &incoming, &device_id, signed_at)?;
+    let (memories, tasks, dropped) = merge_incoming(&mut node, &incoming, &device_id, signed_at, args.optional("accept-incoming") == Some("true"))?;
     node.save()?;
     Ok(serde_json::json!({
         "device_id": device_id,
@@ -2845,7 +2857,7 @@ fn command_import(args: &Args) -> NodeResult<String> {
     let envelope = fs::read(&input).map_err(|error| format!("read {}: {error}", input.display()))?;
     let plaintext = decrypt_any(&passphrase, &envelope)?;
     let incoming = SubstrateState::from_bytes(&plaintext).map_err(|error| format!("incoming state: {error}"))?;
-    let (memories, tasks, dropped_grants) = merge_incoming(&mut node, &incoming, &from_device, signed_at)?;
+    let (memories, tasks, dropped_grants) = merge_incoming(&mut node, &incoming, &from_device, signed_at, args.optional("accept-incoming") == Some("true"))?;
     node.save()?;
     Ok(serde_json::json!({
         "from_device": from_device,
