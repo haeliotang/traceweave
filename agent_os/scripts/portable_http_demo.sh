@@ -69,6 +69,16 @@ if "$NODE" sync-url --dir "$B" --url "http://127.0.0.1:$PORT" --token "$TOKEN" -
   echo "FAIL: a wrong identity pin was accepted"
   exit 1
 fi
+python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); s["expected_audit_head"]="0"*64; json.dump(s, open(sys.argv[2],"w"))' "$WORK/pin.json" "$WORK/bad-head.json"
+if "$NODE" sync-url --dir "$B" --url "http://127.0.0.1:$PORT" --token "$TOKEN" --sign-requests true --push true --pin-file "$WORK/bad-head.json" >/dev/null 2>&1; then
+  echo "FAIL: a wrong audit-head pin was accepted"
+  exit 1
+fi
+python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); s["expected_device_id"]="node-0000000000000000"; json.dump(s, open(sys.argv[2],"w"))' "$WORK/pin.json" "$WORK/bad-device.json"
+if "$NODE" sync-url --dir "$B" --url "http://127.0.0.1:$PORT" --token "$TOKEN" --sign-requests true --push true --pin-file "$WORK/bad-device.json" >/dev/null 2>&1; then
+  echo "FAIL: a wrong device pin was accepted"
+  exit 1
+fi
 "$NODE" sync-url --dir "$B" --url "http://127.0.0.1:$PORT" --token "$TOKEN" --sign-requests true --push true --pin-file "$WORK/pin.json" >/dev/null
 
 A_MEMORIES="$("$NODE" show --dir "$A" | python3 -c 'import json,sys;print(json.load(sys.stdin)["memories"])')"
