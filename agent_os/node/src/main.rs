@@ -2851,6 +2851,9 @@ fn command_effect_execute(args: &Args) -> NodeResult<String> {
         return Err(format!("refusing to overwrite an existing effect file: {}", path.display()));
     }
     fs::write(&path, &content).map_err(|error| format!("write effect: {error}"))?;
+    if let Ok(file) = fs::OpenOptions::new().read(true).write(true).open(&path) {
+        let _ = file.sync_all();
+    }
     let digest = hex_encode(&Sha256::digest(&content));
 
     if args.optional("crash-after-write") == Some("true") {
