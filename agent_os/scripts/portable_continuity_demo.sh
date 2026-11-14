@@ -37,6 +37,13 @@ A_ID="$(python3 -c 'import json,sys;print(json.loads(sys.argv[1])["device_id"])'
 A_SPKI="$(python3 -c 'import json,sys;print(json.loads(sys.argv[1])["device_pubkey"])' "$A_KEY")"
 "$NODE" trust --dir "$B" --device-id "$A_ID" --device-pubkey "$A_SPKI" --at 1400 >/dev/null
 
+echo "== an expired signed handoff is refused"
+"$NODE" sign-handoff --dir "$A" --out "$WORK/expired.twph" --at 1000 >/dev/null
+if "$NODE" import-signed --dir "$B" --in "$WORK/expired.twph" --max-age-ms 1000 >/dev/null 2>&1; then
+  echo "FAIL: an expired handoff was accepted"
+  exit 1
+fi
+
 echo "== encrypted handoff (Argon2id)"
 "$NODE" export --dir "$A" --out "$WORK/handoff.twpn" --passphrase "$PASS" --kdf argon2
 "$NODE" import --dir "$B" --in "$WORK/handoff.twpn" --passphrase "$PASS" \
