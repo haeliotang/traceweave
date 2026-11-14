@@ -41,7 +41,9 @@ also carries the state audit head observed when it was written.
 ## Next bounded pieces
 
 1. **Android TWPH3** (G1): port Argon2id sealing to the Android exporter without touching the
-   frozen 0.1.5 database schema. This is the largest remaining parity gap.
+   frozen 0.1.5 database schema. The wire format, provider choice, test plan and rollout are in
+   [the Android TWPH3 plan](android_twph3_plan_2026-11-14.md). This is the largest remaining parity
+   gap.
 2. **Android conflict and policy export** (G2): emit canonical conflict records and allowlist
    policies so Android-originated states round-trip without lossy conversion.
 3. **Transport hardening design** (G3): a written threat model for a non-loopback link before any
