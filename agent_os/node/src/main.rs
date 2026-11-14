@@ -1732,22 +1732,40 @@ fn handle_http_connection(
                 }
             }
         }
-        ("GET", "/status") => {
+        ("GET", p) if p == "/status" || p.starts_with("/status?") => {
             let _guard = node_lock.lock().map_err(|_| "node lock poisoned".to_string())?;
             let node = Node::open_unlocked(&cfg.dir)?;
-            let audit_head = node
-                .state
-                .audit
-                .entries()
-                .last()
-                .map(|entry| hex_encode(&entry.hash));
-            let value = serde_json::json!({
-                "device_id": node.device_id,
-                "memories": node.state.memories.len(),
-                "tasks": node.state.tasks.len(),
-                "state_version": node.state.version,
-                "audit_head": audit_head,
-            });
+            let (open_steps, retryable_effects, effects_needing_reconciliation, pending_tasks) =
+                pending_summary(&node.state);
+            let pending_only = p.contains("pending_only=1");
+            let value = if pending_only {
+                serde_json::json!({
+                    "pending_only": true,
+                    "state_version": node.state.version,
+                    "open_steps": open_steps,
+                    "retryable_effects": retryable_effects,
+                    "effects_needing_reconciliation": effects_needing_reconciliation,
+                    "pending_tasks": pending_tasks,
+                })
+            } else {
+                let audit_head = node
+                    .state
+                    .audit
+                    .entries()
+                    .last()
+                    .map(|entry| hex_encode(&entry.hash));
+                serde_json::json!({
+                    "device_id": node.device_id,
+                    "memories": node.state.memories.len(),
+                    "tasks": node.state.tasks.len(),
+                    "state_version": node.state.version,
+                    "audit_head": audit_head,
+                    "open_steps": open_steps,
+                    "retryable_effects": retryable_effects,
+                    "effects_needing_reconciliation": effects_needing_reconciliation,
+                    "pending_tasks": pending_tasks,
+                })
+            };
             let _ = http_write_response(&mut stream, "200 OK", "application/json", value.to_string().as_bytes());
         }
         _ => {
@@ -2144,6 +2162,38 @@ fn command_task_list(args: &Args) -> NodeResult<String> {
         })
         .collect();
     Ok(serde_json::json!({"tasks": tasks, "count": tasks.len()}).to_string())
+}
+
+fn pending_summary(
+    state: &SubstrateState,
+) -> (usize, usize, usize, Vec<serde_json::Value>) {
+    let mut open_steps = 0usize;
+    let mut retryable_effects = 0usize;
+    let mut effects_needing_reconciliation = 0usize;
+    let mut pending_tasks = Vec::new();
+    for (task_id, task) in &state.tasks {
+        let view = task.resume_view();
+        open_steps += view.open_steps.len();
+        retryable_effects += view.retryable_effects.len();
+        effects_needing_reconciliation += view.effects_needing_reconciliation.len();
+        if !view.open_steps.is_empty()
+            || !view.retryable_effects.is_empty()
+            || !view.effects_needing_reconciliation.is_empty()
+        {
+            pending_tasks.push(serde_json::json!({
+                "task_id": task_id,
+                "open_steps": view.open_steps,
+                "retryable_effects": view.retryable_effects,
+                "effects_needing_reconciliation": view.effects_needing_reconciliation,
+            }));
+        }
+    }
+    (
+        open_steps,
+        retryable_effects,
+        effects_needing_reconciliation,
+        pending_tasks,
+    )
 }
 
 fn command_status(args: &Args) -> NodeResult<String> {

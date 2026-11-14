@@ -4463,3 +4463,40 @@ fn status_counts_effects_needing_reconciliation() {
     assert_eq!(compact["pending_tasks"][0]["task_id"], "task-1");
     assert!(compact.get("memories").is_none());
 }
+
+// --- /status?pending_only=1 returns the compact reconciliation view ---
+
+#[test]
+fn serve_status_supports_pending_only() {
+    use std::io::{Read, Write};
+    let sandbox = Sandbox::new("serve-pending");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    ok(&["add-task", "--dir", dir.to_str().unwrap(), "--task-id", "task-1",
+        "--goal", "effect", "--steps", "file.write:note.md", "--at", "1100"]);
+    ok(&["authorize", "--dir", dir.to_str().unwrap(), "--task", "task-1",
+        "--capability", "file.write", "--scope", "note.md", "--at", "1200"]);
+    let _ = node(&["effect-execute", "--dir", dir.to_str().unwrap(),
+        "--task", "task-1", "--operation", "write-note", "--capability", "file.write",
+        "--scope", "note.md", "--content", "x", "--crash-after-write", "true", "--at", "1300"]);
+    let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
+        .args(["serve", "--dir", dir.to_str().unwrap(), "--port", &port.to_string(),
+            "--tokens", "client:token-pending-123456"])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream.write_all(b"GET /status?pending_only=1 HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer token-pending-123456\r\nConnection: close\r\n\r\n").unwrap();
+    let mut response = Vec::new();
+    stream.read_to_end(&mut response).unwrap();
+    let split = response.windows(4).position(|window| window == b"\r\n\r\n").unwrap();
+    let value: serde_json::Value = serde_json::from_slice(&response[split + 4..]).unwrap();
+    assert_eq!(value["pending_only"], true);
+    assert_eq!(value["pending_tasks"][0]["task_id"], "task-1");
+    assert_eq!(value["effects_needing_reconciliation"], 1);
+    let _ = child.kill();
+    let _ = child.wait();
+}
