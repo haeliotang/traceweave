@@ -6,7 +6,9 @@ Traceweave takes delivery of the bytes unchanged and can verify them. Traceweave
 verifier of its own; it embeds the Hyphaweave H1 Rust verifier.
 
 Rulings applied: F1 甲, F2 甲, F3 乙 (founder, 2026-11-15); F4 甲, F5 (invalid 甲, unverifiable 乙),
-F6 (甲, 甲, 甲), F7 甲, F8 甲 as recommended (may be overturned); F9 out of scope.
+F6 (甲, 甲, 甲), F7 甲, F8 甲 as recommended (may be overturned); F9 out of scope. Revision 1
+(decision 2026-11-15 #12, K1–K4) narrows F5 乙, fixes the root `readable` entry and the
+`lstat`/`open` race, and binds the audit payload to the report.
 
 ## 1. Where it lives (F1 甲)
 
@@ -14,9 +16,12 @@ F6 (甲, 甲, 甲), F7 甲, F8 甲 as recommended (may be overturned); F9 out of
   `AGPL-3.0-or-later` (it exists so Traceweave can run; the contract is Hyphaweave's and is
   already Apache-2.0). No Android, JNI, SQLite, transport, async runtime or network dependency;
   `#![forbid(unsafe_code)]`; `std::net` is not used.
-- `agent_os/node/src/weave.rs` — the node's `weave-*` commands. `main.rs` changes by six lines
-  (`mod weave;` and a dispatch before the existing command table) so the commands can print a
-  JSON result **and** exit non-zero.
+- `agent_os/node/src/weave.rs` — the node's `weave-*` commands. `main.rs` changes by ten added
+  and two removed lines: `mod weave;`, and a dispatch before the existing command table so the
+  commands can print a JSON result **and** exit non-zero; plus one unrelated line in the
+  existing `hex_decode` (`text.len() % 2 != 0` becomes `!text.len().is_multiple_of(2)`),
+  because raising `rust-version` to 1.87 makes clippy's `manual_is_multiple_of` fire there and
+  the node's warning count must not grow.
 - Track A (Android app) is untouched; the crate is only `cargo check`ed for
   `aarch64-linux-android`. A later Android host supplies its own storage port and a JNI shell.
 
@@ -39,6 +44,9 @@ F6 (甲, 甲, 甲), F7 甲, F8 甲 as recommended (may be overturned); F9 out of
 - `HYPHAWEAVE_REV` (`src/lib.rs`) is the commit Traceweave records in every metadata file and
   in every report path, because H1's report says only `verifier.version = "0.1.0"`.
   `tests/pin.rs` asserts it equals the commit in `Cargo.lock` and in `Cargo.toml`.
+- Besides H1 and `serde_json`, the crate depends (Unix only) on `libc` for the open flags and on
+  `nix` (features `fs` only) for a safe `fcntl`, so that the FIFO-proof open (§3) needs no
+  `unsafe`. Both are pure Rust (no `cc`, no `*-sys`); `libc` was already in H1's tree.
 - `rust-version`: H1 declares 1.87, so the crate and the node now declare 1.87 (the node said
   1.85; `agent_os/portable` keeps 1.85, it does not depend on H1).
 - `scripts/check_features.sh` (CI) asserts with `cargo tree -e features -i hyphaweave-verify`
@@ -58,14 +66,32 @@ F6 (甲, 甲, 甲), F7 甲, F8 甲 as recommended (may be overturned); F9 out of
   (`readable/` included). It is never extracted.
 - **Directory form**: the tree is read once into memory by `intake::read_directory`
   (`src/intake.rs`): ordinary files and directories only; a symbolic link anywhere (including the
-  root), a FIFO, socket or device, or a non-UTF-8 name is a usage error naming the path; a FIFO
-  is never opened. Reads are bounded and checked against the `lstat` identity (device + inode)
-  of the opened file. The bytes are written into the staging directory as `original/…`, empty
+  root), a FIFO, socket or device, or a non-UTF-8 name is a usage error naming the path. Every
+  file (and the zip, and a `weave-trust` declaration: the three share `open_checked`) is opened
+  with `O_NONBLOCK | O_NOFOLLOW`; `fstat` must then show a regular file with the device and
+  inode `lstat` saw, and only then is `O_NONBLOCK` cleared and the file read (bounded). A FIFO
+  swapped in between the `lstat` and the `open` therefore opens at once and is refused as
+  "changed while being read"; it can no longer block the import while the node lock is held
+  (review 甲 medium-3). The bytes are written into the staging directory as `original/…`, empty
   directories included (an empty `blobs/` changes the verdict), and H1 verifies **that staged
   directory** with `ContainerInput::Directory`. What is verified is what is kept; the operator's
   path is never verified separately.
-- `readable/` of a directory container is neither read nor stored; the metadata records
-  `readable_present_not_stored` (F8 甲).
+- `readable` at the root of a directory container (F8 甲, revision 1 K2):
+  - a **directory**: its content is neither read nor stored, but an **empty** `readable/` is
+    created in the staged copy. H1 never reads inside it either, so the report on the staged
+    copy is byte-identical to H1's report on what was received, `N_READABLE_PRESENT` included,
+    and re-verification reproduces it. The metadata records `readable_present_not_stored`.
+    Consequence of F8: the stored original is the received container minus the content of
+    `readable/`; it is not a byte-for-byte copy of the whole received tree, only of every entry
+    that verification depends on (§11.8: `readable/` takes no part in verification);
+  - **not a directory**: not skipped; it is an ordinary entry. A regular file is staged like
+    any other file, H1 reports `E_CONTAINER_ENTRY` (§11.1), and the container is rejected. A
+    symbolic link (dangling or not), FIFO, socket or device is a usage error like anywhere else
+    in a container (nothing stored; a FIFO is never opened). Before revision 1 the name alone
+    was skipped, so such a container was accepted although H1 judges what was received
+    `invalid` (review 甲 medium-1/2, 乙 M1).
+  - The zip form is unaffected: it is stored whole and H1 reads `readable/` entries there as
+    the spec says.
 - `ContainerInput::Files` is used only by the in-memory test double and the in-process byte-flip
   gate. `Files` has no notion of empty directories or links; `tests/protocol.rs` and
   `tests/j1.rs` show that `Directory` and `Files` give byte-identical reports on the vectors and
@@ -96,6 +122,9 @@ containers/<hex>/traceweave/reports/<h1 rev>/<context-id>.json   H1 report bytes
 containers/<hex>/traceweave/keyset/<sha256>.json
 containers/<hex>/traceweave/events/<seq>.json                     promotion, new-rev report
 pending/<hex>/...                        held for trust (same shape)
+superseded/<seq>/...                     a held bundle superseded by the valid container
+                                         accepted at audit <seq> (marker:
+                                         traceweave/superseded.json)
 rejected/<seq>/traceweave/...            rejected: metadata and report, no original
 aborted/<seq>.json                       only if a committed transaction could not finish
 index.json                               derived listing, rebuilt from the above
@@ -117,7 +146,13 @@ index.json                               derived listing, rebuilt from the above
   record error and notice counts, container errors and notices, `limitations` verbatim; the
   verification context and its id; the report path and SHA-256; the H1 rev, repository and the
   report's verifier identity; chain observations; and the audit entry's `seq`, payload text and
-  payload SHA-256.
+  payload SHA-256. Since revision 1 also the sorted set of all error codes (`error_codes`) and,
+  for an import that superseded a held copy, `superseded_pending`.
+- Audit payloads (`weave-import:` and `weave-promoted:`) carry the verdict, the sorted set of
+  container and record error codes, and the SHA-256 of the stored report bytes (revision 1 K4,
+  review 乙 L1), besides the decision, manifest digest, input identity, context id and chain
+  flags. The chain keeps only the payload hash, so the decision, its reasons and the exact
+  report are bound to the audit chain, not only to `meta.json`.
 - Manifest fields are read from the staged bytes with H1's own parser
   (`hyphaweave_verify::json::parse_canonical_object`, `digest::manifest_digest`;
   `assess::read_manifest_facts`) and used only when H1 reports the same manifest digest;
@@ -152,10 +187,29 @@ stable without an NDK. The crate's normal and build dependency tree for that tar
   exit 2, the message names the file.
 - **`invalid`** (F5 甲): not taken. The report and metadata go to `rejected/<seq>/` (an
   append-only rejection log) and the audit chain gets an entry; the original is not kept.
-- **`unverifiable`** (F5 乙): held for trust under `pending/<hex>/` with its report; never treated
-  as accepted, not in the chain. After `weave-trust`, `weave-verify --promote true` re-verifies
-  with the current keyset, applies the chain rules again, stores the new report and moves it to
-  `containers/` (audit entry `weave-promoted`).
+- **`unverifiable`** (F5 乙, narrowed by revision 1 K1 ①): held for trust under `pending/<hex>/`
+  with its report **only when the one thing missing is a local trust root**: every error code,
+  container and record, is `E_KEY_UNTRUSTED`. Any other `unverifiable` (for example
+  `E_KEY_UNKNOWN` for an undeclared signing key, `E_SIG_UNVERIFIABLE` for an unknown algorithm)
+  is rejected like `invalid` (reason `unverifiable-not-only-untrusted-key`): only the report and
+  an audit entry are kept. Reason: `signatures/manifest.sig.json` is not covered by the manifest
+  digest (§11.3), so anyone can turn a public export into such a copy without a key, under the
+  genuine manifest digest; held, it used to block the genuine container (review 甲 high-1,
+  乙 H1). A consequence: a container whose root declaration is neither in the keyset nor in the
+  container itself reports `E_KEY_UNKNOWN` and is rejected rather than held; it is accepted
+  when imported again after `weave-trust`.
+  A held container is never treated as accepted and is not in the chain. After `weave-trust`,
+  either `weave-verify --promote true` (re-verifies with the current keyset, applies the chain
+  rules again, stores the new report and moves it to `containers/`, audit entry
+  `weave-promoted`) or importing it again takes it.
+- **A `valid` container whose manifest digest is held for trust** (revision 1 K1 ②) is accepted
+  as usual, and in the same transaction the held bundle is moved to `superseded/<seq>/` with a
+  marker naming the accepted container; the import's audit payload records it
+  (`superseded_pending`). A held copy can no longer block the container it claims to be.
+- **Manifest fields unreadable** (revision 1 K4 ④): a `valid` (or held) container whose
+  manifest fields H1's parser cannot read is rejected (`manifest-fields-unreadable`); nothing
+  is filed without its origin and chain fields. Under H1 `a5f5de7` this cannot happen for a
+  `valid` container; the guard keeps one bad entry from blocking the whole store.
 - **Chain** (F6): before verifying, the manifest's `previous_manifest.digest` is looked up among
   *accepted* containers and that stored container is passed to H1 as `previous`.
   - predecessor not accepted (missing, or only held for trust): rejected (F6-1 甲); the stored
@@ -198,3 +252,10 @@ stable without an NDK. The crate's normal and build dependency tree for that tar
   root; the published test keys appear only in tests.
 - **Projection** (F7 甲): none. Received records do not enter memory, tasks or the canonical
   state; the canonical state format is unchanged (audit entries are data).
+- **The audit entries move, `weave/` does not** (review 乙 L5): every weave audit entry is
+  appended to the node's audit chain, which is part of the canonical state, so `export`,
+  handoff and recovery carry those hashes to another device; the `weave/` store (originals,
+  payload texts, keyset) stays on this device (F4, F7). On the other device the chain holds
+  weave entries that no local payload matches; restoring an older backup into the same node
+  directory can likewise make `weave-list` report `audit_refs_mismatching`. This follows from
+  F7 甲 ("one audit entry per import") and is not repaired here.
