@@ -42,7 +42,9 @@ Node suite after these tests: **128 tests**, all passing.
 
 - There is no long-lived connection to revoke mid-session: every request uses a fresh connection and
   the server closes it. Per-request revocation is therefore the operative rule; a future keep-alive
-  transport must re-check on each request or drop the session.
+  transport must re-check on each request or drop the session. The same-connection test proves the
+  **single-request connection lifecycle**, not a cryptographic nonce rejection on a second request
+  within one connection.
 - TLS session resumption/rehandshake is not exercised (each CLI invocation is a fresh process).
 - The 600 s nonce retention is longer than the 120 s request window; the timestamp guard is what
   covers requests after the prune. The two windows are consistent today but not derived from one

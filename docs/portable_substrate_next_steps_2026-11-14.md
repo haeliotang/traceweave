@@ -3,6 +3,15 @@
 This page is the short version of the status matrix. It answers three questions: what is
 actually proven, what is deliberately absent, and what the next bounded pieces of work are.
 
+## Phase: TCV (validation, not new protocol)
+
+- P0 (`PASS_HOST_SCOPE`) and P2 (`PASS_HOST_SCOPE`) are frozen by
+  [TCV-1](tcv-1_security_invariants_2026-11-15.md) and reproducible via
+  [TCV-2](tcv-2_reproducibility_2026-11-15.md).
+- P1 stays `BLOCKED_EXTERNAL_HOST`; P3 stays `BLOCKED_DATA_SAFETY`; Proof 1 stays
+  `BLOCKED_BY_HARDWARE`; production readiness stays `NOT_ESTABLISHED`.
+- No new transport features are planned; external validation only when hardware exists.
+
 ## What is proven
 
 | Layer | Evidence |

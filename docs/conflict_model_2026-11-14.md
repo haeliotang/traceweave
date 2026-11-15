@@ -6,7 +6,10 @@ SPDX-License-Identifier: Apache-2.0
 # Conflict model (G2 resolution)
 
 Decision: conflicts are **domain-specific**, not one universal record. Traceweave will not force
-memory candidates, task divergences and policy disagreement into a single shape.
+memory candidates, task divergences and policy disagreement into a single shape. Task divergence is
+**fail-closed by default**: a regression import is refused unless the caller explicitly passes
+`--accept-incoming true`, and only then is a `regressed_steps` conflict recorded. This is not an
+automatic merge for every concurrent task, and that default must stay.
 
 ## Three domains
 

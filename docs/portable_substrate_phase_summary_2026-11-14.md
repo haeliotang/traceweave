@@ -84,6 +84,20 @@ model choices are replaceable; history migrates but authority does not.
   next priority TWPH3 device round-trip (done) → TRPT/1 → G2. Track B push allowed conditionally,
   no release/tag.
 
+## TCV freeze (2026-11-15)
+
+| Item | Status |
+| --- | --- |
+| P0 TRPT adversarial | `PASS_HOST_SCOPE` |
+| P2 native conflict generation | `PASS_HOST_SCOPE` |
+| P1 two physical hosts | `BLOCKED_EXTERNAL_HOST` |
+| P3 real Android migration | `BLOCKED_DATA_SAFETY` |
+| Proof 1 | `BLOCKED_BY_HARDWARE` |
+| Production readiness | `NOT_ESTABLISHED` |
+
+Security invariants: [TCV-1](tcv-1_security_invariants_2026-11-15.md). Reproduction record:
+[TCV-2](tcv-2_reproducibility_2026-11-15.md). No new protocol work is planned in this phase.
+
 ## Where to look
 
 - architecture: `docs/portable_substrate_architecture_2026-11-14.md`

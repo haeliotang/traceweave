@@ -10,6 +10,8 @@ that demonstrate it. Track A (0.1.5) remains frozen and `BLOCKED_BY_HARDWARE`; e
 Track B, host-side research.
 
 For a one-page orientation, see the [phase summary](portable_substrate_phase_summary_2026-11-14.md).
+The frozen security invariants are in [TCV-1](tcv-1_security_invariants_2026-11-15.md), and the
+reproduction record is [TCV-2](tcv-2_reproducibility_2026-11-15.md).
 
 ## PC-0 — platform-neutral core
 
