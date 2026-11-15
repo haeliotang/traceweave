@@ -5401,7 +5401,6 @@ fn trpt_tls_refuses_a_server_key_mismatch() {
     let c_dir = sandbox.dir("c");
     init(&a_dir, "1000");
     init(&c_dir, "1100");
-    let a_key = key(&a_dir);
     let c_key = key(&c_dir);
     let c_pub = c_key["device_pubkey"].as_str().unwrap().to_string();
     ok(&["trust", "--dir", a_dir.to_str().unwrap(), "--device-id",
@@ -5421,6 +5420,208 @@ fn trpt_tls_refuses_a_server_key_mismatch() {
     assert!(!success);
     assert!(output.contains("tls") || output.contains("certificate") || output.contains("handshake"),
         "unexpected: {output}");
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+// --- TRPT adversarial checks: binding, replay, persistence, revocation ---
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64
+}
+
+#[test]
+fn trpt_rejects_a_request_carried_to_another_connection() {
+    let sandbox = Sandbox::new("trpt-binding");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    let a_key = key(&a_dir);
+    let b_key = key(&b_dir);
+    let a_pub = a_key["device_pubkey"].as_str().unwrap().to_string();
+    let b_pub = b_key["device_pubkey"].as_str().unwrap().to_string();
+    ok(&["trust", "--dir", a_dir.to_str().unwrap(), "--device-id",
+        b_key["device_id"].as_str().unwrap(), "--device-pubkey", &b_pub, "--at", "1300"]);
+    let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
+        .args(["serve", "--dir", a_dir.to_str().unwrap(), "--port", &port.to_string(),
+            "--tokens", "client:token-trpt-123456", "--trpt", "true", "--tls", "true"])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let url = format!("http://127.0.0.1:{port}");
+    let channel = json(&ok(&["trpt-channel", "--dir", b_dir.to_str().unwrap(),
+        "--url", &url, "--expected-device-pubkey", &a_pub]));
+    let binding = channel["channel_binding"].as_str().unwrap().to_string();
+    assert_eq!(binding.len(), 64);
+    let envelope = sandbox.file("request.json");
+    ok(&["trpt-build", "--dir", b_dir.to_str().unwrap(), "--channel-binding", &binding,
+        "--nonce", "abababababababababababababababab", "--at", &now_ms().to_string(),
+        "--out", envelope.to_str().unwrap()]);
+    let sent = json(&ok(&["trpt-send", "--dir", b_dir.to_str().unwrap(), "--url", &url,
+        "--expected-device-pubkey", &a_pub, "--envelope", envelope.to_str().unwrap(),
+        "--tls", "true"]));
+    assert!(sent["responses"][0]["status"].as_str().unwrap().contains("403"));
+    assert!(sent["responses"][0]["body"].as_str().unwrap().contains("channel binding mismatch"));
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+#[test]
+fn trpt_rejects_replays_across_restarts_and_old_timestamps() {
+    let sandbox = Sandbox::new("trpt-replay");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    let b_key = key(&b_dir);
+    let b_pub = b_key["device_pubkey"].as_str().unwrap().to_string();
+    ok(&["trust", "--dir", a_dir.to_str().unwrap(), "--device-id",
+        b_key["device_id"].as_str().unwrap(), "--device-pubkey", &b_pub, "--at", "1300"]);
+    let envelope = sandbox.file("request.json");
+    ok(&["trpt-build", "--dir", b_dir.to_str().unwrap(), "--channel-binding", "loopback-no-tls",
+        "--nonce", "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd", "--at", &now_ms().to_string(),
+        "--out", envelope.to_str().unwrap()]);
+    let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
+        .args(["serve", "--dir", a_dir.to_str().unwrap(), "--port", &port.to_string(),
+            "--tokens", "client:token-trpt-123456", "--trpt", "true"])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let url = format!("http://127.0.0.1:{port}");
+    let first = json(&ok(&["trpt-send", "--dir", b_dir.to_str().unwrap(), "--url", &url,
+        "--envelope", envelope.to_str().unwrap()]));
+    assert!(first["responses"][0]["status"].as_str().unwrap().contains("200"));
+    let _ = child.kill();
+    let _ = child.wait();
+
+    // Restart the same node directory; the persisted nonce still blocks the request.
+    let second_port = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
+        .args(["serve", "--dir", a_dir.to_str().unwrap(), "--port", &second_port.to_string(),
+            "--tokens", "client:token-trpt-123456", "--trpt", "true"])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let second_url = format!("http://127.0.0.1:{second_port}");
+    let replayed = json(&ok(&["trpt-send", "--dir", b_dir.to_str().unwrap(), "--url", &second_url,
+        "--envelope", envelope.to_str().unwrap()]));
+    assert!(replayed["responses"][0]["body"].as_str().unwrap().contains("nonce replay"));
+
+    // Past the 600 s nonce window the timestamp guard still refuses the old request.
+    let old = sandbox.file("old-request.json");
+    ok(&["trpt-build", "--dir", b_dir.to_str().unwrap(), "--channel-binding", "loopback-no-tls",
+        "--nonce", "efefefefefefefefefefefefefefefef", "--at", &(now_ms() - 700_000).to_string(),
+        "--out", old.to_str().unwrap()]);
+    let old_sent = json(&ok(&["trpt-send", "--dir", b_dir.to_str().unwrap(), "--url", &second_url,
+        "--envelope", old.to_str().unwrap()]));
+    assert!(old_sent["responses"][0]["body"].as_str().unwrap().contains("timestamp outside the window"));
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+#[test]
+fn trpt_rechecks_revocation_on_every_request() {
+    let sandbox = Sandbox::new("trpt-revoke");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    let b_key = key(&b_dir);
+    let b_pub = b_key["device_pubkey"].as_str().unwrap().to_string();
+    ok(&["trust", "--dir", a_dir.to_str().unwrap(), "--device-id",
+        b_key["device_id"].as_str().unwrap(), "--device-pubkey", &b_pub, "--at", "1300"]);
+    let envelope = sandbox.file("request.json");
+    ok(&["trpt-build", "--dir", b_dir.to_str().unwrap(), "--channel-binding", "loopback-no-tls",
+        "--nonce", "01010101010101010101010101010101", "--at", &(now_ms() - 1000).to_string(),
+        "--out", envelope.to_str().unwrap()]);
+    ok(&["revoke", "--dir", a_dir.to_str().unwrap(), "--device-id",
+        b_key["device_id"].as_str().unwrap(), "--reason", "test", "--at", &now_ms().to_string()]);
+    let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
+        .args(["serve", "--dir", a_dir.to_str().unwrap(), "--port", &port.to_string(),
+            "--tokens", "client:token-trpt-123456", "--trpt", "true"])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let sent = json(&ok(&["trpt-send", "--dir", b_dir.to_str().unwrap(),
+        "--url", &format!("http://127.0.0.1:{port}"), "--envelope", envelope.to_str().unwrap()]));
+    assert!(sent["responses"][0]["body"].as_str().unwrap().contains("revoked"));
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+#[test]
+fn trpt_tls_rejects_an_unregistered_client() {
+    let sandbox = Sandbox::new("trpt-tls-unregistered");
+    let a_dir = sandbox.dir("a");
+    let c_dir = sandbox.dir("c");
+    init(&a_dir, "1000");
+    init(&c_dir, "1100");
+    let a_key = key(&a_dir);
+    let a_pub = a_key["device_pubkey"].as_str().unwrap().to_string();
+    let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
+        .args(["serve", "--dir", a_dir.to_str().unwrap(), "--port", &port.to_string(),
+            "--tokens", "client:token-trpt-123456", "--trpt", "true", "--tls", "true"])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let (success, output) = node(&["trpt-pull", "--dir", c_dir.to_str().unwrap(),
+        "--url", &format!("http://127.0.0.1:{port}"),
+        "--expected-device-pubkey", &a_pub, "--tls", "true"]);
+    assert!(!success);
+    let lowered = output.to_ascii_lowercase();
+    assert!(lowered.contains("tls") || lowered.contains("handshake") || lowered.contains("certificate")
+        || lowered.contains("connection"), "unexpected: {output}");
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+#[test]
+fn trpt_closes_the_connection_after_one_request() {
+    let sandbox = Sandbox::new("trpt-same-connection");
+    let a_dir = sandbox.dir("a");
+    let b_dir = sandbox.dir("b");
+    init(&a_dir, "1000");
+    init(&b_dir, "1100");
+    let b_key = key(&b_dir);
+    let b_pub = b_key["device_pubkey"].as_str().unwrap().to_string();
+    ok(&["trust", "--dir", a_dir.to_str().unwrap(), "--device-id",
+        b_key["device_id"].as_str().unwrap(), "--device-pubkey", &b_pub, "--at", "1300"]);
+    let envelope = sandbox.file("request.json");
+    ok(&["trpt-build", "--dir", b_dir.to_str().unwrap(), "--channel-binding", "loopback-no-tls",
+        "--nonce", "02020202020202020202020202020202", "--at", &now_ms().to_string(),
+        "--out", envelope.to_str().unwrap()]);
+    let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
+        .args(["serve", "--dir", a_dir.to_str().unwrap(), "--port", &port.to_string(),
+            "--tokens", "client:token-trpt-123456", "--trpt", "true"])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let sent = json(&ok(&["trpt-send", "--dir", b_dir.to_str().unwrap(),
+        "--url", &format!("http://127.0.0.1:{port}"), "--envelope", envelope.to_str().unwrap(),
+        "--times", "2"]));
+    let responses = sent["responses"].as_array().unwrap();
+    assert_eq!(responses.len(), 2);
+    assert!(responses[0]["status"].as_str().unwrap().contains("200"));
+    assert!(!responses[1]["status"].as_str().unwrap_or("").contains("200"));
     let _ = child.kill();
     let _ = child.wait();
 }

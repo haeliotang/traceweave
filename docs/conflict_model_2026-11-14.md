@@ -40,6 +40,14 @@ device test and is why the record now has a test.
   local review state or a chosen version/tombstone;
 - no conflict is invented for a clean task.
 
+## Host-native conflict generation
+
+Two independent state directories already exercise the normal task state machine:
+`import_refuses_to_regress_completed_steps` completes different steps on each node, exports back, and
+the host refuses the overwrite unless `--accept-incoming true`; the accepted import then generates one
+`regressed_steps` conflict (`task_conflicts=1`, `status.conflicts=1`), and that record travels to a
+third node. No conflict is injected.
+
 ## Device acceptance (2026-11-14)
 
 Isolated variant `com.inceptless.traceweave.trackb`, synthetic memory + synthetic conflict:

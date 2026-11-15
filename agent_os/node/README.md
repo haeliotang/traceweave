@@ -28,8 +28,11 @@ traceweave-node export  --dir D --out FILE --passphrase TEXT [--kdf pbkdf2|argon
 traceweave-node import  --dir D --in FILE --passphrase TEXT --from-device ID --signed-at MS
 traceweave-node from-archive --archive PHONE.taos --passphrase TEXT --from-device ID --out STATE.bin
 traceweave-node merge-state  --dir D --in STATE.bin --from-device ID --signed-at MS
-traceweave-node serve    --dir D --port P --token T [--require-device true] [--io-timeout-seconds N] [--max-body-bytes N] [--max-connections N] (or --token-env NAME / --token-file PATH / --tokens LIST / --tokens-file PATH (label:token)) [--once true] [--seal-passphrase TEXT] [--trpt true]
-traceweave-node trpt-pull --dir D --url http://HOST:PORT --expected-device-pubkey HEX [--expected-audit-head HEX] [--expected-identity HEX] [--expected-policies-sha256 HEX] [--accept-incoming true]
+traceweave-node serve    --dir D --port P --token T [--require-device true] [--io-timeout-seconds N] [--max-body-bytes N] [--max-connections N] (or --token-env NAME / --token-file PATH / --tokens LIST / --tokens-file PATH (label:token)) [--once true] [--seal-passphrase TEXT] [--trpt true] [--tls true] [--bind ADDR]
+traceweave-node trpt-pull --dir D --url http://HOST:PORT --expected-device-pubkey HEX [--tls true] [--expected-audit-head HEX] [--expected-identity HEX] [--expected-policies-sha256 HEX] [--accept-incoming true]
+traceweave-node trpt-build --dir D --channel-binding HEX --nonce HEX32 [--at MS] --out FILE          # diagnostics
+traceweave-node trpt-send  --dir D --url http://HOST:PORT --envelope FILE [--tls true] [--times N]  # diagnostics
+traceweave-node trpt-channel --dir D --url http://HOST:PORT --expected-device-pubkey HEX            # diagnostics
 traceweave-node sync-url --dir D --url http://127.0.0.1:P --token T (or --token-env NAME / --token-file PATH / --tokens LIST / --tokens-file PATH (label:token)) [--sign-requests true] [--push true] [--check-protocol true] [--expected-device-id ID] [--expected-identity HEX] [--expected-audit-head HEX] [--max-age-ms N] [--pin-file FILE] [--expected-pin-signer HEX] [--require-signed-pins true] [--accept-incoming true]
 traceweave-node sync     --dir D --mailbox DIR [--passphrase TEXT] [--watch true --interval-seconds N --max-runs N] [--publish true]
 traceweave-node preview-import --dir D --in FILE [--passphrase TEXT] [--require-active-signer true]

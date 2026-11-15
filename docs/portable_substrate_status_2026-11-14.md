@@ -33,7 +33,7 @@ For a one-page orientation, see the [phase summary](portable_substrate_phase_sum
 
 | Item | Status | Evidence |
 | --- | --- | --- |
-| headless node binary | done | `agent_os/node`, 123 tests |
+| headless node binary | done | `agent_os/node`, 128 tests |
 | device key signing (file / Keychain / agent / Secret Service) | done | `key`, `sign-handoff`, `seal-handoff` |
 | encrypted state envelopes (`TWPN1/2`) | done | `export --kdf argon2` |
 | signed / sealed handoffs (`TWPH1/2/3`) | done | `sign-handoff`, `seal-handoff`, `import-*` |
@@ -133,7 +133,7 @@ Or run `agent_os/scripts/portable_verify_all.sh` for both suites and all three d
 `rustup run 1.94.0 cargo` and accepts `TRACEWEAVE_RUST_TOOLCHAIN` as an override.
 
 Last full sweep (2026-11-14): portable 39, node 116, continuity/HTTP/recovery demos PASS
-(`agent_os/build/verify-sweep32-20261114/receipt.json`, local). The sweep also runs the Java TWPH3
+(`agent_os/build/verify-sweep33-20261115/receipt.json`, local). The sweep also runs the Java TWPH3
 vector when `javac` and a BouncyCastle jar are present (skipped otherwise). The HTTP demo writes a pin file
 (device id and key, identity root, audit head, policy digest), rejects wrong identity/head/device/
 policy/key pins, then pulls (rejected pulls no longer advance the canonical chain, so the pin stays valid). The three scripts also run in the `portable-core` CI job.

@@ -1745,6 +1745,14 @@ impl rustls::client::danger::ServerCertVerifier for TrptServerVerifier {
 }
 
 impl rustls::server::danger::ClientCertVerifier for TrptClientVerifier {
+    fn offer_client_auth(&self) -> bool {
+        true
+    }
+
+    fn client_auth_mandatory(&self) -> bool {
+        true
+    }
+
     fn root_hint_subjects(&self) -> &[rustls::DistinguishedName] {
         &[]
     }
@@ -1935,6 +1943,8 @@ fn trpt_handle_request(
         .map(|entry| entry.device_id.clone())
         .ok_or_else(|| format!("trpt signer is not enrolled: {}", hex_encode(&fingerprint)))?;
     ensure_handoff_device_active(Some(book), &device_id, timestamp)?;
+    // Revocation applies to the next protected request, not only to the next handshake.
+    ensure_handoff_device_active(Some(book), &device_id, serve_now())?;
     trpt_verify_fields(&spki, TRPT_REQUEST_DOMAIN, &value, &signature)?;
     nonces.insert(nonce.clone(), serve_now())?;
 
@@ -2377,6 +2387,114 @@ fn command_serve(args: &Args) -> NodeResult<String> {
     Ok(serde_json::json!({"served": served, "port": local.port()}).to_string())
 }
 
+
+
+fn command_trpt_build(args: &Args) -> NodeResult<String> {
+    let node = Node::open_readonly(Path::new(args.get("dir")?))?;
+    let channel_binding = args.get("channel-binding")?;
+    let nonce = args.get("nonce")?;
+    let timestamp = now_millis(args)?;
+    let fields = serde_json::json!({
+        "version": TRPT_VERSION,
+        "method": "POST",
+        "path": "/trpt/handoff",
+        "body_sha256": hex_encode(&Sha256::digest(b"")),
+        "channel_binding": channel_binding,
+        "nonce": nonce,
+        "timestamp_ms": timestamp,
+        "signer_spki": hex_encode(&node.device.public_der()),
+    });
+    let request = trpt_signed_fields(fields, TRPT_REQUEST_DOMAIN, &node.device)?;
+    let out = args.get("out")?;
+    write_atomic(Path::new(out), &serde_json::to_vec_pretty(&request).map_err(|error| format!("request: {error}"))?)
+        .map_err(|error| format!("write {out}: {error}"))?;
+    Ok(serde_json::json!({"out": out, "nonce": nonce, "timestamp_ms": timestamp}).to_string())
+}
+
+fn command_trpt_channel(args: &Args) -> NodeResult<String> {
+    let node = Node::open_readonly(Path::new(args.get("dir")?))?;
+    let endpoint = args
+        .get("url")?
+        .strip_prefix("http://")
+        .ok_or("--url must be http://host:port")?;
+    let (host, port) = endpoint.rsplit_once(':').ok_or("--url must include a port")?;
+    let port: u16 = port.parse().map_err(|_| "--url port must be a number".to_string())?;
+    let expected_server = hex_decode(args.get("expected-device-pubkey")?)?;
+    let mut tcp = std::net::TcpStream::connect((host, port)).map_err(|error| format!("connect: {error}"))?;
+    let config = trpt_client_config(&expected_server, &node.device)?;
+    let server_name = rustls::pki_types::ServerName::try_from("traceweave")
+        .map_err(|error| format!("server name: {error}"))?;
+    let mut conn = rustls::ClientConnection::new(config, server_name)
+        .map_err(|error| format!("tls: {error}"))?;
+    conn.complete_io(&mut tcp).map_err(|error| format!("tls handshake: {error}"))?;
+    let binding = conn
+        .export_keying_material([0u8; 32], b"EXPORTER-traceweave-channel-v1", Some(b"trpt"))
+        .map_err(|error| format!("channel binding: {error}"))?;
+    Ok(serde_json::json!({
+        "channel_binding": hex_encode(&binding),
+        "server_spki": hex_encode(&expected_server),
+    })
+    .to_string())
+}
+
+fn command_trpt_send(args: &Args) -> NodeResult<String> {
+    use std::io::{Read, Write};
+    trait ReadWrite: Read + Write {}
+    impl<T: Read + Write> ReadWrite for T {}
+    let node = Node::open_readonly(Path::new(args.get("dir")?))?;
+    let envelope = fs::read(args.get("envelope")?).map_err(|error| format!("read envelope: {error}"))?;
+    let endpoint = args
+        .get("url")?
+        .strip_prefix("http://")
+        .ok_or("--url must be http://host:port")?;
+    let (host, port) = endpoint.rsplit_once(':').ok_or("--url must include a port")?;
+    let port: u16 = port.parse().map_err(|_| "--url port must be a number".to_string())?;
+    let tcp = std::net::TcpStream::connect((host, port)).map_err(|error| format!("connect: {error}"))?;
+    tcp.set_read_timeout(Some(std::time::Duration::from_secs(10))).ok();
+    let mut stream: Box<dyn ReadWrite> = if args.optional("tls") == Some("true") {
+        let expected_server = hex_decode(args.get("expected-device-pubkey")?)?;
+        let config = trpt_client_config(&expected_server, &node.device)?;
+        let server_name = rustls::pki_types::ServerName::try_from("traceweave")
+            .map_err(|error| format!("server name: {error}"))?;
+        let mut conn = rustls::ClientConnection::new(config, server_name)
+            .map_err(|error| format!("tls: {error}"))?;
+        let mut tcp = tcp;
+        conn.complete_io(&mut tcp).map_err(|error| format!("tls handshake: {error}"))?;
+        Box::new(rustls::StreamOwned::new(conn, tcp))
+    } else {
+        Box::new(tcp)
+    };
+    let times: usize = args.optional("times").unwrap_or("1").parse().map_err(|_| "--times must be a number".to_string())?;
+    let mut responses = Vec::new();
+    for _ in 0..times {
+        let request_line = format!(
+            "POST /trpt/handoff HTTP/1.1\r\nHost: {host}:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            envelope.len()
+        );
+        if stream.write_all(request_line.as_bytes()).is_err() || stream.write_all(&envelope).is_err() {
+            responses.push(serde_json::json!({"error": "send failed"}));
+            break;
+        }
+        let mut response = Vec::new();
+        if let Err(error) = stream.read_to_end(&mut response) {
+            if error.kind() != std::io::ErrorKind::UnexpectedEof {
+                responses.push(serde_json::json!({"error": format!("read: {error}")}));
+                break;
+            }
+        }
+        let split = response.windows(4).position(|window| window == b"\r\n\r\n");
+        let (header, body) = match split {
+            Some(index) => (&response[..index], &response[index + 4..]),
+            None => (&response[..], &b""[..]),
+        };
+        let status = String::from_utf8_lossy(header).lines().next().unwrap_or("").to_string();
+        responses.push(serde_json::json!({"status": status, "body": String::from_utf8_lossy(body)}));
+        if !status.starts_with("HTTP/1.1 200") && !status.starts_with("HTTP/1.0 200") {
+            break;
+        }
+    }
+    Ok(serde_json::json!({"responses": responses}).to_string())
+}
 
 fn command_trpt_pull(args: &Args) -> NodeResult<String> {
     use std::io::{Read, Write};
@@ -5565,6 +5683,9 @@ fn run(args: Args) -> NodeResult<String> {
         "import-sealed" => command_import_sealed(&args),
         "seal-handoff" => command_seal_handoff(&args),
         "sync" => command_sync(&args),
+        "trpt-build" => command_trpt_build(&args),
+        "trpt-send" => command_trpt_send(&args),
+        "trpt-channel" => command_trpt_channel(&args),
         "trpt-pull" => command_trpt_pull(&args),
         "sync-url" => command_sync_url(&args),
         "serve" => command_serve(&args),

@@ -9,7 +9,9 @@ Status: **implemented** with TLS 1.3, device-key certificates and channel bindin
   signed request and checked by the server;
 - requests and responses are signed (`traceweave-trpt-request-v1` /
   `traceweave-trpt-response-v1`), nonces are replay-checked from `<node>/trpt-nonces.json`, timestamps
-  are bounded, and the signer must be enrolled and active;
+  are bounded, and the signer must be enrolled and active **at the request time and again at
+  `serve_now()`**, so revocation applies to the next request;
+- client certificates are mandatory; each connection serves one request then closes;
 - the handoff is carried as `body_hex` and verified against a pinned server key.
 
 Deviations from the target design: no hostname validation (key pinning instead), no TLS-layer

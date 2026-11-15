@@ -14,7 +14,7 @@ model choices are replaceable; history migrates but authority does not.
 | Layer | State | Evidence |
 | --- | --- | --- |
 | Portable core (`agent_os/portable`) | vector-clock memories, tombstones, task checkpoints, true-wins policies, audit chain, canonical envelope, migrations v1–v4 | 39 tests; `STATE_FORMAT_VERSION = 5` |
-| Reference node (`agent_os/node`) | identity root + device keys, sessions, trust/revoke, grants, signed and sealed handoffs, recovery, policies, HTTP loopback transport, pins (including signed pin files), timestamps, audit segments, previews | 123 tests; three demos |
+| Reference node (`agent_os/node`) | identity root + device keys, sessions, trust/revoke, grants, signed and sealed handoffs, recovery, policies, HTTP loopback transport, pins (including signed pin files), timestamps, audit segments, previews | 128 tests; three demos |
 | Heterogeneous proof (Proof H) | Android → macOS archive, Keystore/device-key signatures, v1–v12 | `docs/proof_h_heterogeneous_2026-11-13.md` |
 | Android Track B (branch) | TWPH3 writer (Argon2id), policy table + minimal editor, isolated `applicationId` variant, real-device round-trip with synthetic data | `trackb/production-export` commits `0f06486`, `f0cebce`, `abc2467`, `f8b6b2b`; [device record](proof_trackb_twph3_device_2026-11-14.md) |
 
@@ -62,7 +62,7 @@ model choices are replaceable; history migrates but authority does not.
 ## Quality checks (2026-11-14)
 
 - `reuse lint`: 2104 / 2104 files with copyright and license information, 0 read errors.
-- `cargo test --locked`: portable 39, node 123.
+- `cargo test --locked`: portable 39, node 128.
 - `cargo fmt --check` reports pre-existing drift in both crates. It is not enforced here; a
   repository-wide reformat is deliberately deferred to avoid a large diff next to the frozen 0.1.5
   release and the Track B branch.
@@ -71,7 +71,7 @@ model choices are replaceable; history migrates but authority does not.
 
 ## Phase close (2026-11-14)
 
-- Latest full sweep: `agent_os/build/verify-sweep32-20261114/receipt.json` — portable 39, node 123,
+- Latest full sweep: `agent_os/build/verify-sweep33-20261115/receipt.json` — portable 39, node 128,
   three demos, Java TWPH3 vector, REUSE 2104/2104.
 - Track B branch: `trackb/production-export` at `f8b6b2b` (TWPH3 writer `0f06486`, policy export
   `f0cebce`, policy editor `abc2467`, isolated variant `f8b6b2b`); pushed 2026-11-14 as a research
