@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: 2026 Inceptless <support@inceptless.com>
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+[package]
+name = "traceweave-weave-import"
+version = "0.1.0"
+edition = "2021"
+# hyphaweave-verify declares rust-version 1.87; every crate that depends on it must too.
+rust-version = "1.87"
+authors = ["Inceptless <support@inceptless.com>"]
+license = "AGPL-3.0-or-later"
+description = "Imports weave-record/1 containers byte-for-byte and verifies them with the embedded Hyphaweave H1 verifier"
+publish = false
+
+[lib]
+name = "traceweave_weave_import"
+path = "src/lib.rs"
+
+[dependencies]
+# The Hyphaweave H1 verifier, pinned to a full commit. Upgrading it is a separate commit that
+# changes this rev, `HYPHAWEAVE_REV` in src/lib.rs and Cargo.lock together (see README.md).
+# Only the default features are used: the `test-hooks` feature must never be enabled here
+# (scripts/check_features.sh enforces it).
+hyphaweave-verify = { git = "https://github.com/haeliotang/hyphaweave", rev = "a5f5de7456b632eaaf9fb679a18476f98565c13c" }
+# Traceweave's own metadata, index and journal only. Received records and manifests are never
+# parsed or written with serde_json.
+serde_json = "1.0"
+
+[features]
+# Test-only: lets the node's fault-injection tests stop the process at a named commit point.
+# Never enabled by a default build (scripts/check_features.sh enforces it).
+fault-injection = []
