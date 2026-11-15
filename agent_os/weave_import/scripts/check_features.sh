@@ -5,7 +5,8 @@
 # Standing checks on cargo features (run in CI):
 # 1. hyphaweave-verify's `test-hooks` feature (the §14.7 check-skip hook) is never enabled in
 #    the import crate or in the node;
-# 2. the node's default build does not carry the commit-point fault injection.
+# 2. the node's default build does not carry the fault injection (cargo tree, and the built
+#    binary for the intake point).
 # Each check has a positive control that enables the feature on purpose, so an inert grep
 # (for example a cargo tree output format change) fails instead of passing.
 set -eu
@@ -48,4 +49,21 @@ fi
 node_control=$(cd ../node && tree -i traceweave-weave-import --features weave-fault-injection)
 printf '%s\n' "$node_control" | grep -q 'feature "fault-injection"' || fail "positive control did not observe fault-injection; check is inert"
 
-echo "ok: no test-hooks (import crate, node); no fault-injection in the node default build; positive controls observed both"
+# 3. The same, on the built binary: the per-file intake point (between the lstat and the open)
+# reads TRACEWEAVE_WEAVE_FAULT_DELAY_PATH only when compiled in. The default node binary must not
+# contain that name; the fault-injection build must (positive control).
+node_bin() {
+    (cd ../node && $CARGO build --locked --bin traceweave-node --message-format=json "$@" 2>/dev/null) |
+        grep -o '"executable":"[^"]*traceweave-node"' | tail -n 1 | sed 's/^"executable":"//; s/"$//'
+}
+default_bin=$(node_bin)
+[ -n "$default_bin" ] && [ -f "$default_bin" ] || fail "node default build: binary not found"
+if grep -aq TRACEWEAVE_WEAVE_FAULT_DELAY_PATH "$default_bin"; then
+    fail "node default binary carries the intake fault point ($default_bin)"
+fi
+fault_bin=$(node_bin --features weave-fault-injection)
+[ -n "$fault_bin" ] && [ -f "$fault_bin" ] || fail "node fault-injection build: binary not found"
+grep -aq TRACEWEAVE_WEAVE_FAULT_DELAY_PATH "$fault_bin" ||
+    fail "positive control did not find the intake fault point in the fault-injection binary; check is inert"
+
+echo "ok: no test-hooks (import crate, node); no fault-injection in the node default build or binary; positive controls observed all"

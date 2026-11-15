@@ -50,6 +50,45 @@ pub fn point(name: &str) {
 #[inline(always)]
 pub fn point(_name: &str) {}
 
+/// The intake point: in `intake::open_checked`, after the `lstat` and before the `open`.
+pub const INTAKE_OPEN: &str = "intake-open";
+
+/// A point that concerns one file (test builds only).
+///
+/// When `TRACEWEAVE_WEAVE_FAULT_DELAY_AT` names `name` and the path ends with
+/// `TRACEWEAVE_WEAVE_FAULT_DELAY_PATH` (both must be set), it writes `name` to the file named by
+/// `TRACEWEAVE_WEAVE_FAULT_SIGNAL` (if set) and holds for `TRACEWEAVE_WEAVE_FAULT_DELAY_MS`
+/// (default 1000), so a test can swap that one file inside the window. Other paths pass at once.
+#[cfg(feature = "fault-injection")]
+pub fn point_path(name: &str, path: &std::path::Path) {
+    if std::env::var("TRACEWEAVE_WEAVE_FAULT_DELAY_AT")
+        .ok()
+        .as_deref()
+        != Some(name)
+    {
+        return;
+    }
+    let Ok(suffix) = std::env::var("TRACEWEAVE_WEAVE_FAULT_DELAY_PATH") else {
+        return;
+    };
+    if suffix.is_empty() || !path.to_string_lossy().ends_with(suffix.as_str()) {
+        return;
+    }
+    if let Ok(signal) = std::env::var("TRACEWEAVE_WEAVE_FAULT_SIGNAL") {
+        let _ = std::fs::write(signal, name.as_bytes());
+    }
+    let millis = std::env::var("TRACEWEAVE_WEAVE_FAULT_DELAY_MS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .unwrap_or(1000);
+    std::thread::sleep(std::time::Duration::from_millis(millis));
+}
+
+/// A per-file point (no-op without the `fault-injection` feature).
+#[cfg(not(feature = "fault-injection"))]
+#[inline(always)]
+pub fn point_path(_name: &str, _path: &std::path::Path) {}
+
 /// True when this build carries the fault-injection points.
 #[must_use]
 pub const fn enabled() -> bool {

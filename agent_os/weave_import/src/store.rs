@@ -49,7 +49,8 @@ use hyphaweave_verify::{b64, digest, json, limits, ContainerInput, Verdict, Veri
 use serde_json::{json as j, Value};
 
 use crate::assess::{
-    self, Assessment, Decision, EntryState, KeysetFile, StoreView, StoredEntry, VerifyContext,
+    self, Assessment, Decision, EntryState, KeysetFile, RejectReason, StoreView, StoredEntry,
+    VerifyContext,
 };
 use crate::fault;
 use crate::intake::{Form, Received};
@@ -190,6 +191,23 @@ impl ImportOutcome {
             Decision::Duplicate(EntryState::Pending) => Value::from(
                 "already held for trust; after weave-trust run weave-verify --promote true, or import it again",
             ),
+            _ => Value::Null,
+        };
+        // Without a local trust root H1 cannot tell an undeclared signing key from a root
+        // declaration that only the keyset supplies: both are `E_KEY_UNKNOWN`, and both are
+        // rejected (K1 ①). Rejection is not sticky, so say how the genuine case gets in.
+        value["hint"] = match assessment.decision {
+            Decision::Reject(RejectReason::UnverifiableBeyondTrust)
+                if assessment
+                    .summary
+                    .error_codes
+                    .iter()
+                    .any(|code| code == hyphaweave_verify::error_codes::e::KEY_UNKNOWN) =>
+            {
+                Value::from(
+                    "if this is because the trust root has not been imported yet, run weave-trust first and then import again",
+                )
+            }
             _ => Value::Null,
         };
         value["received_form"] = Value::from(self.form.as_str());

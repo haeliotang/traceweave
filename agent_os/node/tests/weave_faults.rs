@@ -219,3 +219,163 @@ fn two_importers_one_wins_the_other_finds_the_node_locked() {
     }
     println!("race groups: {one_winner} with exactly one winner");
 }
+
+/// K3 wiring (re-check 2026-11-15, medium-1): the process stops in `open_checked` between the
+/// `lstat` and the `open` of `target` (fault point `intake-open`, held only for that path), the
+/// test swaps `target` for a FIFO, and the run must end at once with exit 2 and "changed while
+/// being read", leaving the node lock free. Without `O_NONBLOCK` the open blocks; an entry that
+/// bypasses `open_checked` never reaches the point; either way this turns red.
+fn fifo_swapped_in_at_open_ends_with_changed(dir: &Path, args: &[&str], target: &Path) {
+    let signal = dir.with_extension("signal");
+    let _ = std::fs::remove_file(&signal);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
+        .args(args)
+        .env("TRACEWEAVE_WEAVE_FAULT_DELAY_AT", "intake-open")
+        .env("TRACEWEAVE_WEAVE_FAULT_DELAY_PATH", s(target))
+        .env("TRACEWEAVE_WEAVE_FAULT_DELAY_MS", "3000")
+        .env("TRACEWEAVE_WEAVE_FAULT_SIGNAL", &signal)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let started = Instant::now();
+    while !signal.exists() {
+        if let Some(status) = child.try_wait().unwrap() {
+            let output = child.wait_with_output().unwrap();
+            panic!(
+                "{}: finished ({status}) without reaching intake-open: {}",
+                target.display(),
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "{}: intake-open never reached",
+            target.display()
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::fs::remove_file(target).unwrap();
+    let made = Command::new("mkfifo").arg(target).status().unwrap();
+    assert!(made.success());
+    let swapped = Instant::now();
+    loop {
+        if child.try_wait().unwrap().is_some() {
+            break;
+        }
+        if swapped.elapsed() > Duration::from_secs(30) {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!(
+                "{}: still running 30 s after the FIFO swap (blocked on the open)",
+                target.display()
+            );
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let output = child.wait_with_output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(
+        output.status.code(),
+        Some(2),
+        "{}: {stderr}",
+        target.display()
+    );
+    assert!(
+        stderr.contains("changed while being read"),
+        "{}: {stderr}",
+        target.display()
+    );
+    // The lock is free again: weave-list runs (and asserts exit 0).
+    let listing = list(dir);
+    assert!(listing["containers"].as_array().unwrap().is_empty());
+    println!(
+        "{}: exit 2 \"changed while being read\" {:?} after the swap; weave-list ok",
+        target.display(),
+        swapped.elapsed()
+    );
+}
+
+#[test]
+fn fifo_swapped_in_at_open_directory_record() {
+    let sandbox = Sandbox::new("fifo-dir");
+    let dir = sandbox.path("node");
+    init(&dir);
+    assert_eq!(trust(&dir, &human_1()).code, 0);
+    let input = sandbox.path("container");
+    copy_tree(&vectors().join("container/l0-minimal/container"), &input);
+    let record = std::fs::read_dir(input.join("records"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    fifo_swapped_in_at_open_ends_with_changed(
+        &dir,
+        &[
+            "weave-import",
+            "--dir",
+            s(&dir),
+            "--in",
+            s(&input),
+            "--at",
+            "5000",
+        ],
+        &record,
+    );
+}
+
+#[test]
+fn fifo_swapped_in_at_open_zip() {
+    let sandbox = Sandbox::new("fifo-zip");
+    let dir = sandbox.path("node");
+    init(&dir);
+    assert_eq!(trust(&dir, &human_1()).code, 0);
+    let zip = sandbox.path("l0.zip");
+    std::fs::write(
+        &zip,
+        stored_zip(&tree(&vectors().join("container/l0-minimal/container"))),
+    )
+    .unwrap();
+    fifo_swapped_in_at_open_ends_with_changed(
+        &dir,
+        &[
+            "weave-import",
+            "--dir",
+            s(&dir),
+            "--in",
+            s(&zip),
+            "--at",
+            "5000",
+        ],
+        &zip,
+    );
+}
+
+#[test]
+fn fifo_swapped_in_at_open_declaration() {
+    let sandbox = Sandbox::new("fifo-declaration");
+    let dir = sandbox.path("node");
+    init(&dir);
+    let declaration = sandbox.path("declaration.json");
+    std::fs::copy(human_1(), &declaration).unwrap();
+    fifo_swapped_in_at_open_ends_with_changed(
+        &dir,
+        &[
+            "weave-trust",
+            "--dir",
+            s(&dir),
+            "--declaration",
+            s(&declaration),
+            "--at",
+            "2000",
+        ],
+        &declaration,
+    );
+    // Nothing was trusted.
+    let trust_log = dir.join("weave/trust-log");
+    assert!(
+        !trust_log.exists() || std::fs::read_dir(&trust_log).unwrap().next().is_none(),
+        "a declaration swapped for a FIFO must not be trusted"
+    );
+}

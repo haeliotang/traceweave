@@ -601,3 +601,51 @@ fn fifo_swapped_in_during_the_read_never_blocks() {
         );
     }
 }
+
+/// Re-check 2026-11-15, low-2: a container rejected under K1 ① with `E_KEY_UNKNOWN` (here the
+/// genuine one, whose root declaration only the keyset supplies) says how to get it in: trust
+/// first, then import again. Rejection is not sticky, so that works.
+#[test]
+fn unknown_key_rejection_hints_at_trust_then_import_again() {
+    let hint = "if this is because the trust root has not been imported yet, run weave-trust first and then import again";
+    let sandbox = Sandbox::new("k1-hint");
+    let dir = sandbox.path("node");
+    init(&dir);
+    let input = vectors().join("container/previous-device-key-target-context/previous-container");
+
+    let first = import(&dir, &input, "3000");
+    assert_eq!(first.code, 1, "{} {}", first.json, first.stderr);
+    assert_eq!(first.json["reason"], "unverifiable-not-only-untrusted-key");
+    assert!(
+        first.json["container_errors"]
+            .to_string()
+            .contains("E_KEY_UNKNOWN")
+            || first.json["record_errors"]
+                .to_string()
+                .contains("E_KEY_UNKNOWN")
+    );
+    assert_eq!(first.json["hint"], hint);
+
+    assert_eq!(trust(&dir, &human_1()).code, 0);
+    let again = import(&dir, &input, "3100");
+    assert_eq!(again.code, 0, "{} {}", again.json, again.stderr);
+    assert_eq!(again.json["decision"], "accepted");
+    assert!(again.json["hint"].is_null());
+
+    // Other rejections carry no hint: a signature that does not match is invalid.
+    let copy = sandbox.path("copy");
+    copy_tree(&vectors().join("container/l0-minimal/container"), &copy);
+    let signature = copy.join("signatures/manifest.sig.json");
+    let mut value: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&signature).unwrap()).unwrap();
+    let text = value["signatures"][0]["value"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let flipped = if text.starts_with('A') { "B" } else { "A" }.to_string() + &text[1..];
+    value["signatures"][0]["value"] = serde_json::Value::from(flipped);
+    std::fs::write(&signature, serde_json::to_vec(&value).unwrap()).unwrap();
+    let invalid = import(&dir, &copy, "3200");
+    assert_eq!(invalid.code, 1, "{} {}", invalid.json, invalid.stderr);
+    assert!(invalid.json["hint"].is_null(), "{}", invalid.json);
+}

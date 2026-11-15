@@ -133,6 +133,8 @@ pub fn open(path: &Path, max_bytes: u64, max_entries: usize) -> Result<Received,
 /// `O_NONBLOCK` cleared for the read.
 fn open_checked(path: &Path, expected: &fs::Metadata) -> Result<fs::File, ImportError> {
     let changed = || usage(format!("{}: changed while being read", path.display()));
+    // Test builds only: hold here so a test can swap the file between the lstat and the open.
+    crate::fault::point_path(crate::fault::INTAKE_OPEN, path);
     let mut options = fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
