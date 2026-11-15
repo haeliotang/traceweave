@@ -117,7 +117,7 @@ jobs:
       - name: Check dependency licences with cargo-deny
         run: |
           cargo install cargo-deny --version 0.20.2 --locked
-          for crate in agent_os/core agent_os/sync agent_os/portable agent_os/node native/zk_alignment agent_os/tests/libp2p agent_os/tests/libp2p_live_binding agent_os/tests/libp2p_retry agent_os/tests/libp2p_wire; do
+          for crate in agent_os/core agent_os/sync agent_os/portable agent_os/node agent_os/weave_import native/zk_alignment agent_os/tests/libp2p agent_os/tests/libp2p_live_binding agent_os/tests/libp2p_retry agent_os/tests/libp2p_wire; do
             (cd "$crate" && cargo deny check licenses)
           done
       - name: Apache-licensed components keep a permissive dependency closure
@@ -125,6 +125,42 @@ jobs:
           for crate in agent_os/tests/libp2p agent_os/tests/libp2p_live_binding agent_os/tests/libp2p_retry agent_os/tests/libp2p_wire; do
             (cd "$crate" && cargo deny --config "$GITHUB_WORKSPACE/deny-permissive.toml" check licenses)
           done
+
+  weave-import:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: agent_os/weave_import
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: |
+          rustup toolchain install 1.94.0 --profile minimal --component rustfmt,clippy
+          rustup target add aarch64-linux-android --toolchain 1.94.0
+      - name: Test the weave-record/1 import crate (embedded Hyphaweave H1 verifier)
+        # The J1 Koinoweave samples are not in this repository (ruling F3); their tests are
+        # ignored here and run locally. The public Hyphaweave vectors cover the import path.
+        run: rustup run 1.94.0 cargo test --locked
+      - name: Format and lint
+        run: |
+          rustup run 1.94.0 cargo fmt --check
+          rustup run 1.94.0 cargo clippy --locked --all-targets -- -D warnings
+      - name: Compile for Android without a C toolchain
+        run: |
+          rustup run 1.94.0 cargo check --locked --lib --target aarch64-linux-android
+          tree=$(rustup run 1.94.0 cargo tree --locked --target aarch64-linux-android -e normal,build --prefix none)
+          if printf '%s\n' "$tree" | grep -E '^(cc|cmake|bindgen|ring|openssl-sys|[A-Za-z0-9_-]+-sys) v'; then
+            echo "native build dependency in the Android tree" >&2
+            exit 1
+          fi
+      - name: Feature checks (no test-hooks; no fault injection in the node default build)
+        run: CARGO="rustup run 1.94.0 cargo" scripts/check_features.sh
+      - name: Commit-point fault injection and node-lock race (node, test-only feature)
+        working-directory: agent_os/node
+        run: rustup run 1.94.0 cargo test --locked --features weave-fault-injection --test weave_faults
 
   portable-core:
     runs-on: ubuntu-24.04

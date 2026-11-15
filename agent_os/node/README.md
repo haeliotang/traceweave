@@ -50,6 +50,10 @@ traceweave-node engine-run       --dir D --task ID --engine native|openssl --inp
 traceweave-node http-effect      --dir D --task ID --operation OP --url http://127.0.0.1:PORT/path --body TEXT [--crash-after-send true]
 traceweave-node resume   --dir D --task ID
 traceweave-node verify  --dir D
+traceweave-node weave-trust  --dir D --declaration OWNER.json [--at MS]
+traceweave-node weave-import --dir D --in CONTAINER_DIR_OR_ZIP [--at MS]
+traceweave-node weave-list   --dir D
+traceweave-node weave-verify --dir D [--manifest-digest sha256:HEX] [--promote true] [--at MS]
 ```
 
 State lives in `state.bin` as the canonical version-3 envelope. Version 3 adds an optional
@@ -85,6 +89,32 @@ task, and keeps **zero grants** (history migrates, authority does not). A revoke
 post-revocation records are refused while pre-revocation history is accepted; wrong passphrases
 and tampered envelopes are rejected; `verify` checks the canonical round-trip, the audit chain and
 the identity book.
+
+## `weave-record/1` imports (J1b)
+
+The `weave-*` commands take delivery of `weave-record/1` containers (a directory or its zip)
+from another system and keep the received bytes unchanged under `D/weave/`. Verification is the
+embedded Hyphaweave H1 verifier (`agent_os/weave_import`, pinned commit in
+`HYPHAWEAVE_REV`); the node adds only the lock, the storage root and its audit chain, where each
+import, trust decision and promotion is one entry. Design and storage layout:
+[`docs/weave_record_import_2026-11-15.md`](../../docs/weave_record_import_2026-11-15.md).
+
+- `weave-trust` adds a `human`/`organization` `weave.key.declared` (for example a Koinoweave
+  owner declaration received over a trusted channel) to the node-local keyset and prints its key
+  id and public-key SHA-256 for comparison. Trust is device-local and does not migrate.
+- `weave-import` verifies the staged copy with the local keyset and the stored predecessor:
+  `valid` is accepted (exit 0; a fork is accepted with exit 4), `unverifiable` because only a
+  local trust root is missing (every error `E_KEY_UNTRUSTED`) is held for trust (exit 3), any
+  other `unverifiable`, `invalid`, or a predecessor that is not accepted is rejected (exit 1;
+  only the report and the audit entry are kept), usage errors store nothing (exit 2). A `valid`
+  container whose manifest digest is held for trust is accepted, and the held copy is moved to
+  `superseded/`.
+- `weave-list` lists accepted, held, superseded and rejected containers and checks every stored audit
+  payload against the chain. `weave-verify` re-verifies from storage and compares with the
+  stored report bytes; `--promote true` moves a held container that is now `valid`.
+- `valid` means: under the keys this node trusts locally, every digest and signature matched.
+  It does not mean the content is true. Unregistered kinds (for example `koinoweave.*`) are
+  checked for integrity and authorisation only; their bodies are not validated.
 
 ## Signed handoffs
 

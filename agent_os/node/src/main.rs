@@ -26,6 +26,8 @@ use p256::ecdsa::signature::Signer;
 use p256::ecdsa::SigningKey;
 use p256::pkcs8::EncodePublicKey;
 use sha2::{Digest, Sha256};
+mod weave;
+
 use traceweave_portable::{
     fingerprint, authorize, CheckpointStep, Clock, Decision, DeviceEnrollment, DeviceRevocation,
     AuditChain, ConflictRecord, EffectOutcome, Grant, GrantRequest, IdentityBook, StepStatus,
@@ -101,7 +103,7 @@ fn hex_encode(bytes: &[u8]) -> String {
 }
 
 fn hex_decode(text: &str) -> NodeResult<Vec<u8>> {
-    if text.len() % 2 != 0 {
+    if !text.len().is_multiple_of(2) {
         return Err("odd hex length".to_string());
     }
     (0..text.len() / 2)
@@ -5703,7 +5705,13 @@ fn run(args: Args) -> NodeResult<String> {
 }
 
 fn main() -> ExitCode {
-    match Args::parse().and_then(run) {
+    let args = Args::parse();
+    if let Ok(parsed) = &args {
+        if let Some(code) = weave::dispatch(parsed) {
+            return code;
+        }
+    }
+    match args.and_then(run) {
         Ok(output) => {
             println!("{output}");
             ExitCode::SUCCESS
