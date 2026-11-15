@@ -64,6 +64,14 @@ Android TWPH3 is no longer a pending piece: the isolated variant passed a synthe
 ([device record](proof_trackb_twph3_device_2026-11-14.md)). The 0.1.5 schema migration is still
 unverified and is part of the future release work, not this branch test.
 
+## Physical-host work still blocked
+
+- **P1 two physical hosts**: the runbook is `docs/trpt_two_host_runbook_2026-11-15.md`; it has not
+  been executed because only one host is available. The LAN test in
+  `docs/proof_trpt_tls_remote_2026-11-14.md` is explicitly one machine.
+- **P3 real 0.1.5 database migration**: the synthetic v20 probe passed, but the real database cannot
+  be copied out or upgraded without root or a sacrificial install. Not attempted.
+
 ## Boundaries that should not move
 
 - History migrates; authority does not. Imported and recovered tasks always need fresh grants.
