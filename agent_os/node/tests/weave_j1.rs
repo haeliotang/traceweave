@@ -286,7 +286,8 @@ fn j1_tampered_containers_are_never_taken() {
     let c2 = j1().join("container-2");
     // (name, base, previous needed, change, expected verdict, expected aggregated errors)
     type Change = Box<dyn FnOnce(&Path)>;
-    let cases: Vec<(&str, &Path, bool, Change, &str, Vec<&str>)> = vec![
+    type Case<'a> = (&'a str, &'a Path, bool, Change, &'a str, Vec<&'a str>);
+    let cases: Vec<Case> = vec![
         (
             "receipt-byte",
             &c1,
