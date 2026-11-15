@@ -438,3 +438,52 @@ fn j1_tampered_containers_are_never_taken() {
         println!("{line}");
     }
 }
+
+/// K1 (decision 2026-11-15 #12) on the J1 samples, both orders of review 甲 high-1: a copy of
+/// container-1 whose manifest signature names an undeclared key (same manifest digest) is
+/// rejected and never blocks container-1 itself nor container-2 after it.
+#[test]
+#[ignore = "needs the J1a samples (J1_FIXTURES_DIR)"]
+fn j1_unknown_key_copy_never_blocks_the_chain() {
+    let c1 = j1().join("container-1");
+    let c2 = j1().join("container-2");
+    for trust_first in [true, false] {
+        let sandbox = Sandbox::new(if trust_first {
+            "j1-k1-trust-first"
+        } else {
+            "j1-k1-import-first"
+        });
+        let dir = sandbox.path("node");
+        init(&dir);
+        let baseline = list(&dir)["audit_length"].as_u64().unwrap();
+        let copy = sandbox.path("copy");
+        copy_with_unknown_signing_key(&c1, &copy);
+        if trust_first {
+            assert_eq!(trust(&dir, &owner()).code, 0);
+        }
+        let bad = import(&dir, &copy, "3000");
+        assert_eq!(bad.code, 1, "{trust_first}: {} {}", bad.json, bad.stderr);
+        assert_eq!(bad.json["reason"], "unverifiable-not-only-untrusted-key");
+        assert_eq!(bad.json["manifest_digest"], J1_C1_DIGEST);
+        assert!(!dir.join("weave/pending").exists());
+        if !trust_first {
+            let held = import(&dir, &c1, "3100");
+            assert_eq!(held.code, 3, "{} {}", held.json, held.stderr);
+            assert_eq!(held.json["decision"], "held-for-trust");
+            assert_eq!(trust(&dir, &owner()).code, 0);
+        }
+        let one = import(&dir, &c1, "3200");
+        assert_eq!(one.code, 0, "{trust_first}: {} {}", one.json, one.stderr);
+        assert_eq!(one.json["decision"], "accepted");
+        assert_eq!(one.json["superseded_pending"].is_string(), !trust_first);
+        let two = import(&dir, &c2, "3300");
+        assert_eq!(two.code, 0, "{trust_first}: {} {}", two.json, two.stderr);
+        assert_eq!(two.json["chain"]["status"], "linked-to-stored-predecessor");
+        assert_eq!(two.json["counts"]["valid"], 22);
+        let listing = list(&dir);
+        assert_eq!(listing["containers"].as_array().unwrap().len(), 2);
+        audit_consistent(&listing, baseline);
+        let reverified = node(&["weave-verify", "--dir", s(&dir)]);
+        assert_eq!(reverified.code, 0, "{}", reverified.json);
+    }
+}

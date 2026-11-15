@@ -100,10 +100,13 @@ import, trust decision and promotion is one entry. Design and storage layout:
   owner declaration received over a trusted channel) to the node-local keyset and prints its key
   id and public-key SHA-256 for comparison. Trust is device-local and does not migrate.
 - `weave-import` verifies the staged copy with the local keyset and the stored predecessor:
-  `valid` is accepted (exit 0; a fork is accepted with exit 4), `unverifiable` is held for trust
-  (exit 3), `invalid` or a predecessor that is not accepted is rejected (exit 1; only the report
-  and the audit entry are kept), usage errors store nothing (exit 2).
-- `weave-list` lists accepted, held and rejected containers and checks every stored audit
+  `valid` is accepted (exit 0; a fork is accepted with exit 4), `unverifiable` because only a
+  local trust root is missing (every error `E_KEY_UNTRUSTED`) is held for trust (exit 3), any
+  other `unverifiable`, `invalid`, or a predecessor that is not accepted is rejected (exit 1;
+  only the report and the audit entry are kept), usage errors store nothing (exit 2). A `valid`
+  container whose manifest digest is held for trust is accepted, and the held copy is moved to
+  `superseded/`.
+- `weave-list` lists accepted, held, superseded and rejected containers and checks every stored audit
   payload against the chain. `weave-verify` re-verifies from storage and compares with the
   stored report bytes; `--promote true` moves a held container that is now `valid`.
 - `valid` means: under the keys this node trusts locally, every digest and signature matched.

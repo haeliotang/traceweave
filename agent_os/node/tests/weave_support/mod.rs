@@ -286,3 +286,28 @@ pub const J1_C1_DIGEST: &str =
     "sha256:bd6785fe58b486e0c93e9cd883c50f4d9cccd440ac0d9a4ad000be201326bd4b";
 pub const J1_C2_DIGEST: &str =
     "sha256:d514554910cf3be1a0224079af2c35eacf9ff467acb437efc96da6c7df5c3611";
+
+/// A copy of `from` whose manifest signature entry names an undeclared key. The signature file
+/// is not covered by the manifest digest (§11.3), so anyone can make this from a public export
+/// without any private key; H1 says `unverifiable` with `E_KEY_UNKNOWN`.
+pub fn copy_with_unknown_signing_key(from: &Path, to: &Path) {
+    copy_tree(from, to);
+    let path = to.join("signatures/manifest.sig.json");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let start = text.find("\"key\":\"").unwrap() + "\"key\":\"".len();
+    let end = start + text[start..].find('"').unwrap();
+    let tampered = format!(
+        "{}ed25519:00000000000000000000000000000000{}",
+        &text[..start],
+        &text[end..]
+    );
+    assert_ne!(tampered, text);
+    std::fs::write(&path, tampered).unwrap();
+}
+
+pub fn audit_payload(meta_path: &Path, prefix: &str) -> serde_json::Value {
+    let meta: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(meta_path).unwrap()).unwrap();
+    let payload = meta["audit"]["payload"].as_str().unwrap();
+    serde_json::from_str(payload.strip_prefix(prefix).unwrap()).unwrap()
+}
