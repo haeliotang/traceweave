@@ -21,8 +21,9 @@ independent review; the commits below are local and were not externally reproduc
 | `Cargo.lock` SHA-256 | `f54713ffa1ed102db7aab9f1791aee5d335b04a23dc5e7852ebb0ba4b6c7eff7` |
 | debug binary SHA-256 | `71e757b7edfc4c0ec3072dcf57fa02a6fc15faaaba779d312abc4275ffa7384f` |
 
-Unpushed local commits: `f04a362`, `1d117df`, `b6de406`, `21eb255`. The TLS/TRPT code is in these
-commits, so an external reviewer cannot yet see it on GitHub.
+Unpushed local commits: `f04a362`, `1d117df`, `b6de406`, `21eb255`, and the freeze commit `f589e35`
+(this record). The TLS/TRPT code is in these commits, so an external reviewer cannot yet see it on
+GitHub.
 
 ## Commands
 
