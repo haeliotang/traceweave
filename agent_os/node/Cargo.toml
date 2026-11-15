@@ -5,7 +5,8 @@
 name = "traceweave-node"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.85"
+# 1.87: traceweave-weave-import embeds hyphaweave-verify, which declares rust-version 1.87.
+rust-version = "1.87"
 authors = ["Inceptless <support@inceptless.com>"]
 license = "AGPL-3.0-or-later"
 description = "Headless reference node for the portable substrate (PC-1): identity signing, encrypted memory exchange, persistent recovery"
@@ -16,6 +17,7 @@ path = "src/main.rs"
 
 [dependencies]
 traceweave-portable = { path = "../portable" }
+traceweave-weave-import = { path = "../weave_import" }
 p256 = { version = "0.14", features = ["ecdsa", "pkcs8"] }
 sha2 = "0.10.8"
 aes-gcm = "0.10.3"
@@ -27,3 +29,8 @@ serde_json = "1.0"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rcgen = "0.13"
 x509-parser = "0.16"
+
+[features]
+# Test-only commit-point fault injection for the weave-* commands (tests/weave_faults.rs).
+# Never part of a default build (agent_os/weave_import/scripts/check_features.sh enforces it).
+weave-fault-injection = ["traceweave-weave-import/fault-injection"]
