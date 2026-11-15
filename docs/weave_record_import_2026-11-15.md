@@ -29,11 +29,13 @@ F6 (甲, 甲, 甲), F7 甲, F8 甲 as recommended (may be overturned); F9 out of
 - Pinning the commit does not pin H1's tested dependency versions: Traceweave's lock resolves
   them again. The crate's `Cargo.lock` was seeded from H1's own `verifiers/rust/Cargo.lock` at
   that commit, so every package of H1's tree has H1's version (0 mismatches). In the node lock,
-  `generic-array` (0.14.7 → 0.14.9) and `crypto-common` (0.1.7 → 0.1.6) were moved to H1's
-  versions with `cargo update --precise`; five packages remain that H1's lock does not contain
-  at all (`rand_core 0.6.4`, `getrandom 0.2.17` / `0.4.3`, `wasi`, `r-efi`): the node's own
-  `aes-gcm`/`p256` features switch on `crypto-common`'s optional `rand_core` path, which H1
-  never enables. They cannot be aligned without changing the node's dependencies.
+  `crypto-common` was moved to H1's 0.1.6 with `cargo update --precise`. Six packages of H1's
+  tree keep other versions there: `generic-array` stays at the node's 0.14.7, because 0.14.9
+  deprecates `GenericArray::from_slice`, which the node calls seven times (new warnings);
+  `rand_core 0.6.4`, `getrandom 0.2.17` / `0.4.3`, `wasi` and `r-efi` are not in H1's lock at
+  all: the node's own `aes-gcm`/`p256` features switch on `crypto-common`'s optional
+  `rand_core` path, which H1 never enables. They cannot be aligned without changing the node's
+  dependencies or code.
 - `HYPHAWEAVE_REV` (`src/lib.rs`) is the commit Traceweave records in every metadata file and
   in every report path, because H1's report says only `verifier.version = "0.1.0"`.
   `tests/pin.rs` asserts it equals the commit in `Cargo.lock` and in `Cargo.toml`.
