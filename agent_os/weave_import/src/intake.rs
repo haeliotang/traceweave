@@ -10,9 +10,17 @@
 //!
 //! Directory rules: only ordinary files and directories are taken. A symbolic link anywhere
 //! (including the root), a FIFO, socket or device, or a name that is not UTF-8 is a usage error
-//! naming the path; a FIFO is never opened, so it cannot block the import. `readable/` at the
-//! container root is not read at all (F8): its presence is recorded, its content is not kept.
-//! The zip form is kept whole, `readable/` included, and is never extracted.
+//! naming the path. Every file is opened with `O_NONBLOCK | O_NOFOLLOW` and checked with
+//! `fstat` (a regular file, the same device and inode that `lstat` saw) before it is read, so a
+//! FIFO, including one swapped in after the `lstat`, can never block the import.
+//!
+//! `readable` at the container root (F8): when it is a directory, its content is not read or
+//! kept, but an empty `readable/` is created in the staged copy, so that H1 notes it
+//! (`N_READABLE_PRESENT`) and the stored report is the report on what was received. When it is
+//! not a directory it is an ordinary entry like any other: a regular file is taken (H1 then
+//! reports `E_CONTAINER_ENTRY` and the container is rejected); a symbolic link, FIFO or other
+//! special file is a usage error. The zip form is kept whole, `readable/` included, and is
+//! never extracted.
 
 use std::fs;
 use std::io::Read;
@@ -54,11 +62,12 @@ impl Form {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DirectoryIntake {
     /// Relative directory paths (`/`-separated), sorted, the root excluded. Empty directories
-    /// are kept: an empty `blobs/` changes the verdict (§11.7).
+    /// are kept: an empty `blobs/` changes the verdict (§11.7). A root `readable/` directory is
+    /// listed here (kept empty, F8).
     pub dirs: Vec<String>,
     /// Relative file paths with their bytes, sorted by path.
     pub files: Vec<(String, Vec<u8>)>,
-    /// True when the root held a `readable` entry, which was not read (F8).
+    /// True when the root held a `readable/` directory, whose content was not read (F8).
     pub readable_present: bool,
     /// Summed file bytes.
     pub total_bytes: u64,
@@ -116,27 +125,47 @@ pub fn open(path: &Path, max_bytes: u64, max_entries: usize) -> Result<Received,
 
 /// Opens a regular file that `lstat` already classified, and checks that the opened file is
 /// the same regular file (no swap between the `lstat` and the `open`).
+///
+/// The open itself must not block: a FIFO swapped in after the `lstat` would otherwise block
+/// `open(2)` until a writer appears, holding the node lock. So the file is opened with
+/// `O_NONBLOCK | O_NOFOLLOW` (a FIFO opens at once for reading, a symbolic link fails), `fstat`
+/// must show a regular file with the device and inode `lstat` saw, and only then is
+/// `O_NONBLOCK` cleared for the read.
 fn open_checked(path: &Path, expected: &fs::Metadata) -> Result<fs::File, ImportError> {
-    let file =
-        fs::File::open(path).map_err(|error| usage(format!("{}: {error}", path.display())))?;
+    let changed = || usage(format!("{}: changed while being read", path.display()));
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
+    }
+    let file = options.open(path).map_err(|error| {
+        #[cfg(unix)]
+        if error.raw_os_error() == Some(libc::ELOOP) {
+            // O_NOFOLLOW met a symbolic link: it was swapped in after the lstat.
+            return changed();
+        }
+        usage(format!("{}: {error}", path.display()))
+    })?;
     let opened = file
         .metadata()
         .map_err(|error| usage(format!("{}: {error}", path.display())))?;
     if !opened.is_file() {
-        return Err(usage(format!(
-            "{}: changed while being read",
-            path.display()
-        )));
+        return Err(changed());
     }
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
         if opened.dev() != expected.dev() || opened.ino() != expected.ino() {
-            return Err(usage(format!(
-                "{}: changed while being read",
-                path.display()
-            )));
+            return Err(changed());
         }
+        // A verified regular file: back to ordinary (blocking) reads.
+        nix::fcntl::fcntl(
+            &file,
+            nix::fcntl::FcntlArg::F_SETFL(nix::fcntl::OFlag::empty()),
+        )
+        .map_err(|error| usage(format!("{}: {error}", path.display())))?;
     }
     #[cfg(not(unix))]
     let _ = expected;
@@ -222,9 +251,16 @@ pub fn read_directory(
             } else {
                 format!("{relative}/{name}")
             };
-            if relative.is_empty() && name == "readable" {
-                // F8: never stat-ed or read; only its presence is recorded.
+            let path = root.join(&child_relative);
+            let child = fs::symlink_metadata(&path)
+                .map_err(|error| usage(format!("{}: {error}", path.display())))?;
+            let kind = child.file_type();
+            if relative.is_empty() && name == "readable" && kind.is_dir() {
+                // F8: the content of `readable/` is never read or kept. The directory itself is
+                // staged empty so that H1 sees what was received (`N_READABLE_PRESENT`). A
+                // `readable` that is not a directory falls through as an ordinary entry.
                 intake.readable_present = true;
+                intake.dirs.push(child_relative);
                 continue;
             }
             entries += 1;
@@ -234,10 +270,6 @@ pub fn read_directory(
                     root.display()
                 )));
             }
-            let path = root.join(&child_relative);
-            let child = fs::symlink_metadata(&path)
-                .map_err(|error| usage(format!("{}: {error}", path.display())))?;
-            let kind = child.file_type();
             if kind.is_symlink() {
                 return Err(usage(format!(
                     "{}: symbolic link inside the container",
@@ -272,4 +304,67 @@ pub fn read_directory(
     intake.dirs.sort();
     intake.files.sort_by(|left, right| left.0.cmp(&right.0));
     Ok(intake)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    /// K3, deterministic: `lstat` saw a regular file, then a FIFO took its name before the
+    /// `open`. The open must return at once (the swap is reported), not wait for a writer.
+    /// Fifty rounds, each with a timeout; a blocked round is unblocked by opening the FIFO for
+    /// writing, then counted as a failure.
+    #[test]
+    fn fifo_swapped_in_after_lstat_is_refused_without_blocking() {
+        let dir = std::env::temp_dir().join(format!(
+            "traceweave-intake-fifo-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("record.json");
+        let mut blocked = 0;
+        let rounds = 50;
+        for _ in 0..rounds {
+            let _ = fs::remove_file(&path);
+            fs::write(&path, b"{}").unwrap();
+            let seen = fs::symlink_metadata(&path).unwrap();
+            fs::remove_file(&path).unwrap();
+            let made = std::process::Command::new("mkfifo")
+                .arg(&path)
+                .status()
+                .unwrap();
+            assert!(made.success());
+            let (sender, receiver) = mpsc::channel();
+            let opener = {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    let result = open_checked(&path, &seen).map(|_| ());
+                    let _ = sender.send(result);
+                })
+            };
+            match receiver.recv_timeout(Duration::from_secs(5)) {
+                Ok(result) => {
+                    let error = result.expect_err("a FIFO must not be opened as a file");
+                    assert!(
+                        error.to_string().contains("changed while being read"),
+                        "{error}"
+                    );
+                }
+                Err(_) => {
+                    blocked += 1;
+                    // Unblock the reader so the thread can finish.
+                    let _ = fs::OpenOptions::new().write(true).open(&path);
+                }
+            }
+            opener.join().unwrap();
+        }
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(blocked, 0, "{blocked} of {rounds} opens blocked on a FIFO");
+    }
 }

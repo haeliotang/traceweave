@@ -18,13 +18,21 @@ path = "src/lib.rs"
 
 [dependencies]
 # The Hyphaweave H1 verifier, pinned to a full commit. Upgrading it is a separate commit that
-# changes this rev, `HYPHAWEAVE_REV` in src/lib.rs and Cargo.lock together (see README.md).
+# changes this rev, `HYPHAWEAVE_REV` in src/lib.rs and Cargo.lock together (see
+# docs/weave_record_import_2026-11-15.md, "Upgrading H1").
 # Only the default features are used: the `test-hooks` feature must never be enabled here
 # (scripts/check_features.sh enforces it).
 hyphaweave-verify = { git = "https://github.com/haeliotang/hyphaweave", rev = "a5f5de7456b632eaaf9fb679a18476f98565c13c" }
 # Traceweave's own metadata, index and journal only. Received records and manifests are never
 # parsed or written with serde_json.
 serde_json = "1.0"
+
+[target.'cfg(unix)'.dependencies]
+# Reading received files without ever blocking on a FIFO: open with O_NONBLOCK | O_NOFOLLOW,
+# check with fstat, then clear O_NONBLOCK (src/intake.rs). `libc` gives the flag constants
+# (already in H1's tree); `nix` gives a safe fcntl, so the crate stays `forbid(unsafe_code)`.
+libc = "0.2"
+nix = { version = "0.30", default-features = false, features = ["fs"] }
 
 [features]
 # Test-only: lets the node's fault-injection tests stop the process at a named commit point.

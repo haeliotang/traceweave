@@ -8,7 +8,14 @@
 //! `previous`. It then applies the receiving rules:
 //!
 //! - the unit is the whole container: it is accepted whole or not at all;
-//! - `invalid` is rejected (F5 甲); `unverifiable` is held for trust (F5 乙);
+//! - `invalid` is rejected (F5 甲);
+//! - `unverifiable` is held for trust (F5 乙) only when the one thing missing is a local trust
+//!   root: every error code, container and record, is `E_KEY_UNTRUSTED`. Any other
+//!   `unverifiable` (for example `E_KEY_UNKNOWN` or `E_SIG_UNVERIFIABLE`, which anyone can cause
+//!   by editing the unsigned `signatures/manifest.sig.json`) is rejected like `invalid`;
+//! - a `valid` container whose manifest digest is only held for trust is accepted, and the held
+//!   copy is marked superseded: a held copy never blocks the container it claims to be;
+//! - a `valid` or held container whose manifest fields cannot be read is rejected;
 //! - a predecessor that is not accepted in the store rejects the container (F6-1 甲);
 //! - a new chain head for a known origin is accepted and flagged (F6-2 甲);
 //! - a second container naming an accepted predecessor that already has an accepted
@@ -225,6 +232,12 @@ pub enum RejectReason {
     PredecessorMissing,
     /// The named predecessor is only held for trust, not accepted.
     PredecessorPending,
+    /// H1 verdict `unverifiable` for a reason other than a missing local trust root (F5 乙 as
+    /// narrowed by decision 2026-11-15 #12 K1).
+    UnverifiableBeyondTrust,
+    /// H1 judged it `valid` (or only missing trust) but the manifest fields could not be read
+    /// with H1's own parser; nothing could be filed under its origin or chain.
+    ManifestUnreadable,
 }
 
 impl RejectReason {
@@ -235,6 +248,8 @@ impl RejectReason {
             Self::Invalid => "invalid",
             Self::PredecessorMissing => "predecessor-not-in-store",
             Self::PredecessorPending => "predecessor-held-for-trust",
+            Self::UnverifiableBeyondTrust => "unverifiable-not-only-untrusted-key",
+            Self::ManifestUnreadable => "manifest-fields-unreadable",
         }
     }
 }
@@ -302,6 +317,8 @@ pub struct ReportSummary {
     pub container_errors: Vec<String>,
     /// Container notices.
     pub container_notices: Vec<String>,
+    /// Every error code, container and record, deduplicated and sorted.
+    pub error_codes: Vec<String>,
     /// `limitations`, verbatim.
     pub limitations: Vec<String>,
 }
@@ -346,7 +363,25 @@ impl ReportSummary {
             summary.container_notices =
                 container.notices.iter().map(|c| (*c).to_string()).collect();
         }
+        let codes: BTreeSet<String> = summary
+            .container_errors
+            .iter()
+            .chain(summary.record_errors.keys())
+            .cloned()
+            .collect();
+        summary.error_codes = codes.into_iter().collect();
         summary
+    }
+
+    /// True when the only thing missing is a local trust root: every error code is
+    /// `E_KEY_UNTRUSTED` (and there is at least one).
+    #[must_use]
+    pub fn only_trust_missing(&self) -> bool {
+        !self.error_codes.is_empty()
+            && self
+                .error_codes
+                .iter()
+                .all(|code| code == hyphaweave_verify::error_codes::e::KEY_UNTRUSTED)
     }
 }
 
@@ -367,6 +402,9 @@ pub struct Assessment {
     pub chain: ChainFacts,
     /// Counts.
     pub summary: ReportSummary,
+    /// True for an [`Decision::Accept`] whose manifest digest is held for trust: the held copy
+    /// is marked superseded in the same transaction.
+    pub supersedes_pending: bool,
 }
 
 impl Assessment {
@@ -469,6 +507,7 @@ pub fn assess(
                 .any(|entry| entry.state == state && entry.manifest_digest == digest)
         })
     };
+    let mut supersedes_pending = false;
     let decision = match report.verdict {
         Verdict::Invalid => Decision::Reject(RejectReason::Invalid),
         _ if predecessor_problem.is_some() => {
@@ -477,11 +516,23 @@ pub fn assess(
         Verdict::Valid if existing(EntryState::Accepted) => {
             Decision::Duplicate(EntryState::Accepted)
         }
-        Verdict::Valid if existing(EntryState::Pending) => Decision::Duplicate(EntryState::Pending),
-        Verdict::Valid => Decision::Accept,
+        // Nothing can be filed without its origin and chain fields.
+        Verdict::Valid if facts.is_none() => Decision::Reject(RejectReason::ManifestUnreadable),
+        Verdict::Valid => {
+            // K1 ②: a held copy under the same digest never blocks the valid container.
+            supersedes_pending = existing(EntryState::Pending);
+            Decision::Accept
+        }
+        // K1 ①: only "the local trust root is missing" is held; anything else that keeps the
+        // verifier from deciding is rejected like `invalid`.
+        _ if !summary.only_trust_missing() => {
+            Decision::Reject(RejectReason::UnverifiableBeyondTrust)
+        }
         _ if existing(EntryState::Pending) => Decision::Duplicate(EntryState::Pending),
-        // An unverifiable container whose digest is already accepted cannot happen with the
-        // same keyset; it is held separately rather than overwriting the accepted copy.
+        _ if facts.is_none() => Decision::Reject(RejectReason::ManifestUnreadable),
+        // The local keyset only grows, so a container accepted under it cannot later lack
+        // only trust under the same digest; were it to happen, the copy is held separately
+        // rather than overwriting the accepted one.
         _ => Decision::HoldForTrust,
     };
     Ok(Assessment {
@@ -492,6 +543,7 @@ pub fn assess(
         decision,
         chain,
         summary,
+        supersedes_pending,
     })
 }
 

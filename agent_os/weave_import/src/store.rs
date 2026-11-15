@@ -17,6 +17,9 @@
 //! containers/<hex>/traceweave/keyset/<sha256>.json     keyset snapshot used by the reports
 //! containers/<hex>/traceweave/events/<seq>.json        later events (promotion, re-verify)
 //! pending/<hex>/...                            held for trust, same shape
+//! superseded/<seq>/...                         a held bundle replaced by the valid container
+//!                                              accepted at audit <seq>; marker in
+//!                                              traceweave/superseded.json
 //! rejected/<seq>/traceweave/...                rejected: metadata and report, no original
 //! aborted/<seq>.json                           a committed transaction that could not finish
 //! index.json                                   derived listing, rebuilt from the above
@@ -67,6 +70,8 @@ pub const ACCEPTED_DIR: &str = "containers";
 pub const PENDING_DIR: &str = "pending";
 /// Rejection log.
 pub const REJECTED_DIR: &str = "rejected";
+/// Held bundles superseded by a valid container with the same manifest digest.
+pub const SUPERSEDED_DIR: &str = "superseded";
 /// Aborted transactions.
 pub const ABORTED_DIR: &str = "aborted";
 /// Metadata path inside a bundle.
@@ -159,6 +164,8 @@ pub struct ImportOutcome {
     pub stored_at: Option<String>,
     /// Recovery done before the import.
     pub recovery: Recovery,
+    /// Where the held copy with the same manifest digest went, when this import superseded it.
+    pub superseded_pending: Option<String>,
 }
 
 impl ImportOutcome {
@@ -181,7 +188,7 @@ impl ImportOutcome {
         value["reason"] = match assessment.decision {
             Decision::Reject(reason) => Value::from(reason.as_str()),
             Decision::Duplicate(EntryState::Pending) => Value::from(
-                "already held for trust; after weave-trust run weave-verify --promote true",
+                "already held for trust; after weave-trust run weave-verify --promote true, or import it again",
             ),
             _ => Value::Null,
         };
@@ -190,6 +197,10 @@ impl ImportOutcome {
         value["audit_seq"] = self.audit_seq.map_or(Value::Null, Value::from);
         value["stored_at"] = self.stored_at.clone().map_or(Value::Null, Value::from);
         value["recovery"] = self.recovery.to_json();
+        value["superseded_pending"] = self
+            .superseded_pending
+            .clone()
+            .map_or(Value::Null, Value::from);
         value
     }
 }
@@ -721,6 +732,7 @@ impl<P: WeavePort> Store<P> {
                     audit_seq: None,
                     stored_at: None,
                     recovery: Recovery::default(),
+                    superseded_pending: None,
                 });
             }
             Decision::Accept => Some(EntryState::Accepted),
@@ -737,6 +749,21 @@ impl<P: WeavePort> Store<P> {
             }
             None => format!("{REJECTED_DIR}/{seq}"),
         };
+        // K1 ②: the held copy with this manifest digest is moved out of `pending/` in the same
+        // transaction, with a marker naming the container that superseded it.
+        let superseded = if assessment.supersedes_pending {
+            let digest = assessment.manifest_digest().ok_or_else(|| {
+                ImportError::Store("no manifest digest for a superseding container".to_string())
+            })?;
+            let held = bundle_dir(EntryState::Pending, hex_of(digest)?);
+            let held_meta = self
+                .read_json(&format!("{held}/{META}"))?
+                .ok_or_else(|| ImportError::Store(format!("{held}: held bundle without meta")))?;
+            Some((held, format!("{SUPERSEDED_DIR}/{seq}"), held_meta))
+        } else {
+            None
+        };
+        let superseded_pending = superseded.as_ref().map(|(_, to, _)| to.clone());
         if destination_state.is_none() {
             // F5 甲: the original of a rejected container is not kept.
             self.port.remove_all(&original)?;
@@ -752,12 +779,19 @@ impl<P: WeavePort> Store<P> {
                     _ => Value::Null,
                 },
                 "verdict": assessment.summary.verdict,
+                "error_codes": assessment.summary.error_codes,
+                "report_sha256": sha256_hex(&assessment.report_bytes),
                 "manifest_digest": assessment.manifest_digest(),
                 "input_sha256": assessment.report.input.sha256,
                 "received_form": form.as_str(),
                 "context_id": assessment.context.id(),
                 "new_chain_head": assessment.chain.new_chain_head,
                 "fork_with": assessment.chain.fork_with,
+                "superseded_pending": superseded.as_ref().map(|(from, to, held_meta)| j!({
+                    "from": from,
+                    "to": to,
+                    "held_audit_seq": held_meta["audit"]["seq"],
+                })),
                 "h1_rev": HYPHAWEAVE_REV,
                 "at_ms": at_ms,
             })
@@ -803,6 +837,7 @@ impl<P: WeavePort> Store<P> {
             "record_notices": assessment.summary.record_notices,
             "container_errors": assessment.summary.container_errors,
             "container_notices": assessment.summary.container_notices,
+            "error_codes": assessment.summary.error_codes,
             "limitations": assessment.summary.limitations,
             "context_id": context_id,
             "context": assessment.context.to_json(),
@@ -822,6 +857,11 @@ impl<P: WeavePort> Store<P> {
                 "new_chain_head": assessment.chain.new_chain_head,
                 "fork_with": assessment.chain.fork_with,
             },
+            "superseded_pending": superseded.as_ref().map(|(from, to, held_meta)| j!({
+                "from": from,
+                "to": to,
+                "held_audit_seq": held_meta["audit"]["seq"],
+            })),
             "audit": audit_record(seq, &payload),
         });
         self.port
@@ -840,15 +880,25 @@ impl<P: WeavePort> Store<P> {
                 )?;
             }
         }
+        let mut moves = vec![(bundle.clone(), destination.clone())];
+        if let Some((from, to, _)) = &superseded {
+            let marker = format!("{staging}/superseded.json");
+            self.port.write_file(
+                &marker,
+                &to_bytes(&j!({
+                    "format": "traceweave-weave-superseded/1",
+                    "manifest_digest": assessment.manifest_digest(),
+                    "held_at": from,
+                    "superseded_by": destination,
+                    "at_ms": at_ms,
+                    "audit": audit_record(seq, &payload),
+                }))?,
+            )?;
+            moves.push((from.clone(), to.clone()));
+            moves.push((marker, format!("{to}/traceweave/superseded.json")));
+        }
         fault::point("meta");
-        self.commit(
-            audit,
-            op,
-            staging,
-            seq,
-            &payload,
-            &[(bundle.clone(), destination.clone())],
-        )?;
+        self.commit(audit, op, staging, seq, &payload, &moves)?;
         Ok(ImportOutcome {
             form,
             assessment,
@@ -856,6 +906,7 @@ impl<P: WeavePort> Store<P> {
             audit_seq: Some(seq),
             stored_at: Some(destination),
             recovery: Recovery::default(),
+            superseded_pending,
         })
     }
 
@@ -1231,6 +1282,8 @@ impl<P: WeavePort> Store<P> {
                     "format": "traceweave-weave-audit/1",
                     "manifest_digest": manifest_digest,
                     "verdict": current.summary.verdict,
+                    "error_codes": current.summary.error_codes,
+                    "report_sha256": sha256_hex(&current.report_bytes),
                     "context_id": context_id,
                     "new_chain_head": current.chain.new_chain_head,
                     "fork_with": current.chain.fork_with,
@@ -1343,6 +1396,28 @@ impl<P: WeavePort> Store<P> {
                 "audit_seq": meta["audit"]["seq"],
             }));
         }
+        let mut superseded = Vec::new();
+        for (path, meta) in self.metas(SUPERSEDED_DIR)? {
+            audit_refs.push(j!({"what": "import", "path": path, "audit": meta["audit"]}));
+            for name in self.port.list(&format!("{path}/traceweave/events"))? {
+                if let Some(event) = self.read_json(&format!("{path}/traceweave/events/{name}"))? {
+                    audit_refs
+                        .push(j!({"what": event["event"], "path": path, "audit": event["audit"]}));
+                }
+            }
+            let marker = self
+                .read_json(&format!("{path}/traceweave/superseded.json"))?
+                .unwrap_or(Value::Null);
+            superseded.push(j!({
+                "path": path,
+                "manifest_digest": meta["manifest_digest"],
+                "verdict_at_import": meta["verdict"],
+                "error_codes_at_import": meta["error_codes"],
+                "audit_seq": meta["audit"]["seq"],
+                "superseded_by": marker["superseded_by"],
+                "superseded_audit_seq": marker["audit"]["seq"],
+            }));
+        }
         let mut trust = Vec::new();
         for name in self.port.list(TRUST_LOG_DIR)? {
             if let Some(record) = self.read_json(&format!("{TRUST_LOG_DIR}/{name}"))? {
@@ -1365,6 +1440,7 @@ impl<P: WeavePort> Store<P> {
             "h1_rev": HYPHAWEAVE_REV,
             "containers": containers,
             "rejected": rejected,
+            "superseded": superseded,
             "trust": trust,
             "audit_refs": audit_refs,
         }))
