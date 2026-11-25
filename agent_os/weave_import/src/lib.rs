@@ -40,7 +40,7 @@ pub use hyphaweave_verify;
 /// `verifier.version` is the crate version (`0.1.0`) and cannot tell H1 revisions apart, so
 /// Traceweave records this full commit id in every stored metadata file and report path.
 /// A test checks it against the commit pinned in `Cargo.lock`.
-pub const HYPHAWEAVE_REV: &str = "a5f5de7456b632eaaf9fb679a18476f98565c13c";
+pub const HYPHAWEAVE_REV: &str = "49dcb71428f56520bf0d4e059da1946ca7221c73";
 
 /// Where the pinned commit comes from.
 pub const HYPHAWEAVE_REPOSITORY: &str = "https://github.com/haeliotang/hyphaweave";

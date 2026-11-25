@@ -131,7 +131,7 @@ SPDX-FileCopyrightText = "2026 Inceptless <support@inceptless.com>"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
 
 [[annotations]]
-path = ["agent_os/weave_import/tests/fixtures/hyphaweave-a5f5de7/**"]
+path = ["agent_os/weave_import/tests/fixtures/hyphaweave-49dcb71/**"]
 precedence = "closest"
 SPDX-FileCopyrightText = "2026 Inceptless <support@inceptless.com>"
 SPDX-License-Identifier = "Apache-2.0"

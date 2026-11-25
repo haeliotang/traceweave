@@ -5,8 +5,8 @@
 name = "traceweave-node"
 version = "0.1.0"
 edition = "2021"
-# 1.87: traceweave-weave-import embeds hyphaweave-verify, which declares rust-version 1.87.
-rust-version = "1.87"
+# 1.88: traceweave-weave-import embeds hyphaweave-verify, which declares rust-version 1.88.
+rust-version = "1.88"
 authors = ["Inceptless <support@inceptless.com>"]
 license = "AGPL-3.0-or-later"
 description = "Headless reference node for the portable substrate (PC-1): identity signing, encrypted memory exchange, persistent recovery"

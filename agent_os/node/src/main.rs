@@ -3506,8 +3506,12 @@ fn run_adapter(adapter: &ExternalAdapter, args: &[String]) -> NodeResult<String>
             None if start.elapsed().as_millis() as u64 >= adapter.timeout_ms => {
                 let _ = child.kill();
                 let _ = child.wait();
-                let _ = reader.join();
-                let _ = stderr_sink.join();
+                // The reader threads are deliberately not joined here. `kill` only reaches the
+                // adapter process itself; a shell that forked its command (a `sh -c` script whose
+                // last command is not exec'd) leaves a child holding the pipe, and joining would then wait for that child to finish and
+                // defeat the timeout. The threads end when the pipes close; the captured output
+                // is discarded on this path anyway.
+                drop((reader, stderr_sink));
                 return Err(format!("adapter {} timed out after {} ms", adapter.id, adapter.timeout_ms));
             }
             None => std::thread::sleep(std::time::Duration::from_millis(10)),
@@ -3603,7 +3607,13 @@ struct CapabilitySpec {
 }
 
 fn capability_specs() -> Vec<CapabilitySpec> {
-    let macos = cfg!(target_os = "macos");
+    capability_specs_for(cfg!(target_os = "macos"))
+}
+
+/// The registry for one platform family. The three macOS-only entries (`pbcopy`, `osascript`)
+/// are listed everywhere but only available on macOS, so `status.capabilities` counts 8 there
+/// and 5 elsewhere (the Linux CI runner).
+fn capability_specs_for(macos: bool) -> Vec<CapabilitySpec> {
     vec![
         CapabilitySpec { id: "file.write", scopes: "plain file name under the node effects/ directory", available: true },
         CapabilitySpec { id: "http.post", scopes: "loopback 127.0.0.1/localhost HTTP endpoints only", available: true },
@@ -5719,6 +5729,35 @@ fn main() -> ExitCode {
         Err(error) => {
             eprintln!("error: {error}");
             ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(test)]
+mod capability_registry_tests {
+    use super::capability_specs_for;
+
+    fn available(macos: bool) -> Vec<&'static str> {
+        capability_specs_for(macos)
+            .into_iter()
+            .filter(|spec| spec.available)
+            .map(|spec| spec.id)
+            .collect()
+    }
+
+    /// `status.capabilities` counts the available entries. The macOS-only three drop out on
+    /// every other platform, which is what the Linux CI runner sees (5, not the 8 of a Mac).
+    #[test]
+    fn availability_follows_the_platform_family() {
+        let others = available(false);
+        assert_eq!(
+            others,
+            ["file.write", "http.post", "engine.run", "demo.note.read", "builtin.synthesis"]
+        );
+        let mac = available(true);
+        assert_eq!(mac.len(), 8);
+        for id in ["clipboard.write", "reminders.create", "calendar.create"] {
+            assert!(mac.contains(&id) && !others.contains(&id), "{id}");
         }
     }
 }
