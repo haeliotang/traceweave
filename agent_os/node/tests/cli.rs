@@ -2123,6 +2123,42 @@ fn external_adapter_timeout_and_checksum_are_enforced() {
     assert!(output.contains("checksum"), "unexpected error: {output}");
 }
 
+// The timeout must also hold when the adapter is a shell script whose last command is not
+// exec'd (here `sleep 5; true`): the shell is killed but its child keeps the stdout pipe open,
+// and waiting for that pipe to close would stretch the timeout to the length of the sleep.
+// Whether a given `sh -c "sleep 5"` execs its command depends on the shell, so this case pins
+// the behaviour independently of `/bin/sh`.
+#[test]
+fn external_adapter_timeout_holds_when_a_child_keeps_the_pipe_open() {
+    let sandbox = Sandbox::new("adapter-child-pipe");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    std::fs::write(
+        dir.join("adapters.json"),
+        r#"[{"id":"slow.child","command":"/bin/sh","args":["-c","sleep 5; true"],"scopes":"text","timeout_ms":100}]"#,
+    )
+    .unwrap();
+    ok(&[
+        "add-task", "--dir", dir.to_str().unwrap(), "--task-id", "task-1",
+        "--goal", "slow adapter with a child", "--steps", "slow.child:text", "--at", "1100",
+    ]);
+    ok(&[
+        "authorize", "--dir", dir.to_str().unwrap(), "--task", "task-1",
+        "--capability", "slow.child", "--scope", "text", "--ttl-ms", "600000", "--at", "1200",
+    ]);
+    let started = std::time::Instant::now();
+    let result = json(&ok(&[
+        "run-plan", "--dir", dir.to_str().unwrap(), "--task", "task-1",
+        "--content", "never", "--at", "1300",
+    ]));
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(4),
+        "timeout must stop the adapter even when a child holds the pipe"
+    );
+    assert_eq!(result["executed"].as_array().unwrap().len(), 0);
+    assert!(result["skipped"][0]["reason"].as_str().unwrap().contains("timed out"));
+}
+
 // --- Adapter output is streamed into a bounded buffer ---
 
 #[test]
@@ -2842,7 +2878,14 @@ fn task_list_and_status_summarize_state() {
     assert_eq!(status["tasks"], 2);
     assert_eq!(status["audit_entries"], 5);
     assert!(status["audit_head"].as_str().unwrap().len() == 64);
-    assert!(status["capabilities"].as_u64().unwrap() >= 6);
+    // `status` counts the capabilities this platform can run: the five platform-neutral ones, plus
+    // the three macOS-only ones (clipboard, reminders, calendar) on a Mac. A bare `>= 6` held
+    // only on a Mac and failed on the Linux CI runner (5).
+    let listed = json(&ok(&["capabilities", "--dir", dir.to_str().unwrap()]));
+    let available = listed["capabilities"].as_array().unwrap().iter()
+        .filter(|entry| entry["available"] == true).count() as u64;
+    assert_eq!(status["capabilities"].as_u64().unwrap(), available);
+    assert_eq!(available, if cfg!(target_os = "macos") { 8 } else { 5 });
 }
 
 // --- A verified foreign audit segment is recorded in the local chain ---
