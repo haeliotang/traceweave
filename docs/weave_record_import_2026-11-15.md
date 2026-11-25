@@ -28,7 +28,7 @@ F6 (甲, 甲, 甲), F7 甲, F8 甲 as recommended (may be overturned); F9 out of
 ## 2. Embedding H1 and pinning it (F2 甲)
 
 - Git dependency on `https://github.com/haeliotang/hyphaweave`, `rev` =
-  `a5f5de7456b632eaaf9fb679a18476f98565c13c` (`agent_os/weave_import/Cargo.toml`), default
+  `49dcb71428f56520bf0d4e059da1946ca7221c73` (`agent_os/weave_import/Cargo.toml`), default
   features only. `Cargo.lock` of the crate and of the node are committed; CI and local runs use
   `--locked`.
 - Pinning the commit does not pin H1's tested dependency versions: Traceweave's lock resolves
@@ -47,8 +47,9 @@ F6 (甲, 甲, 甲), F7 甲, F8 甲 as recommended (may be overturned); F9 out of
 - Besides H1 and `serde_json`, the crate depends (Unix only) on `libc` for the open flags and on
   `nix` (features `fs` only) for a safe `fcntl`, so that the FIFO-proof open (§3) needs no
   `unsafe`. Both are pure Rust (no `cc`, no `*-sys`); `libc` was already in H1's tree.
-- `rust-version`: H1 declares 1.87, so the crate and the node now declare 1.87 (the node said
-  1.85; `agent_os/portable` keeps 1.85, it does not depend on H1).
+- `rust-version`: H1 declares 1.88 (since 49dcb71; it declared 1.87 at a5f5de7), so the crate and
+  the node declare 1.88 (the node said 1.85 before J1b; `agent_os/portable` keeps 1.85, it does
+  not depend on H1).
 - `scripts/check_features.sh` (CI) asserts with `cargo tree -e features -i hyphaweave-verify`
   that `test-hooks` is enabled neither in the crate nor in the node, and that the node's default
   build has no `fault-injection`; each check has a positive control that enables the feature on
@@ -58,6 +59,15 @@ F6 (甲, 甲, 甲), F7 甲, F8 甲 as recommended (may be overturned); F9 out of
   then re-align H1's tree), then re-run the gates. Old reports are never deleted or rewritten:
   reports live under `traceweave/reports/<rev>/`, so `weave-verify` with the new build stores a
   new report next to the old one and records an audit entry.
+- **Pin history.**
+  - `a5f5de7456b632eaaf9fb679a18476f98565c13c`: the J1b pin (2026-11-15).
+  - `49dcb71428f56520bf0d4e059da1946ca7221c73`: the current pin (J1-WRAP). Changes: `rev`,
+    `HYPHAWEAVE_REV`, both lock files (`cargo update -p hyphaweave-verify`), `rust-version`
+    1.87 to 1.88 in the crate and the node, and the vector snapshot directory renamed
+    `tests/fixtures/hyphaweave-49dcb71` (its 48 files are byte-identical to upstream at
+    49dcb71; `SHA256SUMS` unchanged). Import behaviour is unchanged. Checked at the new pin: a node
+    built at the old pin keeps its stored reports, and `weave-verify` from a node built at the new
+    pin reproduces them (the report bytes are identical); see `agent_os/weave_import/scripts/check_pin_upgrade.sh`.
 
 ## 3. What is stored, byte for byte (§11.11, D4)
 
@@ -208,7 +218,7 @@ stable without an NDK. The crate's normal and build dependency tree for that tar
   (`superseded_pending`). A held copy can no longer block the container it claims to be.
 - **Manifest fields unreadable** (revision 1 K4 ④): a `valid` (or held) container whose
   manifest fields H1's parser cannot read is rejected (`manifest-fields-unreadable`); nothing
-  is filed without its origin and chain fields. Under H1 `a5f5de7` this cannot happen for a
+  is filed without its origin and chain fields. Under H1 `49dcb71` this cannot happen for a
   `valid` container; the guard keeps one bad entry from blocking the whole store.
 - **Chain** (F6): before verifying, the manifest's `previous_manifest.digest` is looked up among
   *accepted* containers and that stored container is passed to H1 as `previous`.

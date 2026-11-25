@@ -536,7 +536,7 @@ dependencies = [
 [[package]]
 name = "hyphaweave-verify"
 version = "0.1.0"
-source = "git+https://github.com/haeliotang/hyphaweave?rev=a5f5de7456b632eaaf9fb679a18476f98565c13c#a5f5de7456b632eaaf9fb679a18476f98565c13c"
+source = "git+https://github.com/haeliotang/hyphaweave?rev=49dcb71428f56520bf0d4e059da1946ca7221c73#49dcb71428f56520bf0d4e059da1946ca7221c73"
 dependencies = [
  "curve25519-dalek",
  "miniz_oxide",
