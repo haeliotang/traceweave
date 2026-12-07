@@ -22,7 +22,7 @@ path = "src/lib.rs"
 # docs/weave_record_import_2026-11-15.md, "Upgrading H1").
 # Only the default features are used: the `test-hooks` feature must never be enabled here
 # (scripts/check_features.sh enforces it).
-hyphaweave-verify = { git = "https://github.com/haeliotang/hyphaweave", rev = "49dcb71428f56520bf0d4e059da1946ca7221c73" }
+hyphaweave-verify = { git = "https://github.com/haeliotang/hyphaweave", rev = "0a417e33487594ccd460faa7f6a2e56c89576a48" }
 # Traceweave's own metadata, index and journal only. Received records and manifests are never
 # parsed or written with serde_json.
 serde_json = "1.0"

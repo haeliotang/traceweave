@@ -28,7 +28,7 @@ F6 (甲, 甲, 甲), F7 甲, F8 甲 as recommended (may be overturned); F9 out of
 ## 2. Embedding H1 and pinning it (F2 甲)
 
 - Git dependency on `https://github.com/haeliotang/hyphaweave`, `rev` =
-  `49dcb71428f56520bf0d4e059da1946ca7221c73` (`agent_os/weave_import/Cargo.toml`), default
+  `0a417e33487594ccd460faa7f6a2e56c89576a48` (tag `v1.0.0`; `agent_os/weave_import/Cargo.toml`), default
   features only. `Cargo.lock` of the crate and of the node are committed; CI and local runs use
   `--locked`.
 - Pinning the commit does not pin H1's tested dependency versions: Traceweave's lock resolves
@@ -42,12 +42,12 @@ F6 (甲, 甲, 甲), F7 甲, F8 甲 as recommended (may be overturned); F9 out of
   `rand_core` path, which H1 never enables. They cannot be aligned without changing the node's
   dependencies or code.
 - `HYPHAWEAVE_REV` (`src/lib.rs`) is the commit Traceweave records in every metadata file and
-  in every report path, because H1's report says only `verifier.version = "0.1.0"`.
+  in every report path, because H1's report says only `verifier.version` (`"0.1.0"` up to 49dcb71, `"1.0.0"` from v1.0.0).
   `tests/pin.rs` asserts it equals the commit in `Cargo.lock` and in `Cargo.toml`.
 - Besides H1 and `serde_json`, the crate depends (Unix only) on `libc` for the open flags and on
   `nix` (features `fs` only) for a safe `fcntl`, so that the FIFO-proof open (§3) needs no
   `unsafe`. Both are pure Rust (no `cc`, no `*-sys`); `libc` was already in H1's tree.
-- `rust-version`: H1 declares 1.88 (since 49dcb71; it declared 1.87 at a5f5de7), so the crate and
+- `rust-version`: H1 declares 1.88 (since 49dcb71, still so at v1.0.0; it declared 1.87 at a5f5de7), so the crate and
   the node declare 1.88 (the node said 1.85 before J1b; `agent_os/portable` keeps 1.85, it does
   not depend on H1).
 - `scripts/check_features.sh` (CI) asserts with `cargo tree -e features -i hyphaweave-verify`
@@ -61,13 +61,48 @@ F6 (甲, 甲, 甲), F7 甲, F8 甲 as recommended (may be overturned); F9 out of
   new report next to the old one and records an audit entry.
 - **Pin history.**
   - `a5f5de7456b632eaaf9fb679a18476f98565c13c`: the J1b pin (2026-11-15).
-  - `49dcb71428f56520bf0d4e059da1946ca7221c73`: the current pin (J1-WRAP). Changes: `rev`,
+  - `49dcb71428f56520bf0d4e059da1946ca7221c73`: the pin of J1-WRAP. Changes: `rev`,
     `HYPHAWEAVE_REV`, both lock files (`cargo update -p hyphaweave-verify`), `rust-version`
     1.87 to 1.88 in the crate and the node, and the vector snapshot directory renamed
     `tests/fixtures/hyphaweave-49dcb71` (its 48 files are byte-identical to upstream at
     49dcb71; `SHA256SUMS` unchanged). Import behaviour is unchanged. Checked at the new pin: a node
     built at the old pin keeps its stored reports, and `weave-verify` from a node built at the new
     pin reproduces them (the report bytes are identical); see `agent_os/weave_import/scripts/check_pin_upgrade.sh`.
+  - `0a417e33487594ccd460faa7f6a2e56c89576a48` (tag `v1.0.0`, `weave-record/1` version 1.0): the current
+    pin (TW-V1). Changes: `rev`, `HYPHAWEAVE_REV`, both lock files (`cargo update -p hyphaweave-verify`),
+    and the vector snapshot directory renamed `tests/fixtures/hyphaweave-0a417e3` (its 48 files are
+    byte-identical to upstream at v1.0.0; `SHA256SUMS` unchanged). `rust-version` stays 1.88.
+    `curve25519-dalek` moves 4.1.3 to 5.1.0 in both locks (RUSTSEC-2026-0620; `fiat-crypto` 0.2.9
+    drops out). What the v1.0.0 `CHANGELOG` changes for an importer: the verifier packages are
+    version 1.0.0, so `verifier.version` in a report is `"1.0.0"` (it was `"0.1.0"`); the rules
+    settled for version 1.0 (renewal-chain order, grant rotation reach, the container context of
+    §0.2, usage errors of the `vectors` target) change no expectation of the 897 main vectors or of
+    the 202 frozen vectors, and the 11 container vectors this crate copies are byte-identical.
+    Import behaviour and every verdict and code the tests assert are unchanged; no assertion was
+    edited. Checked at the new pin: a node built at the old pin keeps its stored reports, and
+    `weave-verify` from a node built at the new pin reproduces them; the new reports differ from
+    the old ones only in the line `verifier.version`, which `check_pin_upgrade.sh` now allows
+    explicitly (`OLD_VERIFIER_VERSION=0.1.0 NEW_VERIFIER_VERSION=1.0.0`) instead of requiring
+    byte identity.
+    The span from 49dcb71 to 0a417e3 also holds two earlier sections of the Hyphaweave
+    `CHANGELOG`, S6 and B6, which the list above does not cover. B6 is the `curve25519-dalek`
+    move already named (verdicts byte-identical on the 897 main vectors, the 202 frozen vectors
+    and 4 000 containers of the S5 corpora). S6 (the three-valued ladder, §5.3, §9.3, §9.5,
+    §11.3, §11.5) is a wire-visible change that reaches this crate's path: a key revocation that
+    is possibly valid makes the signatures it may cover undecided, so a manifest signature entry
+    in that position is `unverified` with `E_KEY_UNKNOWN` (§11.3), and a supplied previous
+    manifest's entry breaks the link with `E_MANIFEST_CHAIN` (§11.5). These are the codes the
+    import chain and the held and accepted outcomes read. The `CHANGELOG` states that of the
+    4 500 containers of the six S5 review corpora, 32 change their outcome, and S6 adds two
+    container vectors, `container/manifest-signer-possible-revocation` and
+    `container/previous-link-possible-revocation`; it changes no expectation of the 872 main
+    vectors that existed before it. Effect on an importer: for the public vectors and the J1
+    samples this crate copies, nothing changes, which the tests and `check_pin_upgrade.sh`
+    confirm. A stored container whose manifest signer or previous-manifest link is touched by a
+    possibly valid revocation may be judged differently at the new pin; `weave-verify` then
+    reports `reproduced:false` for it and says so, it does not hide the change. The two S6
+    container vectors are not copied into the snapshot (out of TW-V1 scope; recorded as a
+    candidate).
 
 ## 3. What is stored, byte for byte (§11.11, D4)
 
@@ -218,7 +253,7 @@ stable without an NDK. The crate's normal and build dependency tree for that tar
   (`superseded_pending`). A held copy can no longer block the container it claims to be.
 - **Manifest fields unreadable** (revision 1 K4 ④): a `valid` (or held) container whose
   manifest fields H1's parser cannot read is rejected (`manifest-fields-unreadable`); nothing
-  is filed without its origin and chain fields. Under H1 `49dcb71` this cannot happen for a
+  is filed without its origin and chain fields. Under H1 `49dcb71` and `v1.0.0` this cannot happen for a
   `valid` container; the guard keeps one bad entry from blocking the whole store.
 - **Chain** (F6): before verifying, the manifest's `previous_manifest.digest` is looked up among
   *accepted* containers and that stored container is passed to H1 as `previous`.

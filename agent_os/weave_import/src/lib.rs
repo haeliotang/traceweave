@@ -37,10 +37,10 @@ use std::fmt;
 pub use hyphaweave_verify;
 
 /// The Hyphaweave commit whose `hyphaweave-verify` library is embedded. The report's
-/// `verifier.version` is the crate version (`0.1.0`) and cannot tell H1 revisions apart, so
-/// Traceweave records this full commit id in every stored metadata file and report path.
-/// A test checks it against the commit pinned in `Cargo.lock`.
-pub const HYPHAWEAVE_REV: &str = "49dcb71428f56520bf0d4e059da1946ca7221c73";
+/// `verifier.version` is the crate version (`1.0.0` at the current pin) and cannot tell H1
+/// revisions apart, so Traceweave records this full commit id in every stored metadata file
+/// and report path. A test checks it against the commit pinned in `Cargo.lock`.
+pub const HYPHAWEAVE_REV: &str = "0a417e33487594ccd460faa7f6a2e56c89576a48";
 
 /// Where the pinned commit comes from.
 pub const HYPHAWEAVE_REPOSITORY: &str = "https://github.com/haeliotang/hyphaweave";
