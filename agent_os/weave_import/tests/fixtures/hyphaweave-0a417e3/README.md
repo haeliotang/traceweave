@@ -5,7 +5,7 @@
 
 Byte-for-byte copies of public `weave-record/1` conformance vectors from
 `https://github.com/haeliotang/hyphaweave` at commit
-`49dcb71428f56520bf0d4e059da1946ca7221c73` (the commit the import crate embeds):
+`0a417e33487594ccd460faa7f6a2e56c89576a48` (the commit the import crate embeds):
 
 - `vectors/container/<case>/` for the eleven cases the import tests run;
 - `vectors/keys/keyset/*.json`: the published **test** key declarations (public keys and
