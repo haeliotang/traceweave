@@ -80,7 +80,11 @@ for context in "$store"/weave/containers/*/traceweave/reports/*/*.json; do
             [ "$(grep -cxF "$line" "$context")" -eq 1 ] \
                 || fail "report $base: expected the verifier version line ($OLD_VERIFIER_VERSION) exactly once"
             expected=$scratch/expected-$base
-            sed "s/^    \"version\": \"$OLD_VERIFIER_VERSION\"\$/    \"version\": \"$NEW_VERIFIER_VERSION\"/" "$context" >"$expected"
+            # Literal whole-line replacement (awk string equality, no pattern): a `.` in a version
+            # string is not a wildcard. The line occurs only in the `verifier` object: at four spaces
+            # of indentation only the members of container, input, summary and verifier sit, and
+            # only verifier has `version` (the grep above requires exactly one such line).
+            awk -v old="$line" -v new="    \"version\": \"$NEW_VERIFIER_VERSION\"" '$0 == old { print new; next } { print }' "$context" >"$expected"
         fi
         cmp -s "$expected" "$other" || fail "report $base differs between $rev and $other_rev"
         compared=$((compared + 1))
