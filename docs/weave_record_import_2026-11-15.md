@@ -84,6 +84,25 @@ F6 (甲, 甲, 甲), F7 甲, F8 甲 as recommended (may be overturned); F9 out of
     the old ones only in the line `verifier.version`, which `check_pin_upgrade.sh` now allows
     explicitly (`OLD_VERIFIER_VERSION=0.1.0 NEW_VERIFIER_VERSION=1.0.0`) instead of requiring
     byte identity.
+    The span from 49dcb71 to 0a417e3 also holds two earlier sections of the Hyphaweave
+    `CHANGELOG`, S6 and B6, which the list above does not cover. B6 is the `curve25519-dalek`
+    move already named (verdicts byte-identical on the 897 main vectors, the 202 frozen vectors
+    and 4 000 containers of the S5 corpora). S6 (the three-valued ladder, §5.3, §9.3, §9.5,
+    §11.3, §11.5) is a wire-visible change that reaches this crate's path: a key revocation that
+    is possibly valid makes the signatures it may cover undecided, so a manifest signature entry
+    in that position is `unverified` with `E_KEY_UNKNOWN` (§11.3), and a supplied previous
+    manifest's entry breaks the link with `E_MANIFEST_CHAIN` (§11.5). These are the codes the
+    import chain and the held and accepted outcomes read. The `CHANGELOG` states that of the
+    4 500 containers of the six S5 review corpora, 32 change their outcome, and S6 adds two
+    container vectors, `container/manifest-signer-possible-revocation` and
+    `container/previous-link-possible-revocation`; it changes no expectation of the 872 main
+    vectors that existed before it. Effect on an importer: for the public vectors and the J1
+    samples this crate copies, nothing changes, which the tests and `check_pin_upgrade.sh`
+    confirm. A stored container whose manifest signer or previous-manifest link is touched by a
+    possibly valid revocation may be judged differently at the new pin; `weave-verify` then
+    reports `reproduced:false` for it and says so, it does not hide the change. The two S6
+    container vectors are not copied into the snapshot (out of TW-V1 scope; recorded as a
+    candidate).
 
 ## 3. What is stored, byte for byte (§11.11, D4)
 
