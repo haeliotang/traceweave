@@ -15,7 +15,11 @@
 #   2. runs `weave-verify` of NEW_NODE on a copy of that store;
 #   3. requires exit 0 and "reproduced":true, and that every report OLD_NODE stored
 #      (reports/<old rev>/<context>.json) is byte-identical to the report NEW_NODE wrote next
-#      to it (reports/<new rev>/<context>.json), for every stored container;
+#      to it (reports/<new rev>/<context>.json), for every stored container. The one allowed
+#      difference is the verifier package version: when OLD_VERIFIER_VERSION and
+#      NEW_VERIFIER_VERSION are both set (H1 0.1.0 to 1.0.0 is the only such change so far),
+#      the old report must contain the line `"version": "<old>"` exactly once and must become
+#      byte-identical to the new one after that line is rewritten to `"version": "<new>"`;
 #   4. runs a positive control: a one-byte change to a report must be seen by the comparison.
 # The old store is never rewritten by NEW_NODE: it works on the copy.
 set -eu
@@ -70,7 +74,15 @@ for context in "$store"/weave/containers/*/traceweave/reports/*/*.json; do
         other_rev=$(basename "$(dirname "$other")")
         [ "$other_rev" != "$rev" ] || continue
         found=$((found + 1))
-        cmp -s "$context" "$other" || fail "report $base differs between $rev and $other_rev"
+        expected=$context
+        if [ -n "${OLD_VERIFIER_VERSION:-}" ] && [ -n "${NEW_VERIFIER_VERSION:-}" ]; then
+            line="    \"version\": \"$OLD_VERIFIER_VERSION\""
+            [ "$(grep -cxF "$line" "$context")" -eq 1 ] \
+                || fail "report $base: expected the verifier version line ($OLD_VERIFIER_VERSION) exactly once"
+            expected=$scratch/expected-$base
+            sed "s/^    \"version\": \"$OLD_VERIFIER_VERSION\"\$/    \"version\": \"$NEW_VERIFIER_VERSION\"/" "$context" >"$expected"
+        fi
+        cmp -s "$expected" "$other" || fail "report $base differs between $rev and $other_rev"
         compared=$((compared + 1))
     done
     [ "$found" -eq 1 ] || fail "report $base: expected one report of another pin next to $rev, found $found"
@@ -85,4 +97,8 @@ if cmp -s "$sample" "$scratch/control.json"; then
     fail "positive control: a changed report compared equal"
 fi
 
-echo "OK: $compared stored reports are byte-identical at the new pin; weave-verify reproduced"
+if [ -n "${OLD_VERIFIER_VERSION:-}" ] && [ -n "${NEW_VERIFIER_VERSION:-}" ]; then
+    echo "OK: $compared stored reports are byte-identical at the new pin except verifier.version $OLD_VERIFIER_VERSION to $NEW_VERIFIER_VERSION; weave-verify reproduced"
+else
+    echo "OK: $compared stored reports are byte-identical at the new pin; weave-verify reproduced"
+fi
