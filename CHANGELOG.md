@@ -6,6 +6,7 @@ what changed between versions; the prototype disclaimer from the README still ap
 
 ## Unreleased
 
+- Dependencies: serde_json 1.0.154 -> 1.0.157 in the four agent_os lockfiles (core, node, portable, weave_import), clearing RUSTSEC-2026-0649, -0650 and -0659. No other package changed.
 - Sync payloads now carry a P-256 channel binding: every request and response includes the
   sender's Android Keystore public key, a fresh 32-byte nonce and a signature over both device
   fingerprints, the nonce and the payload digest. A copied sync seed alone can no longer sync.
