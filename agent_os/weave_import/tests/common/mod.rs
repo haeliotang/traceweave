@@ -11,9 +11,9 @@ use traceweave_weave_import::assess::KeysetFile;
 use traceweave_weave_import::port::{FsPort, WeavePort};
 use traceweave_weave_import::store::{Store, VecAudit};
 
-/// The copied Hyphaweave vectors (`tests/fixtures/hyphaweave-0a417e3/vectors`).
+/// The copied Hyphaweave vectors (`tests/fixtures/hyphaweave-7748caf/vectors`).
 pub fn vectors() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/hyphaweave-0a417e3/vectors")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/hyphaweave-7748caf/vectors")
 }
 
 /// The J1a sample directory: `J1_FIXTURES_DIR`, else the read-only Koinoweave checkout
