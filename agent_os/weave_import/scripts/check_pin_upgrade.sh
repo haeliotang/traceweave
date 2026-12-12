@@ -17,7 +17,7 @@
 #      (reports/<old rev>/<context>.json) is byte-identical to the report NEW_NODE wrote next
 #      to it (reports/<new rev>/<context>.json), for every stored container. The one allowed
 #      difference is the verifier package version: when OLD_VERIFIER_VERSION and
-#      NEW_VERIFIER_VERSION are both set (H1 0.1.0 to 1.0.0 is the only such change so far),
+#      NEW_VERIFIER_VERSION are both set (so far H1 0.1.0 to 1.0.0, and 1.0.0 to 1.0.1),
 #      the old report must contain the line `"version": "<old>"` exactly once and must become
 #      byte-identical to the new one after that line is rewritten to `"version": "<new>"`;
 #   4. runs a positive control: a one-byte change to a report must be seen by the comparison.
@@ -28,7 +28,7 @@ set -eu
 old=$1
 new=$2
 here=$(cd "$(dirname "$0")" && pwd)
-vectors=${3:-$here/../tests/fixtures/hyphaweave-0a417e3/vectors}
+vectors=${3:-$here/../tests/fixtures/hyphaweave-7748caf/vectors}
 [ -x "$old" ] && [ -x "$new" ] || { echo "OLD_NODE and NEW_NODE must be executable files" >&2; exit 2; }
 [ -d "$vectors/container" ] || { echo "no vectors at $vectors" >&2; exit 2; }
 
