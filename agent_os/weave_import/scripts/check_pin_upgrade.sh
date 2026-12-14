@@ -28,7 +28,7 @@ set -eu
 old=$1
 new=$2
 here=$(cd "$(dirname "$0")" && pwd)
-vectors=${3:-$here/../tests/fixtures/hyphaweave-7748caf/vectors}
+vectors=${3:-$here/../tests/fixtures/hyphaweave-7353a1f/vectors}
 [ -x "$old" ] && [ -x "$new" ] || { echo "OLD_NODE and NEW_NODE must be executable files" >&2; exit 2; }
 [ -d "$vectors/container" ] || { echo "no vectors at $vectors" >&2; exit 2; }
 
