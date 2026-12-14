@@ -28,7 +28,7 @@ F6 (甲, 甲, 甲), F7 甲, F8 甲 as recommended (may be overturned); F9 out of
 ## 2. Embedding H1 and pinning it (F2 甲)
 
 - Git dependency on `https://github.com/haeliotang/hyphaweave`, `rev` =
-  `7748caf40757b5ceec3d821cf0986b67e58e2e46` (tag `v1.0.1`; `agent_os/weave_import/Cargo.toml`), default
+  `7353a1fa3a38a01b28ea92abecd0821ce3043679` (tag `v1.0.2`; `agent_os/weave_import/Cargo.toml`), default
   features only. `Cargo.lock` of the crate and of the node are committed; CI and local runs use
   `--locked`.
 - Pinning the commit does not pin H1's tested dependency versions: Traceweave's lock resolves
@@ -42,12 +42,12 @@ F6 (甲, 甲, 甲), F7 甲, F8 甲 as recommended (may be overturned); F9 out of
   `rand_core` path, which H1 never enables. They cannot be aligned without changing the node's
   dependencies or code.
 - `HYPHAWEAVE_REV` (`src/lib.rs`) is the commit Traceweave records in every metadata file and
-  in every report path, because H1's report says only `verifier.version` (`"0.1.0"` up to 49dcb71, `"1.0.0"` at v1.0.0, `"1.0.1"` from v1.0.1).
+  in every report path, because H1's report says only `verifier.version` (`"0.1.0"` up to 49dcb71, `"1.0.0"` at v1.0.0, `"1.0.1"` at v1.0.1, `"1.0.2"` from v1.0.2).
   `tests/pin.rs` asserts it equals the commit in `Cargo.lock` and in `Cargo.toml`.
 - Besides H1 and `serde_json`, the crate depends (Unix only) on `libc` for the open flags and on
   `nix` (features `fs` only) for a safe `fcntl`, so that the FIFO-proof open (§3) needs no
   `unsafe`. Both are pure Rust (no `cc`, no `*-sys`); `libc` was already in H1's tree.
-- `rust-version`: H1 declares 1.88 (since 49dcb71, still so at v1.0.1; it declared 1.87 at a5f5de7), so the crate and
+- `rust-version`: H1 declares 1.88 (since 49dcb71, still so at v1.0.2; it declared 1.87 at a5f5de7), so the crate and
   the node declare 1.88 (the node said 1.85 before J1b; `agent_os/portable` keeps 1.85, it does
   not depend on H1).
 - `scripts/check_features.sh` (CI) asserts with `cargo tree -e features -i hyphaweave-verify`
@@ -104,7 +104,7 @@ F6 (甲, 甲, 甲), F7 甲, F8 甲 as recommended (may be overturned); F9 out of
     container vectors are not copied into the snapshot (out of TW-V1 scope; recorded as a
     candidate).
   - `7748caf40757b5ceec3d821cf0986b67e58e2e46` (tag `v1.0.1`, `weave-record/1` version 1.0
-    unchanged): the current pin (TW-V101). Changes: `rev` and `version = "1.0.1"` in
+    unchanged): the pin of TW-V101. Changes: `rev` and `version = "1.0.1"` in
     `Cargo.toml`, `HYPHAWEAVE_REV`, both lock files (`cargo update -p hyphaweave-verify`; H1's
     own lock moves only its two package versions, so no other locked package changes and
     `curve25519-dalek` stays 5.1.0), and the vector snapshot directory renamed
@@ -146,6 +146,60 @@ F6 (甲, 甲, 甲), F7 甲, F8 甲 as recommended (may be overturned); F9 out of
     new pin reproduces them; the new reports differ from the old ones only in the line
     `verifier.version` (`check_pin_upgrade.sh` with `OLD_VERIFIER_VERSION=1.0.0
     NEW_VERIFIER_VERSION=1.0.1`).
+  - `7353a1fa3a38a01b28ea92abecd0821ce3043679` (tag `v1.0.2`, `weave-record/1` version 1.0
+    unchanged): the current pin (TW-V102). Changes: `rev` and `version = "1.0.2"` in
+    `Cargo.toml`, `HYPHAWEAVE_REV`, both lock files (`cargo update -p hyphaweave-verify`; H1's
+    own lock moves only its two package versions, so no other locked package changes and
+    `curve25519-dalek` stays 5.1.0), and the vector snapshot directory renamed
+    `tests/fixtures/hyphaweave-7353a1f` (its 48 files are byte-identical to upstream at v1.0.2;
+    `SHA256SUMS` unchanged). `rust-version` stays 1.88. The span 7748caf to 7353a1f holds one
+    section of the Hyphaweave `CHANGELOG`, v1.0.2, a fix of both reference verifiers; the
+    specification text, the error-code registry, `report_version` and the frozen vectors do not
+    change, and no expectation of the 959 main vectors of 1.0.1 or of the 202 frozen vectors
+    changes. It concerns only an input whose verification context holds one record both as a
+    `weave.erased` placeholder (in the container) and live (in the keyset, or also in the
+    container, which is `E_ERASE_CONTRADICTION`). Its items, and what each means for an
+    importer:
+    - A reference to such a record now resolves to `erased`, not `found` (§10.1, Q34 of the
+      Hyphaweave open questions). 1.0.1 tried the live copy first; where a check made against
+      that copy failed in a later pass than the one that first saw the reference as `erased`,
+      H1 panicked ("a pass lost a positive fact") and produced no report. This crate calls H1
+      in process and does not catch a panic, so such an import or re-verification
+      ended the process. At 1.0.2 such inputs get a report and so an import decision.
+    - Negative reads through such a reference are no longer made: a `kind` claim is not
+      checked, a `derived_from` reference adds `N_LABEL_PROPAGATION_UNCHECKED` and a
+      `labels.consent` reference `N_CONSENT_UNRESOLVED` (neither notice changes a verdict).
+    - Positive reads through such a reference find no valid target: an `actor.grant` naming
+      it gives `unverifiable` `E_GRANT_UNRESOLVED` (1.0.1: valid), a consent withdrawal whose
+      `revokes` names it `invalid` `E_CONSENT_REVOKE_REF` (1.0.1: valid); an erasure `basis`
+      and a grant withdrawal follow the same rule. When the erased record is a
+      `weave.key.revoked` carried by the keyset, a contradicting `kind` claim moves from
+      `invalid` `E_REF_KIND_MISMATCH` to valid, and an `actor.grant` naming the revocation
+      from `invalid` `E_GRANT_GRANTER` to `unverifiable` `E_GRANT_UNRESOLVED`.
+    - A placeholder's `attestation` reference without a `kind` member is valid: no change of
+      behaviour, now pinned by a vector.
+    Effect on an importer: this crate has no reference resolution of its own; it takes every
+    verdict and code from H1 and decides on them as before (`invalid` is rejected;
+    `unverifiable` for anything other than a missing trust root is rejected; only a missing
+    trust root is held). Its keyset holds only `weave.key.declared` records of key type
+    `human` or `organization`, the only records `weave-trust` stores (a stored predecessor
+    passed as `previous` adds only its manifest and signature file to the context, not its
+    records), so the keyset half of
+    the inputs above can arise only when a container erases one of those trusted declarations;
+    a grant, a consent or a `weave.key.revoked` live in this crate's keyset cannot occur, so
+    the positive-read and rung changes above reach it only through a container that holds the
+    live record next to its own placeholder, which is `invalid` (`E_ERASE_CONTRADICTION`) and
+    rejected at both pins whenever 1.0.1 produced a report. For the public vectors this crate
+    copies and for the J1 samples, every verdict and code the tests assert is unchanged and no
+    assertion was edited. A stored container that has one of these inputs may be judged
+    differently at the new pin; `weave-verify` then reports `reproduced:false` for it, as for
+    v1.0.1 above. The verifier packages are version 1.0.2, so `verifier.version` in a report
+    is `"1.0.2"`; the main corpus grows from 959 to 974 cases (all 15 new ones erasure
+    vectors), of which this crate copies none (no test here pins a main-vector count). Checked
+    at the new pin: a node built at the old pin keeps its stored reports, and `weave-verify`
+    from a node built at the new pin reproduces them; the new reports differ from the old ones
+    only in the line `verifier.version` (`check_pin_upgrade.sh` with
+    `OLD_VERIFIER_VERSION=1.0.1 NEW_VERIFIER_VERSION=1.0.2`).
 
 ## 3. What is stored, byte for byte (§11.11, D4)
 
