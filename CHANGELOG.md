@@ -31,15 +31,27 @@ what changed between versions; the prototype disclaimer from the README still ap
   the full fingerprint and states plainly that the fingerprint is only trustworthy if you
   carried it yourself; code-based (SAS) pairing already binds both P-256 fingerprints and both
   transport keys. Code-based pairings now record the peer's P-256 fingerprint, so they can sync.
-- The `weave-record/1` import crate (`agent_os/weave_import`) now embeds the Hyphaweave H1
-  verifier at v1.0.1 (`7748caf40757b5ceec3d821cf0986b67e58e2e46`, was v1.0.0 `0a417e3`).
+- The `weave-record/1` import crate (`agent_os/weave_import`) moved the embedded Hyphaweave
+  H1 verifier to v1.0.1 (`7748caf40757b5ceec3d821cf0986b67e58e2e46`, was v1.0.0 `0a417e3`).
   v1.0.1 fixes reference kind claims: a claim on a reference resolved to `erased` is no longer
   checked, the claims on `actor.grant`, an erasure's `basis`, a grant's `evidence` and a
   consent's `data_subject` now are, a placeholder's `attestation` claim other than
   `weave.erasure` is a container error, and the Rust verifier rejects a kind name without a
-  dot. Reports now say `verifier.version` `"1.0.1"`. Stored containers keep their old
+  dot. Reports at that pin say `verifier.version` `"1.0.1"`. Stored containers keep their old
   reports; a container with one of those inputs can be judged differently when re-verified,
   and `weave-verify` says so (`reproduced:false`). Details in
+  `docs/weave_record_import_2026-11-15.md` §2.
+- The import crate now embeds H1 at v1.0.2 (`7353a1fa3a38a01b28ea92abecd0821ce3043679`, was
+  v1.0.1 `7748caf`). v1.0.2 resolves a reference to a record that the context holds both as
+  a `weave.erased` placeholder and live (in the keyset, or also in the container) to
+  `erased`, not `found`. On such inputs 1.0.1 could stop without a report (a panic, which
+  ended the importing process); 1.0.2 reports a verdict: claims on such a reference are not
+  checked, label propagation and consent through it are reported unchecked and unresolved,
+  and an `actor.grant` or a withdrawal that needs it as a valid target no longer finds one.
+  The import decision still follows H1's verdict unchanged; Traceweave resolves no reference
+  itself. Reports now say `verifier.version` `"1.0.2"`. Stored containers keep their old
+  reports; a container with such an input can be judged differently when re-verified, and
+  `weave-verify` says so (`reproduced:false`). Details in
   `docs/weave_record_import_2026-11-15.md` §2.
 
 ## 0.1.4 — 2026-11-07

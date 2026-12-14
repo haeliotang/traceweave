@@ -102,7 +102,7 @@ pub fn list(dir: &Path) -> serde_json::Value {
 
 pub fn vectors() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../weave_import/tests/fixtures/hyphaweave-7748caf/vectors")
+        .join("../weave_import/tests/fixtures/hyphaweave-7353a1f/vectors")
 }
 
 pub fn human_1() -> PathBuf {
