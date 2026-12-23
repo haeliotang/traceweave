@@ -6,6 +6,11 @@ what changed between versions; the prototype disclaimer from the README still ap
 
 ## Unreleased
 
+- Code-based (SAS) pairing: the listening device now keeps the connection open until its answer
+  has been delivered. Before, it closed right after queuing the answer, and the dialing device
+  failed with "peer closed the pairing session" instead of showing a code. The pairing nonce now
+  comes from the system random source; it was a constant, so the same two devices always got the
+  same six digits. The wire format is unchanged.
 - Dependencies: the sync transport (`agent_os/sync`) and the four libp2p probes move snow
   0.10.0 -> 0.10.3 (RUSTSEC-2026-0626, handshake rollback), url 2.5.8 -> 2.5.9
   (RUSTSEC-2026-0592) and curve25519-dalek 5.0.0 -> 5.1.0, and drop curve25519-dalek 4.1.3
