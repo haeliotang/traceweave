@@ -23,3 +23,10 @@ allow = [
 ]
 confidence-threshold = 0.9
 exceptions = []
+
+# Known-vulnerability policy (RustSec). Every ignore needs a reason and must go
+# away once the upstream crate allows it. Yanked crates stay a warning.
+[advisories]
+ignore = [
+    { id = "RUSTSEC-2024-0436", reason = "paste is unmaintained, not vulnerable; a build-time proc-macro pulled in by libp2p through if-watch and netlink-packet-core, with no patched release" },
+]
