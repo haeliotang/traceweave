@@ -6,6 +6,12 @@ what changed between versions; the prototype disclaimer from the README still ap
 
 ## Unreleased
 
+- Dependencies: the sync transport (`agent_os/sync`) and the four libp2p probes move snow
+  0.10.0 -> 0.10.3 (RUSTSEC-2026-0626, handshake rollback), url 2.5.8 -> 2.5.9
+  (RUSTSEC-2026-0592) and curve25519-dalek 5.0.0 -> 5.1.0, and drop curve25519-dalek 4.1.3
+  (RUSTSEC-2026-0620). Yanked ecdsa 0.17.0, serde 1.0.229 and pin-project-lite 0.2.17 are
+  replaced in the agent_os lockfiles that used them. CI now checks these lockfiles against the
+  RustSec advisory database; `native/zk_alignment` is not covered yet.
 - Dependencies: serde_json 1.0.154 -> 1.0.157 in the four agent_os lockfiles (core, node, portable, weave_import), clearing RUSTSEC-2026-0649, -0650 and -0659. No other package changed.
 - Sync payloads now carry a P-256 channel binding: every request and response includes the
   sender's Android Keystore public key, a fresh 32-byte nonce and a signature over both device
