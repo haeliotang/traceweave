@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: 2026 Inceptless <support@inceptless.com>
 SPDX-License-Identifier: Apache-2.0
 -->
 
-# Portable Substrate status (2026-11-14)
+# Portable Substrate status (2026-11-14, updated 2026-12-24)
 
 This page records what the device-independent core actually does today, with the tests and scripts
 that demonstrate it. Track A (0.1.5) remains frozen and `BLOCKED_BY_HARDWARE`; every claim below is
@@ -35,7 +35,7 @@ reproduction record is [TCV-2](tcv-2_reproducibility_2026-11-15.md).
 
 | Item | Status | Evidence |
 | --- | --- | --- |
-| headless node binary | done | `agent_os/node`, 128 tests |
+| headless node binary | done | `agent_os/node`; counts under [Reproduce](#reproduce) |
 | device key signing (file / Keychain / agent / Secret Service) | done | `key`, `sign-handoff`, `seal-handoff` |
 | encrypted state envelopes (`TWPN1/2`) | done | `export --kdf argon2` |
 | signed / sealed handoffs (`TWPH1/2/3`) | done | `sign-handoff`, `seal-handoff`, `import-*` |
@@ -80,7 +80,9 @@ reproduction record is [TCV-2](tcv-2_reproducibility_2026-11-15.md).
 ## Track A / B boundary
 
 - 0.1.5 database, wire state and release stay frozen; acceptance is `BLOCKED_BY_HARDWARE`.
-- Track B changes live in this repository's portable core and node; nothing was pushed.
+- The portable core and node are on `main` and pushed. The Android Track B work is on the pushed
+  research branch `trackb/production-export` (draft PR #1): not merged, and unchanged since
+  2026-11-14. Its `android-host` CI job fails because BouncyCastle is not on the CI classpath.
 - Shared protocol changes are versioned (state v5, identity v1, HTTP transport v1) with migration and
   compatibility tests rather than being mixed into 0.1.5.
 
@@ -92,15 +94,32 @@ reproduction record is [TCV-2](tcv-2_reproducibility_2026-11-15.md).
 | `TWPH1` / `TWPH2` | yes | yes |
 | `TWPH3` (Argon2id) | yes (branch, device-tested isolated variant) | yes |
 | policy allowlists in export | yes (branch) | yes |
-| canonical conflict records | no | yes |
+| canonical conflict records | test scaffolding only (branch) | yes |
 | signed HTTP client | no | yes |
+
+## Since the TCV freeze (2026-11-15 to 2026-12-24)
+
+These landed on `main` next to the portable substrate. None of them changes state v5 or the
+handoff formats, and none is two-device evidence.
+
+- `weave-record/1` import: `agent_os/weave_import` embeds the Hyphaweave H1 verifier, pinned at
+  v1.0.2, behind the node's `weave-*` commands ([design](weave_record_import_2026-11-15.md)).
+- LAN code pairing (`agent_os/sync`): the listening device now delivers its answer before closing,
+  and the pairing nonce is random. Checked with two processes on one host, not on two phones. The
+  six-digit code still has no nonce commitment ([limit](sync_protocol_design.md)).
+- Dependencies: CI checks the agent_os lockfiles against the RustSec advisory database;
+  `native/zk_alignment` is not covered yet.
 
 ## Known gaps
 
 Each gap has a stable id for cross-references.
 
-- **G1** Android `TWPH3`; Argon2id is not implemented in the Android exporter.
-- **G2** Android does not emit canonical conflict records or adapter/model allowlists.
+- **G1** Android `TWPH3` (Argon2id) exists only on the Track B branch, where the isolated variant
+  passed a synthetic round-trip ([record](proof_trackb_twph3_device_2026-11-14.md)). It is not on
+  `main` and not in a release.
+- **G2** Android policy and allowlist export exists only on the Track B branch. Task conflicts are
+  emitted there by test scaffolding; no product workflow creates them
+  ([conflict model](conflict_model_2026-11-14.md)).
 - **G3** TRPT/1 runs over TLS 1.3 with device-key certificates, channel binding, signed envelopes and
   persisted nonces (`trpt-pull`, `POST /trpt/handoff`); tested across a LAN address on one host, not
   a two-host WAN deployment.
@@ -134,7 +153,10 @@ agent_os/scripts/portable_recovery_demo.sh
 Or run `agent_os/scripts/portable_verify_all.sh` for both suites and all three demos; it prefers
 `rustup run 1.94.0 cargo` and accepts `TRACEWEAVE_RUST_TOOLCHAIN` as an override.
 
-Last full sweep (2026-11-14): portable 39, node 116, continuity/HTTP/recovery demos PASS
+Last test run (2026-12-24, macOS): portable 39 passed; node 140 passed and 5 ignored, with one
+Keychain test skipped. CI on `main` at `571312b` passed both suites and the three demos.
+
+Last full sweep (2026-11-15): portable 39, node 128, continuity/HTTP/recovery demos PASS
 (`agent_os/build/verify-sweep33-20261115/receipt.json`, local). The sweep also runs the Java TWPH3
 vector when `javac` and a BouncyCastle jar are present (skipped otherwise). The HTTP demo writes a pin file
 (device id and key, identity root, audit head, policy digest), rejects wrong identity/head/device/
