@@ -107,8 +107,8 @@ handoff formats, and none is two-device evidence.
 - LAN code pairing (`agent_os/sync`): the listening device now delivers its answer before closing,
   and the pairing nonce is random. Checked with two processes on one host, not on two phones. The
   six-digit code still has no nonce commitment ([limit](sync_protocol_design.md)).
-- Dependencies: CI checks the agent_os lockfiles against the RustSec advisory database;
-  `native/zk_alignment` is not covered yet.
+- Dependencies: CI checks the agent_os and `native/zk_alignment` lockfiles against the RustSec
+  advisory database.
 
 ## Known gaps
 

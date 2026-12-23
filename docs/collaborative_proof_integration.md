@@ -123,6 +123,10 @@ host thread uses a bounded 64 MiB stack for the large R1CS expression/drop path.
 Neither witness reconstruction nor this stack allocation occurs in the Android
 public verifier.
 
+**Memory warning:** a full sixteen-node `discovered_fixture` run reached about 20 GB and brought
+down a 16 GB Mac on 2026-12-24. Run it only under a memory limit or on a larger machine. The
+sixteen-node test checks the witness only and does not generate a proof.
+
 Both synthetic owners subsequently sign the exact discovered statement, proof
 and verifying-key pin using the separate proof-approval domain. Android calls
 `ProofVerifier.verifyPrivateAlignment` against its retained actual MPC output.

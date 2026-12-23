@@ -6,6 +6,13 @@ what changed between versions; the prototype disclaimer from the README still ap
 
 ## Unreleased
 
+- `native/zk_alignment`: arkworks 0.5 -> 0.6 (ark-crypto-primitives 0.6.1), clearing
+  RUSTSEC-2026-0664 (Merkle multi-proofs, which this crate does not use) and RUSTSEC-2025-0055,
+  and dropping the unmaintained paste. The circuit, the proof package format and the verifier
+  command are unchanged: packages made with 0.5 and 0.6 verify under either version. Proving and
+  verification now run on one thread, because the parallel mode of 0.6 makes the sixteen-node
+  witness check stall. For the four-node circuit this halves peak memory (1987 to 970 MB) and
+  slows setup (7 to 34 s) and proving (4 to 11 s); verification time is unchanged. The RustSec check in CI covers this crate too.
 - Code-based (SAS) pairing: the listening device now keeps the connection open until its answer
   has been delivered. Before, it closed right after queuing the answer, and the dialing device
   failed with "peer closed the pairing session" instead of showing a code. The pairing nonce now
@@ -16,7 +23,7 @@ what changed between versions; the prototype disclaimer from the README still ap
   (RUSTSEC-2026-0592) and curve25519-dalek 5.0.0 -> 5.1.0, and drop curve25519-dalek 4.1.3
   (RUSTSEC-2026-0620). Yanked ecdsa 0.17.0, serde 1.0.229 and pin-project-lite 0.2.17 are
   replaced in the agent_os lockfiles that used them. CI now checks these lockfiles against the
-  RustSec advisory database; `native/zk_alignment` is not covered yet.
+  RustSec advisory database.
 - Dependencies: serde_json 1.0.154 -> 1.0.157 in the four agent_os lockfiles (core, node, portable, weave_import), clearing RUSTSEC-2026-0649, -0650 and -0659. No other package changed.
 - Sync payloads now carry a P-256 channel binding: every request and response includes the
   sender's Android Keystore public key, a fresh 32-byte nonce and a signature over both device
