@@ -25,6 +25,9 @@ Unpushed local commits: `f04a362`, `1d117df`, `b6de406`, `21eb255`, and the free
 (this record). The TLS/TRPT code is in these commits, so an external reviewer cannot yet see it on
 GitHub.
 
+Update 2026-12-24: these five commits are now on `origin/main`. The table and the paragraph above
+describe the state on 2026-11-15 and are kept as recorded.
+
 ## Commands
 
 ```sh

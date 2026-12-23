@@ -1,5 +1,8 @@
 # Portable Substrate: phase summary (2026-11-14)
 
+> Phase record as of 2026-11-15. Later changes are in the
+> [status matrix](portable_substrate_status_2026-11-14.md).
+
 A one-page map of what the Portable Substrate line has produced, what is proven, and what is still
 open. Details live in the linked documents; this page is for orientation.
 
@@ -36,16 +39,17 @@ model choices are replaceable; history migrates but authority does not.
   (`trpt-pull` + `POST /trpt/handoff`). A LAN-address run passed; it is still one physical host and
   not a production transport.
 - **Device key rotation**: contract and invariants; no command.
-- **Android conflict export (G2)**: memory candidates are not v5 task conflicts; needs a product
-  decision.
+- **Android conflict export (G2)**: the model is decided and a synthetic task conflict passed a
+  device round-trip on the branch; no product workflow creates conflicts
+  ([conflict model](conflict_model_2026-11-14.md)).
 - **Pin-file signatures (G9)**: identity-key signing and verification exist (`pin-sign`,
   `--expected-pin-signer`); offline-root signing and first-use trust do not.
 
 ## What is blocked or refused
 
 - **Proof 1** (Android ↔ Android) remains `BLOCKED_BY_HARDWARE`; the 0.1.5 release gate is unchanged.
-- **Android TWPH3 on-device** is gated on signing identity or a separate `applicationId`; no device
-  data was touched.
+- **Android TWPH3 in the released app** is gated on the signing identity. The separate
+  `applicationId` variant passed on a device with synthetic data; no real app data was touched.
 - **G5** (real Secure Enclave key) is blocked by the entitlement.
 
 ## Honest limits
