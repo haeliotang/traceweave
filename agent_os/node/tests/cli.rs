@@ -5628,8 +5628,12 @@ fn trpt_tls_rejects_an_unregistered_client() {
         "--expected-device-pubkey", &a_pub, "--tls", "true"]);
     assert!(!success);
     let lowered = output.to_ascii_lowercase();
+    // In TLS 1.3 the client finishes its handshake before the server rejects the certificate, so
+    // depending on timing it sees the alert, a connection reset or a broken pipe.
     assert!(lowered.contains("tls") || lowered.contains("handshake") || lowered.contains("certificate")
-        || lowered.contains("connection"), "unexpected: {output}");
+        || lowered.contains("connection") || lowered.contains("broken pipe"), "unexpected: {output}");
+    assert!(!lowered.contains("refused"), "the server was not listening: {output}");
+    assert!(child.try_wait().unwrap().is_none(), "the server exited instead of rejecting the client");
     let _ = child.kill();
     let _ = child.wait();
 }

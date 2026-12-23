@@ -167,6 +167,23 @@ jobs:
         working-directory: agent_os/node
         run: rustup run 1.94.0 cargo test --locked --features weave-fault-injection --test weave_faults
 
+  zk-alignment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: native/zk_alignment
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.94.0 --profile minimal
+      - name: Test the alignment circuit, proof packages and verifier
+        # Release mode, because proving is slow without it. The sixteen-node test only checks the
+        # witness; a full sixteen-node proof needs about 20 GB and must not run here.
+        run: rustup run 1.94.0 cargo test --locked --release -- --test-threads=2
+
   portable-core:
     runs-on: ubuntu-24.04
     # The parity test compiles agent_os/core as a dev-dependency, so allow the extra build time.
