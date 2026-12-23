@@ -29,4 +29,5 @@ exceptions = []
 [advisories]
 ignore = [
     { id = "RUSTSEC-2024-0436", reason = "paste is unmaintained, not vulnerable; a build-time proc-macro pulled in by libp2p through if-watch and netlink-packet-core, with no patched release" },
+    { id = "RUSTSEC-2024-0388", reason = "derivative is unmaintained, not vulnerable; a build-time proc-macro of ark-crypto-primitives 0.6.1 (native/zk_alignment), with no patched release" },
 ]

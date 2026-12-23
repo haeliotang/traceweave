@@ -121,10 +121,8 @@ jobs:
             (cd "$crate" && cargo deny check licenses)
           done
       - name: Check dependencies against the RustSec advisory database
-        # native/zk_alignment is not covered yet: its exact arkworks pins still carry
-        # advisories (RUSTSEC-2026-0664 among them) and need their own upgrade.
         run: |
-          for crate in agent_os/core agent_os/sync agent_os/portable agent_os/node agent_os/weave_import agent_os/tests/libp2p agent_os/tests/libp2p_live_binding agent_os/tests/libp2p_retry agent_os/tests/libp2p_wire; do
+          for crate in agent_os/core agent_os/sync agent_os/portable agent_os/node agent_os/weave_import native/zk_alignment agent_os/tests/libp2p agent_os/tests/libp2p_live_binding agent_os/tests/libp2p_retry agent_os/tests/libp2p_wire; do
             (cd "$crate" && cargo deny --locked check advisories)
           done
       - name: Apache-licensed components keep a permissive dependency closure

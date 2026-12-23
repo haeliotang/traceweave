@@ -10,14 +10,16 @@ license = "AGPL-3.0-or-later"
 publish = false
 
 [dependencies]
-ark-bls12-381 = "=0.5.0"
-ark-crypto-primitives = { version = "=0.5.0", features = ["crh", "r1cs"] }
-ark-ff = "=0.5.0"
-ark-groth16 = "=0.5.0"
-ark-relations = "=0.5.1"
-ark-r1cs-std = "=0.5.0"
-ark-serialize = "=0.5.0"
-ark-std = "=0.5.0"
+ark-bls12-381 = "=0.6.0"
+ark-crypto-primitives = { version = "=0.6.1", features = ["crh", "constraints"] }
+ark-ff = "=0.6.0"
+# Without the default "parallel" feature: in 0.6 it also enables ark-relations/parallel, which
+# dispatches a rayon job per linear combination and makes the sixteen-node witness check stall.
+ark-groth16 = { version = "=0.6.0", default-features = false, features = ["std"] }
+ark-relations = "=0.6.0"
+ark-r1cs-std = "=0.6.0"
+ark-serialize = "=0.6.0"
+ark-std = "=0.6.0"
 rand = { version = "=0.8.8", features = ["getrandom"] }
 
 [target.'cfg(target_os = "android")'.dependencies]

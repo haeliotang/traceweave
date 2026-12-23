@@ -7,7 +7,7 @@ use ark_bls12_381::Fr;
 use ark_ff::{PrimeField, ToConstraintField};
 use ark_crypto_primitives::crh::sha256::{constraints::Sha256Gadget, digest::Digest, Sha256};
 use ark_r1cs_std::{alloc::AllocVar, boolean::Boolean, convert::ToBitsGadget, eq::EqGadget, fields::fp::FpVar};
-use ark_relations::r1cs::{ConstraintSynthesizer, ConstraintSystemRef, SynthesisError};
+use ark_relations::gr1cs::{ConstraintSynthesizer, ConstraintSystemRef, SynthesisError};
 use ark_r1cs_std::uint8::UInt8;
 
 pub const SCALE: u64 = 1_000_000;
@@ -15,7 +15,7 @@ pub const SCALE: u64 = 1_000_000;
 /// Reject an unsatisfied centralized synthetic witness before generating a proof.
 /// This is not an MPC check: the caller already holds the entire witness.
 pub fn check_witness<C: ConstraintSynthesizer<Fr>>(circuit: C) -> Result<(), SynthesisError> {
-    let constraints = ark_relations::r1cs::ConstraintSystem::new_ref();
+    let constraints = ark_relations::gr1cs::ConstraintSystem::new_ref();
     circuit.generate_constraints(constraints.clone())?;
     if !constraints.is_satisfied()? { return Err(SynthesisError::Unsatisfiable); }
     Ok(())
@@ -233,7 +233,7 @@ mod tests {
     use ark_groth16::{prepare_verifying_key, Groth16};
     use ark_serialize::CanonicalSerialize;
     use ark_std::rand::rngs::OsRng;
-    use ark_relations::r1cs::{ConstraintSynthesizer, ConstraintSystem};
+    use ark_relations::gr1cs::{ConstraintSynthesizer, ConstraintSystem};
 
     #[test]
     fn witness_preflight_rejects_before_proof_generation() {
@@ -257,7 +257,7 @@ mod tests {
             if case == 2 { invalid.transport = vec![vec![250000; 2]; 2]; }
             if case == 3 { invalid.first[0][0] = 1; }
             assert!(matches!(super::check_witness(super::PackedUniformAlignmentCircuit(invalid)),
-                             Err(ark_relations::r1cs::SynthesisError::Unsatisfiable)));
+                             Err(ark_relations::gr1cs::SynthesisError::Unsatisfiable)));
         }
     }
 
@@ -333,7 +333,7 @@ mod tests {
             if case == 7 { circuit.0.first[0][0] = 1; }
             let cs = ConstraintSystem::new_ref();
             circuit.clone().generate_constraints(cs.clone()).unwrap();
-            assert_eq!(cs.borrow().unwrap().instance_assignment[1..], circuit.public_inputs());
+            assert_eq!(cs.borrow().unwrap().instance_assignment().unwrap()[1..], circuit.public_inputs());
             assert_eq!(cs.is_satisfied().unwrap(), case == 0);
             if matches!(case, 1 | 2 | 4) {
                 assert!(!Groth16::<Bls12_381>::verify_proof(&verifier, &proof, &circuit.public_inputs()).unwrap());
@@ -376,7 +376,7 @@ mod tests {
             }
             let cs = ConstraintSystem::new_ref();
             circuit.generate_constraints(cs.clone()).unwrap();
-            assert_eq!(cs.borrow().unwrap().instance_assignment[1..], expected_inputs);
+            assert_eq!(cs.borrow().unwrap().instance_assignment().unwrap()[1..], expected_inputs);
             assert_eq!(cs.is_satisfied().unwrap(), case == 0);
         }
     }
