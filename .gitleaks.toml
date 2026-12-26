@@ -9,13 +9,13 @@ title = "Traceweave secret scan"
 useDefault = true
 
 [[allowlists]]
-description = "Fixed identity logs for the format tests: public keys of test keys, by suite number and exact length"
+# A directory scan cuts long values. The longest secret of this project has 272 digits.
+description = "Fixed identity logs for the format tests: public keys of test keys, by suite, usage and length"
 targetRules = ["generic-api-key"]
 condition = "AND"
 paths = ['''(^|/)agent_os/portable/tests/fixtures/identity-v2(-two-suites)?\.json$''']
 regexes = [
-    '''^0101[0-9a-f]{1000}[0-9a-f]{1000}[0-9a-f]{1000}[0-9a-f]{1000}[0-9a-f]{36}$''',
-    '''^0102[0-9a-f]{1000}[0-9a-f]{1000}[0-9a-f]{1000}[0-9a-f]{1000}[0-9a-f]{132}$''',
+    '''^010[12]0[1-3][0-9a-f]{1000}[0-9a-f]*$''',
 ]
 
 [[allowlists]]

@@ -33,8 +33,8 @@ sources on 2026-12-26. What was run, and where, is in `VERIFICATION-REPORT.md`.
 | PBKDF2, Argon2id with 19 MiB (read once by `migrate` or after a confirmation) | Argon2id 64 MiB, 3 passes, 4 lanes: RFC 9106; HKDF-SHA384: RFC 5869 |
 | ChaCha20-Poly1305 (Noise) | AES-256-GCM: SP 800-38D |
 
-New: SLH-DSA-SHA2-192s (FIPS 205) as an additional signature of the recovery key, and of an identity key that
-was moved to suite 0x0102.
+New: SLH-DSA-SHA2-192s (FIPS 205) as an additional signature of the recovery key, and of an identity key
+after a migration or a recovery (suite 0x0102).
 
 Kept: AES-256-GCM, SHA-256 for chains and content names, SHA-384 for labels and ids, HMAC-SHA-256
 in the Android Keystore. A quantum computer weakens these only by Grover's algorithm, and their

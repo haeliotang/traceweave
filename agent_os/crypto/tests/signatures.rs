@@ -275,6 +275,8 @@ fn an_identity_key_can_have_the_stronger_suite() {
         assert_eq!(usage.next_suite(0x0101), None);
     }
     assert!(SigningKey::from_secret(KeyUsage::Recovery, &secret[..64]).is_err());
+    // An old key in DER is an unknown suite, whatever its third byte is.
+    assert_eq!(PublicKey::decode(&[0x30, 0x59, 0x30]).unwrap_err(), CryptoError::UnknownSuite(0x3059));
     assert!(KeyUsage::Identity.is_downgrade(0x0102, 0x0101));
     assert!(!KeyUsage::Identity.is_downgrade(0x0101, 0x0102) && !KeyUsage::Identity.is_downgrade(0x0102, 0x0102));
 }

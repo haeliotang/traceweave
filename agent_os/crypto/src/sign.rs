@@ -10,7 +10,7 @@
 
 use crate::encoding::{hex, unhex, Reader, Writer};
 use crate::error::{CryptoError, Result};
-use crate::policy::{KeyUsage, Purpose, Suite, SIG_COMPOSITE, SIG_RECOVERY};
+use crate::policy::{approved, KeyUsage, Kind, Purpose, Suite, SIG_COMPOSITE, SIG_RECOVERY};
 use crate::{hash, random};
 use aws_lc_rs::signature::{
     self as lc, EcdsaKeyPair, KeyPair, ParsedPublicKey, PqdsaKeyPair, PqdsaVerifier,
@@ -90,9 +90,10 @@ impl PublicKey {
     /// approved and must be one that policy allows for the key's usage.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let mut reader = Reader::new(bytes, "public key");
-        let suite = reader.u16()?;
+        // The suite first: under an unknown one the next byte may not be a usage.
+        let suite = approved(reader.u16()?, Kind::Signature)?;
         let usage = KeyUsage::from_byte(reader.u8()?)?;
-        if hash_based(usage.accept(suite)?) {
+        if hash_based(usage.accept(suite.id)?) {
             reader.raw(SLH_PUBLIC)?;
         }
         let mldsa = reader.raw(MLDSA_PUBLIC)?;
