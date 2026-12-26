@@ -8,10 +8,6 @@ use std::sync::{Arc, RwLock};
 #[cfg(test)]
 use std::time::{SystemTime, UNIX_EPOCH};
 #[cfg(test)]
-use base64::engine::general_purpose::STANDARD as BASE64;
-#[cfg(test)]
-use base64::Engine;
-#[cfg(test)]
 use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use serde_json::Value;
@@ -228,46 +224,6 @@ pub(crate) fn process_daemon_message(req: DaemonRequest) -> DaemonResponse {
             let events = with_broker(|b| b.audit_events().to_vec());
             ("ok".to_string(), serde_json::json!({ "events": events, "count": events.len() }))
         }
-        "vault.init" => {
-            let path = req.payload.get("vault_path").and_then(|v| v.as_str()).unwrap_or("/data/local/tmp/agentos_vault.enc");
-            let pass = req.payload.get("passphrase").and_then(|v| v.as_str()).unwrap_or("");
-            match crate::vault::global_vault_init(path, pass) {
-                Ok(()) => ("ok".to_string(), serde_json::json!({ "initialized": true, "vault_path": path })),
-                Err(e) => ("error".to_string(), serde_json::json!({ "message": e })),
-            }
-        }
-        "vault.unlock" => {
-            let path = req.payload.get("vault_path").and_then(|v| v.as_str()).unwrap_or("/data/local/tmp/agentos_vault.enc");
-            let pass = req.payload.get("passphrase").and_then(|v| v.as_str()).unwrap_or("");
-            match crate::vault::global_vault_unlock(path, pass) {
-                Ok(()) => ("ok".to_string(), serde_json::json!({ "unlocked": true, "vault_path": path })),
-                Err(e) => ("error".to_string(), serde_json::json!({ "message": e })),
-            }
-        }
-        "vault.status" => {
-            let unlocked = crate::vault::is_global_vault_unlocked();
-            ("ok".to_string(), serde_json::json!({ "unlocked": unlocked }))
-        }
-        "vault.seal" => {
-            let aad_b64 = req.payload.get("aad_b64").and_then(|v| v.as_str()).unwrap_or("");
-            let plaintext_b64 = req.payload.get("plaintext_b64").and_then(|v| v.as_str()).unwrap_or("");
-            let aad = BASE64.decode(aad_b64).unwrap_or_default();
-            let plaintext = BASE64.decode(plaintext_b64).unwrap_or_default();
-            match crate::vault::global_vault_seal(&aad, &plaintext) {
-                Ok(sealed) => ("ok".to_string(), serde_json::json!({ "sealed_b64": BASE64.encode(&sealed) })),
-                Err(e) => ("error".to_string(), serde_json::json!({ "message": e })),
-            }
-        }
-        "vault.unseal" => {
-            let aad_b64 = req.payload.get("aad_b64").and_then(|v| v.as_str()).unwrap_or("");
-            let sealed_b64 = req.payload.get("sealed_b64").and_then(|v| v.as_str()).unwrap_or("");
-            let aad = BASE64.decode(aad_b64).unwrap_or_default();
-            let sealed = BASE64.decode(sealed_b64).unwrap_or_default();
-            match crate::vault::global_vault_unseal(&aad, &sealed) {
-                Ok(plaintext) => ("ok".to_string(), serde_json::json!({ "plaintext_b64": BASE64.encode(&plaintext) })),
-                Err(e) => ("error".to_string(), serde_json::json!({ "message": e })),
-            }
-        }
         "eval_task" => {
             let task_id = req.payload.get("task_id")
                 .and_then(|v| v.as_str())
@@ -286,34 +242,6 @@ pub(crate) fn process_daemon_message(req: DaemonRequest) -> DaemonResponse {
                     "status": "QUEUED_IN_AOSP_DAEMON"
                 }),
             )
-        }
-        "sync.export" => {
-            let pass = req.payload.get("passphrase").and_then(|v| v.as_str()).unwrap_or("");
-            let device_id = req.payload.get("device_id").and_then(|v| v.as_str()).unwrap_or("agentos-daemon");
-            let res = crate::store::with_global_store(|store| {
-                crate::sync::export_encrypted_sync_package(store, pass, device_id)
-            });
-            match res {
-                Ok(pkg) => ("ok".to_string(), serde_json::json!({ "sync_package": pkg })),
-                Err(e) => ("error".to_string(), serde_json::json!({ "message": e })),
-            }
-        }
-        "sync.import" => {
-            let pass = req.payload.get("passphrase").and_then(|v| v.as_str()).unwrap_or("");
-            let pkg = req.payload.get("sync_package").and_then(|v| v.as_str()).unwrap_or("");
-            let res = crate::store::with_global_store(|store| {
-                crate::sync::import_encrypted_sync_package(store, pass, pkg)
-            });
-            match res {
-                Ok(stats) => ("ok".to_string(), serde_json::json!({
-                    "imported_memories": stats.imported_memories,
-                    "updated_memories": stats.updated_memories,
-                    "imported_tasks": stats.imported_tasks,
-                    "updated_tasks": stats.updated_tasks,
-                    "skipped_records": stats.skipped_records
-                })),
-                Err(e) => ("error".to_string(), serde_json::json!({ "message": e })),
-            }
         }
         "task.list" => {
             let res = crate::store::with_global_store(|store| {
@@ -456,6 +384,21 @@ mod tests {
 
         assert_eq!(response.status, "error");
         assert!(response.data["message"].as_str().unwrap().contains("verify caller identity"));
+    }
+
+    #[test]
+    fn vault_and_passphrase_sync_actions_do_not_exist() {
+        for action in ["vault.init", "vault.unlock", "vault.status", "vault.seal", "vault.unseal", "sync.export", "sync.import"] {
+            let response = process_daemon_message(DaemonRequest {
+                id: action.to_string(),
+                action: action.to_string(),
+                agent_id: None,
+                session_token: None,
+                payload: serde_json::json!({ "passphrase": "synthetic" }),
+            });
+            assert_eq!(response.status, "error", "{action}");
+            assert!(response.data["message"].as_str().unwrap().contains("Unknown daemon action"));
+        }
     }
 
     #[test]

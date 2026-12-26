@@ -3,7 +3,6 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use crate::redactor;
-use sha2::{Digest, Sha256};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InputModality {
@@ -69,7 +68,7 @@ pub enum OpCode {
     Halt,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstructionIR {
     pub pc: usize,
     pub opcode: OpCode,
@@ -81,12 +80,11 @@ pub struct InstructionIR {
     pub rollback_pc: Option<usize>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExecutionIR {
     pub task_id: String,
     pub version: u32,
     pub instructions: Vec<InstructionIR>,
-    pub seal_hash: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -482,35 +480,10 @@ impl ExecutionLoweringPass {
             rollback_pc: None,
         });
 
-        // Compute SHA-256 seal hash across all instructions
-        let mut hasher = Sha256::new();
-        hasher.update(graph.task_id.as_bytes());
-        for instr in &instructions {
-            hasher.update(&instr.pc.to_le_bytes());
-            hasher.update(&(instr.opcode as u8).to_le_bytes());
-            hasher.update(&instr.target_node.to_le_bytes());
-            hasher.update(instr.capability.as_bytes());
-            hasher.update(instr.scope.as_bytes());
-            hasher.update(&instr.timeout_ms.to_le_bytes());
-            if let Some(rb) = instr.rollback_pc {
-                hasher.update(&rb.to_le_bytes());
-            } else {
-                hasher.update(&usize::MAX.to_le_bytes());
-            }
-            let mut sorted_keys: Vec<&String> = instr.params.keys().collect();
-            sorted_keys.sort();
-            for k in sorted_keys {
-                hasher.update(k.as_bytes());
-                hasher.update(instr.params[k].as_bytes());
-            }
-        }
-        let seal_hash = format!("{:x}", hasher.finalize());
-
         Ok(ExecutionIR {
             task_id: graph.task_id.clone(),
             version: 1,
             instructions,
-            seal_hash,
         })
     }
 }
@@ -586,7 +559,6 @@ mod tests {
         let exec_ir = result.unwrap();
         assert_eq!(exec_ir.task_id, "task_001");
         assert!(!exec_ir.instructions.is_empty());
-        assert!(!exec_ir.seal_hash.is_empty());
 
         // Verify presence of OpCodes
         let opcodes: Vec<OpCode> = exec_ir.instructions.iter().map(|i| i.opcode).collect();
@@ -701,11 +673,11 @@ mod tests {
     }
 
     #[test]
-    fn test_deterministic_seal_hash_repeatability() {
+    fn compilation_is_repeatable() {
         let compiler = AgentCompiler::new(get_test_caps());
         let res1 = compiler.compile("task_006", "Read calendar", InputModality::Text).unwrap();
         let res2 = compiler.compile("task_006", "Read calendar", InputModality::Text).unwrap();
-        assert_eq!(res1.seal_hash, res2.seal_hash);
+        assert_eq!(res1, res2);
     }
 
     #[test]
