@@ -1,0 +1,53 @@
+# SPDX-FileCopyrightText: 2026 Inceptless <support@inceptless.com>
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+[package]
+name = "traceweave-crypto"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+authors = ["Inceptless <support@inceptless.com>"]
+license = "AGPL-3.0-or-later"
+description = "The only place in Traceweave that names cryptographic algorithms: policy, hybrid signatures, envelopes, key derivation and TLS settings"
+
+[lib]
+name = "traceweave_crypto"
+path = "src/lib.rs"
+
+[features]
+default = []
+# Hybrid-only TLS 1.3 settings and device-bound certificates.
+tls = ["dep:rustls", "dep:rcgen", "dep:x509-parser"]
+# TLS provider only (no certificate code), for the libp2p transport.
+tls-provider = ["dep:rustls"]
+# Test-only: lets a test make the random source fail.
+rng-fault-injection = []
+
+[dependencies]
+# Exact pins: `unstable` exposes ML-DSA with a context string, which RFC 10073 needs.
+# It marks the Rust API as outside semver, not the AWS-LC implementation. Used only in sign.rs.
+aws-lc-rs = { version = "=1.20.0", default-features = false, features = ["aws-lc-sys", "alloc", "unstable"] }
+slh-dsa = { version = "=0.2.0", features = ["zeroize"] }
+argon2 = { version = "=0.6.0", default-features = false, features = ["alloc", "zeroize"] }
+zeroize = { version = "1.8", features = ["derive"] }
+rustls = { version = "0.23.49", default-features = false, features = ["std", "aws_lc_rs"], optional = true }
+rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs"], optional = true }
+x509-parser = { version = "0.18.1", optional = true }
+
+[dev-dependencies]
+serde_json = "1"
+base64 = "0.22"
+# Second, independent ML-DSA implementation: cross-checks AWS-LC, never shipped.
+ml-dsa = { version = "=0.1.3", default-features = false, features = ["alloc"] }
+
+[[bin]]
+name = "traceweave-release-sign"
+path = "src/bin/release_sign.rs"
+
+[[example]]
+name = "bench"
+path = "examples/bench.rs"
+
+# SLH-DSA and Argon2id are generic or pure Rust: without optimisation tests take minutes.
+[profile.dev]
+opt-level = 2

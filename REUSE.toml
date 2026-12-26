@@ -88,7 +88,7 @@ SPDX-FileCopyrightText = "2026 Inceptless <support@inceptless.com>"
 SPDX-License-Identifier = "Apache-2.0"
 
 [[annotations]]
-path = ["agent_os/core/Cargo.lock", "agent_os/sync/Cargo.lock", "agent_os/portable/Cargo.lock", "agent_os/node/Cargo.lock", "agent_os/weave_import/Cargo.lock", "native/zk_alignment/Cargo.lock"]
+path = ["agent_os/core/Cargo.lock", "agent_os/sync/Cargo.lock", "agent_os/portable/Cargo.lock", "agent_os/crypto/Cargo.lock", "agent_os/node/Cargo.lock", "agent_os/weave_import/Cargo.lock", "native/zk_alignment/Cargo.lock"]
 precedence = "closest"
 SPDX-FileCopyrightText = "2026 Inceptless <support@inceptless.com>"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
@@ -135,3 +135,22 @@ path = ["agent_os/weave_import/tests/fixtures/hyphaweave-7353a1f/**"]
 precedence = "closest"
 SPDX-FileCopyrightText = "2026 Inceptless <support@inceptless.com>"
 SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = ["agent_os/portable/tests/fixtures/**"]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Inceptless <support@inceptless.com>"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+
+[[annotations]]
+path = ["security/**"]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Inceptless <support@inceptless.com>"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+# Test vectors from RFC 10073, Appendix E (a Code Component under the IETF Trust Legal Provisions).
+[[annotations]]
+path = ["agent_os/crypto/tests/vectors/rfc10073-*.json"]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 IETF Trust and the persons identified as authors of the code"
+SPDX-License-Identifier = "BSD-3-Clause"
