@@ -122,6 +122,40 @@ fn crash_between_begin_and_finish_needs_reconciliation_after_restore() {
 }
 
 #[test]
+fn knowledge_about_effects_is_never_lost_in_a_merge() {
+    let (fresh, _) = task_with_effect();
+    let after = |outcome: Option<EffectOutcome>| {
+        let mut task = fresh.clone();
+        task.begin_effect("op-1", "calendar", "write", 10).unwrap();
+        if let Some(outcome) = outcome {
+            task.finish_effect("op-1", outcome, 11).unwrap();
+        }
+        task
+    };
+    let merged = |ours: &TaskCheckpoint, theirs: &TaskCheckpoint| {
+        let mut ours = ours.clone();
+        let changed = ours.absorb_effects(theirs);
+        (changed, ours.begin_effect("op-1", "calendar", "write", 20))
+    };
+    let (done, failed) = (after(Some(EffectOutcome::Succeeded)), after(Some(EffectOutcome::Failed)));
+    let already = Err(CheckpointError::AlreadyPerformed("op-1".into()));
+    let doubt = Err(CheckpointError::NeedsReconciliation("op-1".into()));
+    for other in [&fresh, &failed, &after(None), &after(Some(EffectOutcome::Unknown))] {
+        assert_eq!(merged(other, &done), (true, already.clone()));
+        assert_eq!(merged(&done, other), (false, already.clone()));
+    }
+    for doubtful in [after(None), after(Some(EffectOutcome::Unknown))] {
+        assert_eq!(merged(&fresh, &doubtful), (true, doubt.clone()));
+        // The outcome of this attempt is known here, so an old copy does not raise the question again.
+        assert_eq!(merged(&failed, &doubtful), (false, Ok(())));
+        // Another attempt is another question.
+        let mut later = doubtful.clone();
+        later.effects.get_mut("op-1").unwrap().last_attempt_at = 15;
+        assert_eq!(merged(&failed, &later), (true, doubt.clone()));
+    }
+}
+
+#[test]
 fn unknown_outcome_blocks_retry_until_reconciled() {
     let (mut checkpoint, _) = task_with_effect();
     checkpoint.begin_effect("op-1", "calendar", "write", 10).unwrap();

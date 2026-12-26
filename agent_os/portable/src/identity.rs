@@ -53,6 +53,8 @@ pub enum IdentityError {
     BrokenChain,
     /// Two different continuations of the same log, and no recovery to settle it.
     Fork,
+    /// The step would bring back a recovery key that was replaced.
+    RecoveryKeyReplaced,
     OtherIdentity,
     BadSignature,
     Crypto(CryptoError),
@@ -69,7 +71,8 @@ impl std::fmt::Display for IdentityError {
             Self::DuplicateDevice(id) => write!(f, "device is already enrolled: {id}"),
             Self::AlreadyRevoked(id) => write!(f, "device is already revoked: {id}"),
             Self::BadSignature => write!(f, "identity record signature does not verify"),
-            Self::Fork => write!(f, "identity log has two conflicting continuations; use the recovery code"),
+            Self::RecoveryKeyReplaced => write!(f, "the recovery key was replaced later than that record; its change cannot be dropped"),
+            Self::Fork => write!(f, "identity log has two conflicting continuations, and no recovery with the code that is valid here settles it"),
             Self::OtherIdentity => write!(f, "identity log belongs to another identity"),
             other => write!(f, "{other:?}"),
         }
@@ -579,10 +582,23 @@ impl IdentityBook {
 
     /// Drop the records after the first `keep`, so that a recovery can branch off before a stolen
     /// identity key was used. The result is worthless to others until it is recovered.
+    ///
+    /// A change of the recovery key is never dropped: that would bring the old code back.
     pub fn rewound_to(&self, keep: usize) -> Result<Self> {
+        if self.rotates_recovery(keep) {
+            return Err(IdentityError::RecoveryKeyReplaced);
+        }
         let mut log = self.log.clone();
         log.records.truncate(keep);
         Self::try_from(log)
+    }
+
+    fn rotates_recovery(&self, from: usize) -> bool {
+        self.log.records.iter().skip(from).any(|record| matches!(record.statement, Statement::RotateRecoveryKey { .. }))
+    }
+
+    fn recovers(&self, from: usize) -> bool {
+        self.log.records.iter().skip(from).any(|record| matches!(record.statement, Statement::RecoverIdentity { .. }))
     }
 
     fn prove(&self, key: &SigningKey, purpose: Purpose) -> Result<String> {
@@ -592,8 +608,9 @@ impl IdentityBook {
     /// Take over a newer copy of the same identity's log.
     ///
     /// A shorter copy changes nothing, so an old one cannot undo a revocation. A conflicting copy
-    /// is refused, unless it holds a later recovery made with the recovery key we know: that is
-    /// how the owner overrules whoever stole the identity key.
+    /// is refused, unless it holds a recovery made with the recovery key that is still in force
+    /// here: that is how the owner overrules whoever stole the identity key. Once we know that the
+    /// recovery key was replaced, nothing signed with the old one overrules us.
     pub fn adopt(&mut self, incoming: &IdentityBook) -> Result<Adoption> {
         if incoming.view.id != self.view.id {
             return Err(IdentityError::OtherIdentity);
@@ -608,17 +625,15 @@ impl IdentityBook {
             *self = incoming.clone();
             return Ok(Adoption::Extended { records: theirs });
         }
-        // Both continue differently. Only the recovery authority, which both sides share up to the
-        // fork, may settle this: a recovery vouches for every record before it.
-        let recovers = |book: &IdentityBook| {
-            book.log.records[common..].iter().any(|record| matches!(record.statement, Statement::RecoverIdentity { .. }))
-        };
-        match (recovers(self), recovers(incoming)) {
-            (false, true) => {
+        // Both continue differently. Only the recovery key that both sides share up to the fork may
+        // settle this, and only on a side that has not replaced it: a recovery vouches for every
+        // record before it.
+        match (self.recovers(common), incoming.recovers(common)) {
+            (false, true) if !self.rotates_recovery(common) => {
                 *self = incoming.clone();
                 Ok(Adoption::Recovered { discarded: ours })
             }
-            (true, false) => Ok(Adoption::Unchanged),
+            (true, false) if !incoming.rotates_recovery(common) => Ok(Adoption::Unchanged),
             _ => Err(IdentityError::Fork),
         }
     }

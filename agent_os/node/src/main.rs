@@ -1130,7 +1130,7 @@ fn command_run_plan(args: &Args) -> NodeResult<String> {
     let mut skipped = Vec::new();
     for index in indices {
         let (capability, scope) = {
-            let step = &node.state.tasks[&task_id].steps[index as usize];
+            let step = step_of(&node.state, &task_id, index)?;
             (step.capability.clone(), step.scope.clone())
         };
         let adapters = policy_files::load_adapters(&node)?;
@@ -1167,9 +1167,7 @@ fn command_run_plan(args: &Args) -> NodeResult<String> {
                 continue;
             }
         }
-        let stored_payload = node.state.tasks[&task_id].steps[index as usize]
-            .payload
-            .clone();
+        let stored_payload = step_of(&node.state, &task_id, index)?.payload.clone();
         let step_text: String = args
             .optional(&format!("content-{index}"))
             .map(|value| value.to_string())
@@ -1878,7 +1876,8 @@ fn command_delete_memory(args: &Args) -> NodeResult<String> {
         .filter_map(|version| version.clock.0.get(&actor).copied())
         .max()
         .unwrap_or(0)
-        + 1;
+        .checked_add(1)
+        .ok_or(COUNTER_END)?;
     let mut clock = BTreeMap::new();
     clock.insert(actor.clone(), counter);
     node.state
@@ -1900,6 +1899,17 @@ fn command_delete_memory(args: &Args) -> NodeResult<String> {
     .to_string())
 }
 
+const COUNTER_END: &str = "the version counter of this memory is used up; delete it on another device";
+
+/// Tasks may come from another device, so an index is looked up and not trusted as a position.
+fn step_of<'a>(state: &'a SubstrateState, task_id: &str, index: u32) -> NodeResult<&'a CheckpointStep> {
+    state
+        .tasks
+        .get(task_id)
+        .and_then(|task| task.steps.iter().find(|step| step.index == index))
+        .ok_or_else(|| format!("task {task_id} has no step {index}"))
+}
+
 fn command_add_memory(args: &Args) -> NodeResult<String> {
     let mut node = Node::open(Path::new(args.get("dir")?))?;
     let at = now_millis(args)?;
@@ -1913,7 +1923,8 @@ fn command_add_memory(args: &Args) -> NodeResult<String> {
             .filter_map(|version| version.clock.0.get(&actor).copied())
             .max()
             .unwrap_or(0)
-            + 1;
+            .checked_add(1)
+            .ok_or(COUNTER_END)?;
     }
     let mut clock = BTreeMap::new();
     clock.insert(actor.clone(), counter);

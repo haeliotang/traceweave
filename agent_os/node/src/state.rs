@@ -328,6 +328,11 @@ impl Node {
         KeyId::from_hex(&self.local.device.key_id).map_err(|error| error.to_string())
     }
 
+    /// The key of a rotation that the owner has not confirmed to us yet.
+    pub fn requested_key(&self, reference: &KeyRef) -> NodeResult<SigningKey> {
+        self.load_key(KeyUsage::Device, reference)
+    }
+
     /// The key that signs identity records now. Most nodes do not have it.
     pub fn identity_key(&self) -> NodeResult<SigningKey> {
         let reference = self.local.identity.as_ref().ok_or("this node does not hold the identity key")?;

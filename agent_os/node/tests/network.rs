@@ -128,7 +128,8 @@ fn a_revoked_device_is_cut_off_while_the_server_runs_again() {
     drop(server);
     revoke(&a, &device_id(&b));
     let server = Server::start(&a, &TLS);
-    assert!(!pull(&b, &server.url(), &[]).0);
+    let (success, output) = pull(&b, &server.url(), &[]);
+    assert!(!success && output.contains("alert"), "refused in the handshake: {output}");
 }
 
 #[test]
@@ -640,7 +641,7 @@ fn trpt_pull_uses_a_device_bound_channel() {
 }
 
 #[test]
-fn trpt_pull_refuses_an_unenrolled_peer() {
+fn trpt_pull_of_a_stranger_stops_at_a_server_it_does_not_know() {
     let (sandbox, a, _b) = pair("trpt-unenrolled");
     let stranger = sandbox.dir("stranger");
     init(&stranger, "1100");
@@ -761,7 +762,7 @@ fn trpt_rejects_changed_misdirected_and_replayed_requests() {
     assert_ne!(first.binding, second.binding);
     let request = trpt_request(&phone.key, &first.binding, &nonce(), &[]);
     expect(second.trpt(&request), "signature does not verify");
-    // In its own connection it is fine, and what comes back is signed for this connection.
+    // In its own connection it is fine.
     assert_eq!(first.trpt(&request), None);
 
     for (field, value, reason) in [
@@ -804,6 +805,85 @@ fn trpt_rejects_changed_misdirected_and_replayed_requests() {
     let channel = open(&server);
     let request = trpt_request(&phone.key, &channel.binding, &used, &[]);
     expect(channel.trpt(&request), "nonce replay");
+}
+
+/// A paired device that answers with something else than what was asked for.
+#[test]
+fn trpt_pull_checks_the_answer() {
+    let (_sandbox, a, b) = pair("trpt-answers");
+    let mut phone = Phone::enroll(&a);
+    ok(&["identity-import", "--dir", text(&b), "--in", text(&identity_log(&a))]);
+    let key_id = phone.key.public().id().to_hex();
+    type Change = dyn Fn(&mut serde_json::Value, &mut [u8; 48]) + Sync;
+    let mut round = |change: &Change, after: &(dyn Fn(&mut serde_json::Value) + Sync)| {
+        let state = state_with_memory("mem-9", "from the phone");
+        let handoff = phone.draft(&b, now_ms(), &state).sign(&phone.key);
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let url = format!("https://{}", listener.local_addr().unwrap());
+        let config = tls::server_config(&phone.key, Arc::new(Anyone(None))).unwrap();
+        std::thread::scope(|scope| {
+            let key = &phone.key;
+            scope.spawn(move || {
+                let mut tcp = listener.accept().unwrap().0;
+                tcp.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+                let mut connection = rustls::ServerConnection::new(config).unwrap();
+                while connection.is_handshaking() {
+                    connection.complete_io(&mut tcp).unwrap();
+                }
+                let mut binding = tls::channel_binding(&connection, b"traceweave/node/2").unwrap();
+                let mut stream = rustls::StreamOwned::new(connection, tcp);
+                let mut length = [0; 4];
+                stream.read_exact(&mut length).unwrap();
+                stream.read_exact(&mut vec![0; u32::from_be_bytes(length) as usize]).unwrap();
+                let proof = key.sign(purpose::NODE_CHANNEL, &tls::proof(Role::Listener, &binding)).unwrap();
+                stream.write_all(&Writer::new().field(&proof).finish()).unwrap();
+                let mut request = Vec::new();
+                let body = loop {
+                    let mut chunk = [0; 4096];
+                    let count = stream.read(&mut chunk).unwrap();
+                    assert!(count > 0, "the request was cut");
+                    request.extend_from_slice(&chunk[..count]);
+                    let Some(head) = request.windows(4).position(|part| part == b"\r\n\r\n") else { continue };
+                    let text = String::from_utf8_lossy(&request[..head]).to_string();
+                    let length: usize = text.lines().find_map(|line| line.strip_prefix("Content-Length: ")).unwrap().parse().unwrap();
+                    if request.len() == head + 4 + length {
+                        break request[head + 4..].to_vec();
+                    }
+                };
+                let mut answer = serde_json::json!({
+                    "version": 2, "status": 200, "body_hex": hex(&handoff), "state_audit_head": "0".repeat(64),
+                    "request_sha384": hex(&traceweave_crypto::hash::sha384(&body)), "signer_key_id": key.public().id().to_hex(),
+                });
+                change(&mut answer, &mut binding);
+                let message = Writer::new().raw(&binding).field(answer.to_string().as_bytes()).finish();
+                answer["signature"] = hex(&key.sign(purpose::TRPT_RESPONSE, &message).unwrap()).into();
+                after(&mut answer);
+                let answer = answer.to_string();
+                let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", answer.len());
+                stream.write_all(&[head.as_bytes(), answer.as_bytes()].concat()).unwrap();
+                stream.conn.send_close_notify();
+                let _ = stream.flush();
+            });
+            node(&["trpt-pull", "--dir", text(&b), "--url", &url, "--expected-device-key-id", &key_id])
+        })
+    };
+    let same = |_: &mut serde_json::Value| {};
+    let as_is = |_: &mut serde_json::Value, _: &mut [u8; 48]| {};
+    let cases: [(&str, (bool, String)); 6] = [
+        ("signature does not verify", round(&|_, binding| binding[0] ^= 1, &same)),
+        ("signature does not verify", round(&as_is, &|answer| answer["body_hex"] = "00".into())),
+        ("missing signature", round(&as_is, &|answer| drop(answer.as_object_mut().unwrap().remove("signature")))),
+        ("answers another request", round(&|answer, _| answer["request_sha384"] = "0".repeat(96).into(), &same)),
+        ("status is not 200", round(&|answer, _| answer["status"] = 500.into(), &same)),
+        ("unsupported trpt response version", round(&|answer, _| answer["version"] = 1.into(), &same)),
+    ];
+    for (reason, (success, output)) in cases {
+        assert!(!success && output.contains(reason), "expected {reason:?}: {output}");
+    }
+    assert!(!state_text(&b).contains("mem-9"));
+    let (success, output) = round(&as_is, &same);
+    assert!(success, "{output}");
+    assert!(state_text(&b).contains("mem-9"));
 }
 
 #[test]

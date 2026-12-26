@@ -26,6 +26,20 @@ What recovery does not do: it restores no grants and no authorisations. Tasks wa
 authorises them again. Two different recoveries of one identity mean that the recovery code itself
 leaked; nodes stop and ask.
 
+## A leaked recovery code
+
+`rotate-recovery-key` replaces it. From then on every node that knows the change refuses whatever
+the old code signs, also a recovery that branches off before the change, and `--keep-records`
+cannot go back behind it. Two limits remain, because nobody can prove a change to a node that has
+not heard of it:
+
+- A node that has not received the new log can still be taken over with the old code. Send the
+  log to every node at once.
+- A backup from before the change opens with the old code. Make a new backup and destroy old ones.
+
+A node that was taken over reports a conflict when it meets the true log. It does not switch by
+itself: recover it from a good backup in a new directory.
+
 ## Phones
 
 Phones pair with each other and store the peer's full public key. They have no identity log yet.

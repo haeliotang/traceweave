@@ -20,7 +20,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 pub const STATE_FORMAT_VERSION: u16 = 6;
-pub(crate) const MAX_STATE_BYTES: usize = 16 * 1024 * 1024;
+pub const MAX_STATE_BYTES: usize = 16 * 1024 * 1024;
+/// Other devices may not fill the last part of a state, so that a revocation always fits.
+pub const RESERVED_STATE_BYTES: usize = 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

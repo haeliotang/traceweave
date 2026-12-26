@@ -217,7 +217,8 @@ Plan step detail is not reconstructed.
 Every device is revoked, the recovering node becomes a new device with new keys, all grants are
 dropped and every task needs authorization. Nodes that learn the new log follow it, even if they
 had seen records that it discards. Then enrol the other devices again, and run
-`rotate-recovery-key` if anyone may have seen the code.
+`rotate-recovery-key` if anyone may have seen the code; then send the new log to every node and
+replace old backups, because whoever has not heard of the change still accepts the old code.
 
 ## Agent Sessions (PC-2)
 

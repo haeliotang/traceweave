@@ -10,7 +10,7 @@
 use super::handoff::{self, Expected, FUTURE_SKEW_MS};
 use super::identity::text;
 use super::policy_files::{self, Pin};
-use super::state::{encode, Node};
+use super::state::{encode, Node, STATE_FILE};
 use super::{files, now_millis, pending_summary, policies_digest, protocol_value, secrets, system_now, Args, NodeResult, ZERO_HEAD};
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -43,15 +43,35 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 // ---- channel -----------------------------------------------------------------------------------
 
 /// The server lets in every device that is active in its own log at this moment.
+///
+/// Anyone can start a handshake, so the log is only read and verified again after the state file
+/// was replaced. Every request checks the current log once more.
 #[derive(Debug)]
 struct Enrolled {
     dir: PathBuf,
+    seen: Mutex<Option<(FileStamp, IdentityBook)>>,
+}
+
+/// Changes whenever a file is replaced by a new one.
+type FileStamp = (u64, u64, u64, i64, i64, i64, i64);
+
+fn stamp(path: &Path) -> NodeResult<FileStamp> {
+    use std::os::unix::fs::MetadataExt;
+    let data = std::fs::metadata(path).map_err(|error| format!("state: {error}"))?;
+    Ok((data.dev(), data.ino(), data.size(), data.mtime(), data.mtime_nsec(), data.ctime(), data.ctime_nsec()))
 }
 
 impl PeerPolicy for Enrolled {
     fn allow(&self, key: &PublicKey) -> Result<(), String> {
-        let node = Node::open_unlocked(&self.dir)?;
-        node.book()?.authorize(key).map(|_| ()).map_err(text)
+        // The stamp is taken first: if the file changes while we read, the next handshake reads again.
+        let now = stamp(&self.dir.join(STATE_FILE))?;
+        let mut seen = guard(&self.seen);
+        if seen.as_ref().is_none_or(|(old, _)| *old != now) {
+            *seen = None;
+            *seen = Some((now, Node::open_unlocked(&self.dir)?.book()?.clone()));
+        }
+        let (_, book) = seen.as_ref().ok_or("state: not loaded")?;
+        book.authorize(key).map(|_| ()).map_err(text)
     }
 }
 
@@ -516,7 +536,7 @@ pub fn command_serve(args: &Args) -> NodeResult<String> {
         node.book()?;
         let key = node.device_key()?;
         let config =
-            if encrypted { Some(tls::server_config(&key, Arc::new(Enrolled { dir: dir.clone() }))?) } else { None };
+            if encrypted { Some(tls::server_config(&key, Arc::new(Enrolled { dir: dir.clone(), seen: Mutex::new(None) }))?) } else { None };
         (key, config)
     };
     let server = Arc::new(Server {

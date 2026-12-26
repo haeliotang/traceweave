@@ -157,7 +157,6 @@ fn old_versions_are_read_only_on_request_and_lose_their_authority() {
 
 #[test]
 fn every_old_version_migrates_and_no_other_does() {
-    // Literals written by earlier releases, including the Java exporter.
     for version in 1..=5 {
         let old = format!(r#"{{"version":{version},"memories":{{}},"tasks":{{}},"grants":[],"audit":{{"entries":[]}}}}"#);
         assert_eq!(migrate_state(old.as_bytes()).unwrap().from_version, version);
@@ -167,4 +166,32 @@ fn every_old_version_migrates_and_no_other_does() {
     assert_eq!(migrate_state(&current), Err(StateError::UnsupportedVersion(STATE_FORMAT_VERSION)));
     let broken = r#"{"version":5,"memories":{},"tasks":{},"grants":[],"audit":{"entries":[{"seq":2,"prev_hash":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"payload_hash":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"hash":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}]}}"#;
     assert!(matches!(migrate_state(broken.as_bytes()), Err(StateError::Invalid(_))));
+}
+
+/// Literals written by earlier releases: the Java exporter (version 2) and the node (version 3).
+#[test]
+fn old_versions_with_content_keep_all_of_it() {
+    let v2 = r#"{"version":2,"memories":{"mem-1":[{"clock":{"android":1},"value":"synthetic handoff memory"}]},"tasks":{"task-1":{"task_id":"task-1","goal":"continue on the mac","status":"waiting_for_user","steps":[{"index":0,"capability":"calendar","scope":"write","status":"pending","evidence":[]}],"effects":{},"updated_at":0,"needs_authorization":true}},"grants":[],"audit":{"entries":[]}}"#;
+    let state = migrate_state(v2.as_bytes()).unwrap().state;
+    assert_eq!(state.memories["mem-1"][0].value.as_deref(), Some("synthetic handoff memory"));
+    assert_eq!((state.tasks["task-1"].goal.as_str(), &state.tasks["task-1"].steps[0].payload), ("continue on the mac", &None));
+
+    let v3 = r#"{"version":3,"memories":{},"tasks":{"task-1":{"task_id":"task-1","goal":"write it","status":"waiting_for_user","steps":[{"index":0,"capability":"file.write","scope":"note.md","status":"awaiting_approval","evidence":["draft ready"],"payload":"do it"}],"effects":{},"updated_at":42,"needs_authorization":true}},"grants":[],"audit":{"entries":[]}}"#;
+    let state = migrate_state(v3.as_bytes()).unwrap().state;
+    let step = &state.tasks["task-1"].steps[0];
+    assert_eq!((step.payload.as_deref(), step.evidence.as_slice()), (Some("do it"), &["draft ready".to_string()][..]));
+
+    // Something this reader does not know would be lost, at whatever depth it is.
+    for (known, more) in [
+        (r#""grants":[]"#, r#""grants":[],"notes":[]"#),
+        (r#""goal":"write it""#, r#""goal":"write it","deadline":7"#),
+        (r#""payload":"do it""#, r#""payload":"do it","retries":3"#),
+    ] {
+        let changed = v3.replace(known, more);
+        assert_ne!(changed, v3);
+        assert!(migrate_state(changed.as_bytes()).is_err(), "{more}");
+    }
+    // Spacing carries nothing. Old files are not authenticated, so there is no signature it could
+    // slip past, and the audit entry names the hash of the exact file.
+    assert!(migrate_state(v3.replacen(':', ": ", 1).as_bytes()).is_ok());
 }

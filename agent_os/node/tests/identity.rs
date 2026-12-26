@@ -7,7 +7,9 @@ mod support;
 
 use std::path::{Path, PathBuf};
 use support::*;
-use traceweave_portable::DeviceKeyRequest;
+use traceweave_crypto::recovery::RecoveryCode;
+use traceweave_crypto::{KeyUsage, SigningKey};
+use traceweave_portable::{DeviceKeyRequest, IdentityBook, RecoveryReason};
 
 fn add_memory(dir: &Path, id: &str) {
     ok(&["add-memory", "--dir", text(dir), "--memory-id", id, "--content", id, "--at", "1200"]);
@@ -137,6 +139,11 @@ fn a_device_key_is_replaced_without_changing_the_device() {
     refused(&args, "already enrolled");
     ok(&[&args[..], &["--replace", "true"]].concat());
 
+    // Asking again after the owner agreed names the same key; a new one would lock the device out.
+    let again = json(&ok(&["rotate-device-key", "--dir", text(&b), "--request-out", text(&sandbox.file("again.json"))]));
+    assert_eq!(again["device_key_id"], asked["device_key_id"]);
+    assert!(again["next"].as_str().unwrap().contains("identity-import"));
+
     let from_a = sealed(&sandbox, &a, &b, "2300");
     refused(&import_args(&b, &from_a), "addressed to another device");
     refused(&import_args(&a, &sealed(&sandbox, &b, &a, "2350")), "device key was replaced");
@@ -173,7 +180,7 @@ fn a_new_recovery_code_replaces_the_old_one() {
     let before = std::fs::read(dir.join("state.bin")).unwrap();
     let other = code(&init(&sandbox.dir("other"), "1000"));
     refused(&["rotate-recovery-key", "--dir", text(&dir), "--recovery-code", &other], "not the current recovery code");
-    refused(&["rotate-recovery-key", "--dir", text(&dir), "--recovery-code", "ABCD"], "");
+    refused(&["rotate-recovery-key", "--dir", text(&dir), "--recovery-code", "ABCD"], "recovery code");
     refused(&["rotate-recovery-key", "--dir", text(&dir)], "missing recovery-code");
     assert_eq!(std::fs::read(dir.join("state.bin")).unwrap(), before);
     let new = code(&json(&ok(&["rotate-recovery-key", "--dir", text(&dir), "--recovery-code", &old])));
@@ -188,6 +195,38 @@ fn a_new_recovery_code_replaces_the_old_one() {
     ];
     refused(&[&args[..], &[&old]].concat(), "recovery code does not match");
     ok(&[&args[..], &[&new]].concat());
+}
+
+/// Whoever found the old code also has the public log from before the change.
+#[test]
+fn a_replaced_recovery_code_cannot_take_the_identity_over() {
+    let sandbox = Sandbox::new("old-code");
+    let dir = sandbox.dir("node");
+    let old = code(&init(&dir, "1000"));
+    let read = || IdentityBook::from_canonical_bytes(&std::fs::read(identity_log(&dir)).unwrap()).unwrap();
+    let mut fork = read();
+    ok(&["rotate-recovery-key", "--dir", text(&dir), "--recovery-code", &old]);
+    let truth = read();
+
+    let stolen = SigningKey::from_secret(KeyUsage::Identity, &SigningKey::generate_secret(KeyUsage::Identity).unwrap()).unwrap();
+    let recovery = RecoveryCode::parse(&old).unwrap().signing_key().unwrap();
+    fork.recover_identity(&recovery, &stolen, RecoveryReason::KeyLost, 2000).unwrap();
+    let mut finder = Phone::new("android-1");
+    fork.enroll(&stolen, DeviceKeyRequest::new(&finder.id, &finder.key).unwrap(), 2001).unwrap();
+    let file = write(&sandbox, "fork.json", &fork.canonical_bytes().unwrap());
+    refused(&["identity-import", "--dir", text(&dir), "--in", text(&file)], "two conflicting continuations");
+    // The same log inside a handoff that it would make valid.
+    finder.book = fork;
+    let file = write(&sandbox, "fork.twph", &finder.handoff(&dir, 4000, &state_with_memory("mem-1", "planted")));
+    refused(&import_args(&dir, &file), "two conflicting continuations");
+
+    let id = identity_id(&dir);
+    refused(
+        &["recover", "--dir", text(&dir), "--identity-id", &id, "--recovery-code", &old, "--reason", "key-compromised", "--keep-records", "1"],
+        "recovery key was replaced",
+    );
+    assert_eq!(read(), truth);
+    assert_eq!(show(&dir)["memories"], 0);
 }
 
 // --- recovery ---
@@ -240,6 +279,10 @@ fn recovery_code_rebuilds_the_identity_and_revokes_lost_devices() {
     let view = json(&ok(&["task", "--dir", text(&new), "--task", "task-1"]));
     assert_eq!(view["needs_authorization"], true);
     assert_eq!(json(&ok(&["verify", "--dir", text(&new)]))["ok"], true);
+    let segment = sandbox.file("recovered.twas");
+    ok(&["audit-export", "--dir", text(&new), "--out", text(&segment)]);
+    let checked = json(&ok(&["audit-verify", "--dir", text(&new), "--in", text(&segment)]));
+    assert_eq!((&checked["chain_verified"], &checked["entries"]), (&true.into(), &recovered["audit_entries"]), "{checked}");
     let status = status(&new);
     assert_eq!((&status["active_devices"], &status["revoked_devices"]), (&1.into(), &2.into()));
 

@@ -20,6 +20,7 @@ use traceweave_crypto::hash::sha256;
 use traceweave_crypto::policy::purpose;
 use traceweave_crypto::sign::{MAX_COMPOSITE_SIGNATURE, MAX_PUBLIC_KEY};
 use traceweave_crypto::{KeyId, KeyUsage, PublicKey};
+use traceweave_portable::state::{MAX_STATE_BYTES, RESERVED_STATE_BYTES};
 use traceweave_portable::{AuditChain, ConflictRecord, KeyStatus, StepStatus, SubstrateState, Trust};
 use zeroize::Zeroizing;
 
@@ -222,7 +223,15 @@ fn import_parsed(node: &mut Node, handoff: &Handoff, expected: &Expected) -> Nod
             ));
         }
     }
-    let merged = merge(&mut node.state, handoff, expected.accept_incoming)?;
+    let before = super::state::encode(&node.state)?.len();
+    let own_id = node.device_id.clone();
+    let merged = merge(&mut node.state, handoff, &own_id, expected.accept_incoming)?;
+    let after = super::state::encode(&node.state)?.len();
+    if after > before && after > MAX_STATE_BYTES - RESERVED_STATE_BYTES {
+        return Err("this handoff would fill the space that is reserved for revocations; nothing was changed. \
+A newer identity log can still be taken over with identity-import"
+            .to_string());
+    }
     node.local.handoffs.insert(handoff.sender_id.clone(), handoff.sequence);
     node.state.audit.append(format!("imported:{}:{}", handoff.sender_id, handoff.sequence).as_bytes());
     node.save()?;
@@ -250,9 +259,15 @@ struct Merged {
     policies_kept: Vec<String>,
 }
 
-fn merge(state: &mut SubstrateState, handoff: &Handoff, accept_incoming: bool) -> NodeResult<Merged> {
+/// A counter this high was not reached by counting. Refused from others, so that ours can go on.
+const MAX_FOREIGN_COUNTER: u64 = 1 << 53;
+
+fn merge(state: &mut SubstrateState, handoff: &Handoff, own_id: &str, accept_incoming: bool) -> NodeResult<Merged> {
     let from = &handoff.sender_id;
     for (memory_id, versions) in &handoff.state.memories {
+        if versions.iter().any(|version| version.clock.0.get(own_id).is_some_and(|counter| *counter > MAX_FOREIGN_COUNTER)) {
+            return Err(format!("merge {memory_id}: impossible counter for this device"));
+        }
         state
             .merge_memory_from_device(from, memory_id, versions)
             .map_err(|error| format!("merge {memory_id}: {error}"))?;
@@ -272,10 +287,15 @@ fn merge_tasks(
 ) -> NodeResult<Merged> {
     let mut merged = Merged { memories: 0, tasks: 0, conflicts: 0, policies_kept: Vec::new() };
     for (task_id, checkpoint) in &incoming.tasks {
-        let local = state.tasks.get(task_id);
-        if local.is_some_and(|local| checkpoint.updated_at <= local.updated_at) {
+        if let Some(local) = state.tasks.get_mut(task_id).filter(|local| checkpoint.updated_at <= local.updated_at) {
+            // Our copy stays, but what already happened outside is known from now on.
+            if local.absorb_effects(checkpoint) {
+                local.refresh_status();
+                merged.tasks += 1;
+            }
             continue;
         }
+        let local = state.tasks.get(task_id);
         let mut next = checkpoint.clone();
         if let Some(local) = local {
             let regressions: Vec<u32> = local
@@ -283,7 +303,7 @@ fn merge_tasks(
                 .iter()
                 .filter(|step| step.status == StepStatus::Completed)
                 .filter(|step| {
-                    checkpoint.steps.iter().any(|other| other.index == step.index && other.status != StepStatus::Completed)
+                    !checkpoint.steps.iter().any(|other| other.index == step.index && other.status == StepStatus::Completed)
                 })
                 .map(|step| step.index)
                 .collect();
@@ -298,6 +318,7 @@ fn merge_tasks(
                     "task {task_id} has unresolved local effects {pending:?}; resolve them or pass --accept-incoming true"
                 ));
             }
+            next.absorb_effects(local);
             if !regressions.is_empty() {
                 next.conflicts.push(ConflictRecord {
                     at: created_at,

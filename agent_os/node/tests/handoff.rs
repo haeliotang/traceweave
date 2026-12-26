@@ -6,7 +6,7 @@
 mod support;
 
 use support::*;
-use traceweave_portable::SubstrateState;
+use traceweave_portable::{CheckpointStep, Clock, EffectOutcome, StepStatus, SubstrateState, TaskCheckpoint, Version};
 
 fn write(sandbox: &Sandbox, name: &str, bytes: &[u8]) -> std::path::PathBuf {
     let path = sandbox.file(name);
@@ -511,6 +511,120 @@ fn a_forged_unset_marker_is_ignored() {
     state.policies.insert("strict_synthesis".to_string(), false);
     ok(&import_args(&dir, &write(&sandbox, "unset.twph", &phone.handoff(&dir, 4000, &state))));
     assert_eq!(status(&dir)["policies"], serde_json::json!({"strict_synthesis": true}));
+}
+
+// --- what an enrolled but hostile device can send ---
+
+fn task(id: &str, index: u32, goal: &str, at: i64) -> TaskCheckpoint {
+    let step = CheckpointStep {
+        index,
+        capability: "file.write".to_string(),
+        scope: "note.txt".to_string(),
+        status: StepStatus::Pending,
+        evidence: Vec::new(),
+        payload: None,
+    };
+    let mut task = TaskCheckpoint::new(id, goal, vec![step]);
+    task.updated_at = at;
+    task
+}
+
+/// Neither a newer nor an older copy of a task lets an external action run twice.
+#[test]
+fn a_handoff_never_makes_a_finished_effect_unknown() {
+    let (sandbox, dir, mut phone) = with_phone("effects");
+    let effect = |command: &str, operation: &str, extra: &[&str]| {
+        let args = [command, "--dir", text(&dir), "--task", "task-1", "--operation", operation];
+        node(&[&args[..], extra].concat())
+    };
+    let begin = |operation: &str, at: &str| {
+        effect("begin-effect", operation, &["--capability", "file.write", "--scope", "note.txt", "--at", at])
+    };
+    let allow = |at: &str| {
+        ok(&["authorize", "--dir", text(&dir), "--task", "task-1", "--capability", "file.write", "--scope", "note.txt", "--at", at]);
+    };
+    ok(&["add-task", "--dir", text(&dir), "--task-id", "task-1", "--goal", "write", "--capability", "file.write", "--scope", "note.txt", "--at", "2000"]);
+    allow("2010");
+    assert!(begin("op-1", "2020").0);
+    assert!(effect("finish-effect", "op-1", &["--outcome", "succeeded", "--at", "2030"]).0);
+
+    // The phone's newer copy does not know the effect.
+    let mut state = SubstrateState::new();
+    state.put_task(task("task-1", 0, "changed on the phone", 3000)).unwrap();
+    ok(&import_args(&dir, &write(&sandbox, "newer.twph", &phone.handoff(&dir, 3000, &state))));
+    allow("3010");
+    let (success, output) = begin("op-1", "3020");
+    assert!(!success && output.contains("AlreadyPerformed"), "{output}");
+
+    // An older copy does not replace ours, but it knows of another effect.
+    let mut older = task("task-1", 0, "old", 2500);
+    older.begin_effect("op-2", "file.write", "note.txt", 2400).unwrap();
+    older.finish_effect("op-2", EffectOutcome::Succeeded, 2450).unwrap();
+    older.updated_at = 2500;
+    state.put_task(older).unwrap();
+    ok(&import_args(&dir, &write(&sandbox, "older.twph", &phone.handoff(&dir, 3100, &state))));
+    assert!(state_text(&dir).contains("changed on the phone"));
+    let (success, output) = begin("op-2", "3200");
+    assert!(!success && output.contains("AlreadyPerformed"), "{output}");
+}
+
+#[test]
+fn a_completed_step_cannot_simply_be_left_out() {
+    let (sandbox, dir, mut phone) = with_phone("left-out");
+    let mut done = task("task-1", 0, "g", 2000);
+    done.steps[0].status = StepStatus::Completed;
+    let mut state = SubstrateState::new();
+    state.put_task(done).unwrap();
+    ok(&import_args(&dir, &write(&sandbox, "one.twph", &phone.handoff(&dir, 2100, &state))));
+    state.put_task(task("task-1", 1, "g", 3000)).unwrap();
+    let file = write(&sandbox, "two.twph", &phone.handoff(&dir, 3100, &state));
+    refused(&import_args(&dir, &file), "would regress completed steps [0]");
+}
+
+/// Other devices cannot fill a state so far that revoking them does not fit any more.
+#[test]
+fn space_for_a_revocation_is_kept_free() {
+    let (sandbox, dir, mut phone) = with_phone("full");
+    let mut state = SubstrateState::new();
+    let part = "x".repeat(3 * 1024 * 1024);
+    for index in 0..5 {
+        state.tasks.clear();
+        state.put_task(task(&format!("task-{index}"), 0, &part, 2000)).unwrap();
+        let file = write(&sandbox, "part.twph", &phone.handoff(&dir, 3000 + index, &state));
+        // The fifth part would fit into 16 MiB, but it ends inside the last one.
+        if index < 4 {
+            ok(&import_args(&dir, &file));
+        } else {
+            refused(&import_args(&dir, &file), "reserved for revocations");
+        }
+    }
+    revoke(&dir, "android-1");
+    assert_eq!(status(&dir)["revoked_devices"], 1);
+}
+
+#[test]
+fn absurd_numbers_in_a_handoff_do_not_break_commands() {
+    let (sandbox, dir, mut phone) = with_phone("numbers");
+    let mut state = SubstrateState::new();
+    state.put_task(task("task-1", 999, "g", 2000)).unwrap();
+    ok(&import_args(&dir, &write(&sandbox, "step.twph", &phone.handoff(&dir, 3000, &state))));
+    let (_, output) = node(&["run-plan", "--dir", text(&dir), "--task", "task-1", "--content", "x", "--at", "3100"]);
+    assert!(!output.contains("panicked"), "{output}");
+
+    let own = device_id(&dir);
+    for (counter, accepted) in [(u64::MAX, false), ((1 << 53) + 1, false), (1 << 53, true)] {
+        let mut state = SubstrateState::new();
+        let clock = Clock(std::iter::once((own.clone(), counter)).collect());
+        state.merge_memory("mem-1", &[Version { clock, value: Some("x".to_string()) }]).unwrap();
+        let file = write(&sandbox, "clock.twph", &phone.handoff(&dir, 3200, &state));
+        if accepted {
+            ok(&import_args(&dir, &file));
+        } else {
+            refused(&import_args(&dir, &file), "impossible counter");
+        }
+    }
+    ok(&["delete-memory", "--dir", text(&dir), "--memory-id", "mem-1", "--at", "3300"]);
+    assert_eq!(show(&dir)["memories"], 0);
 }
 
 // --- the shared directory ---

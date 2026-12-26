@@ -244,9 +244,15 @@ pub fn command_rotate_device_key(args: &Args) -> NodeResult<String> {
         return Err("this device is not active in the identity log".to_string());
     }
     let identity = request_out.is_none().then(|| node.identity_key()).transpose()?;
-    // An unfinished earlier request is replaced; its key was never enrolled.
-    let abandoned = node.local.next_device.take();
-    let (reference, key) = node.new_key(KeyUsage::Device)?;
+    // An earlier request may already have been trusted by the owner, so its key is asked for again
+    // and never thrown away.
+    let (reference, key) = match node.local.next_device.clone() {
+        Some(reference) => {
+            let key = node.requested_key(&reference)?;
+            (reference, key)
+        }
+        None => node.new_key(KeyUsage::Device)?,
+    };
     let key_id = reference.key_id.clone();
     let request = DeviceKeyRequest::new(&node.device_id, &key).map_err(text)?;
     node.local.next_device = Some(reference);
@@ -262,12 +268,13 @@ pub fn command_rotate_device_key(args: &Args) -> NodeResult<String> {
         node.save()?;
         write_request(request_out.unwrap_or_default(), &request)?;
     }
-    let left: Vec<String> = [retire(&node, abandoned), retire(&node, obsolete)].into_iter().flatten().collect();
+    let left: Vec<String> = retire(&node, obsolete).into_iter().collect();
     Ok(serde_json::json!({
         "device_id": node.device_id,
         "device_key_id": key_id,
         "active": identity.is_some(),
         "request": request_out,
+        "next": request_out.map(|_| "after the owner's node ran trust --replace, take over its log with identity-import"),
         "key_store_warnings": left,
         "at": at,
     })

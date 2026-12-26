@@ -97,7 +97,9 @@ the length of the sender's audit chain. The signature (`HANDOFF`) covers everyth
 Import: verify the signature; the identity id must be ours; the sender must be authorised by
 **our** log after adopting the log inside only through `IdentityBook::adopt`; the recipient must
 be us or, for the restore command only, a backup; the sequence must be greater than the last one
-accepted from that device. An import never relaxes a policy that is stricter locally.
+accepted from that device. An import never relaxes a policy that is stricter locally. It never loses
+the knowledge that an external effect ran or may have run, whichever copy of the task is newer. It
+may not fill the last MiB of a state, so that a revocation always fits.
 
 `recover` needs the recovery code. The code's key must equal the recovery key in the backup's
 log, and the user must confirm the identity id. The signer in the backup proves nothing.
@@ -231,3 +233,22 @@ carry it, then rotate: identity key by the recovery key (`AlgorithmFailure`) if 
 broken, or by the old identity key (`AlgorithmMigration`) if it is only ageing; then devices. Ids,
 memories, tasks and the audit chain do not change. Mark the old suite forbidden when no key of it
 is active.
+
+## 11. Format register
+
+The documents of a retired format stay as they are, as history. Approvals and test records made
+for a retired format say nothing about its successor.
+
+| Data | Retired | Now | Who still reads the old one |
+| --- | --- | --- | --- |
+| Node state | versions 1 to 5, not sealed | version 6, sealed (`TWNS1` inside 0x0202) | `migrate`: content only, no authority |
+| Identity | book version 1 | signed log, version 2 | nobody; devices enrol again |
+| Handoff | `TWPN1`, `TWPN2`, `TWPH1` to `TWPH3` | `TWPH4` | `migrate`: content only |
+| Audit segment | `TWAS1` | `TWAS2` | nobody |
+| Pull protocol | TRPT 1 | TRPT 2 | nobody |
+| Phone sync | libp2p with Noise, `TWX3`, `TFB1` | sync protocol 2 | nobody; phones pair again |
+| Pairing | six-digit code | pairing 2 | nobody |
+| Memory archive | `TAOS` 1 to 3 | `TAOS4` | the app and `import-archive`, after a confirmation |
+| Edge backup | `TFEDGE01` | `TFEDGE02` | `migrate` and an explicit option |
+| Owner approvals | ECDSA only | revision 2, hybrid | nobody |
+| Release | checksums only | signed manifest, version 1 | – |

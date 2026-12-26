@@ -104,6 +104,7 @@ fn a_book_with_an_unsigned_or_altered_record_does_not_decode() {
     case("genesis key replaced", &|value| value["genesis"]["identity_key"] = intruder.public().to_hex().into());
     case("genesis time changed", &|value| value["genesis"]["created_at"] = 1.into());
     case("format 1", &|value| value["version"] = 1.into());
+    case("a future format", &|value| value["version"] = 3.into());
     for (name, value) in cases {
         assert!(decode(&value).is_err(), "{name}");
     }
@@ -223,6 +224,54 @@ fn the_recovery_key_settles_a_stolen_identity_key_and_nothing_else_does() {
     assert_eq!(recovered.adopt(&second), Err(IdentityError::Fork));
 }
 
+/// The code leaked and was replaced. Its finder still has the public log from before.
+#[test]
+fn a_replaced_recovery_key_overrules_nobody_who_knows() {
+    let (owner, mut before) = owner();
+    before.enroll(&owner.identity, request("phone", 7), 1).unwrap();
+    let mut book = before.clone();
+    book.rotate_recovery(&owner.recovery, &key(KeyUsage::Recovery, 4), 2).unwrap();
+
+    let mut finder = before.clone();
+    let stolen = key(KeyUsage::Identity, 66);
+    finder.recover_identity(&owner.recovery, &stolen, RecoveryReason::KeyLost, 3).unwrap();
+    finder.enroll(&stolen, request("evil", 67), 4).unwrap();
+    let mut rotated_too = before.clone();
+    rotated_too.rotate_recovery(&owner.recovery, &key(KeyUsage::Recovery, 68), 3).unwrap();
+    rotated_too.recover_identity(&key(KeyUsage::Recovery, 68), &stolen, RecoveryReason::KeyLost, 4).unwrap();
+    for forged in [&finder, &rotated_too] {
+        let mut peer = book.clone();
+        assert_eq!(peer.adopt(forged), Err(IdentityError::Fork));
+        assert_eq!(peer, book, "a refusal changes nothing");
+        // A node that the finder reached first says so instead of ignoring the true log.
+        assert_eq!(forged.clone().adopt(&book), Err(IdentityError::Fork));
+    }
+
+    // Going back behind the change would make the old code valid again.
+    assert_eq!(book.rewound_to(1), Err(IdentityError::RecoveryKeyReplaced));
+    assert_eq!(book.rewound_to(2), Ok(book.clone()));
+
+    // The new code still settles a theft of the identity key, on this side of the change.
+    let mut thief = book.clone();
+    thief.enroll(&owner.identity, request("evil", 66), 5).unwrap();
+    let mut recovered = book.clone();
+    recovered.recover_identity(&key(KeyUsage::Recovery, 4), &key(KeyUsage::Identity, 3), RecoveryReason::KeyCompromised, 6).unwrap();
+    assert_eq!(thief.adopt(&recovered), Ok(Adoption::Recovered { discarded: 1 }));
+}
+
+/// The usual advice after a theft: recover, then replace the code as well.
+#[test]
+fn a_recovery_followed_by_a_new_code_is_still_believed() {
+    let (owner, mut book) = owner();
+    book.enroll(&owner.identity, request("phone", 7), 1).unwrap();
+    let mut thief = book.clone();
+    thief.enroll(&owner.identity, request("evil", 66), 2).unwrap();
+    book.recover_identity(&owner.recovery, &key(KeyUsage::Identity, 3), RecoveryReason::KeyCompromised, 3).unwrap();
+    book.rotate_recovery(&owner.recovery, &key(KeyUsage::Recovery, 4), 4).unwrap();
+    assert_eq!(book.clone().adopt(&thief), Ok(Adoption::Unchanged));
+    assert_eq!(thief.adopt(&book), Ok(Adoption::Recovered { discarded: 1 }));
+}
+
 #[test]
 fn swapping_an_ecdsa_signature_for_its_twin_does_not_fork_the_log() {
     let (owner, mut book) = owner();
@@ -266,10 +315,11 @@ fn support_twin(signature: &str) -> String {
 
 #[test]
 fn statements_are_separated_by_purpose() {
-    // A device signature over exactly the bytes of a record is still not a record.
-    let device = key(KeyUsage::Device, 7);
-    let signature = device.sign(purpose::HANDOFF, b"record body").unwrap();
-    assert!(key(KeyUsage::Identity, 7).public().verify(purpose::IDENTITY_RECORD, b"record body", &signature).is_err());
+    // The same key and the same bytes: only the purpose differs.
+    let identity = key(KeyUsage::Identity, 7);
+    let signature = identity.sign(purpose::IDENTITY_POSSESSION, b"record body").unwrap();
+    assert!(identity.public().verify(purpose::IDENTITY_POSSESSION, b"record body", &signature).is_ok());
+    assert!(identity.public().verify(purpose::IDENTITY_RECORD, b"record body", &signature).is_err());
 }
 
 #[test]

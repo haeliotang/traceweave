@@ -16,6 +16,7 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct OldState {
     version: u16,
     memories: BTreeMap<String, Vec<Version>>,
@@ -45,6 +46,14 @@ pub fn migrate_state(bytes: &[u8]) -> Result<Migrated, StateError> {
     let old: OldState = serde_json::from_slice(bytes).map_err(|error| StateError::Encoding(error.to_string()))?;
     if !(1..=5).contains(&old.version) {
         return Err(StateError::UnsupportedVersion(old.version));
+    }
+    // Everything that is kept must be understood completely: a field this reader does not know, at
+    // any depth, would otherwise be lost without a word.
+    let encoding = |error: serde_json::Error| StateError::Encoding(error.to_string());
+    let raw: serde_json::Value = serde_json::from_slice(bytes).map_err(encoding)?;
+    let kept = serde_json::json!({ "memories": old.memories, "tasks": old.tasks, "audit": old.audit });
+    if ["memories", "tasks", "audit"].iter().any(|part| raw[part] != kept[part]) {
+        return Err(StateError::NonCanonical);
     }
     if !old.audit.verify() {
         return Err(StateError::Invalid("audit chain does not verify".to_string()));

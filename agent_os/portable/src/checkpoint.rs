@@ -125,6 +125,32 @@ impl TaskCheckpoint {
         }
     }
 
+    /// Take over what another copy of this task knows about external effects. An effect that ran,
+    /// or may have run, stays known whichever copy is newer, so it cannot run a second time.
+    /// Returns whether anything changed.
+    pub fn absorb_effects(&mut self, other: &TaskCheckpoint) -> bool {
+        // Only success outranks doubt, except that a known outcome settles the doubt about the very
+        // same attempt.
+        let weight = |status: &EffectStatus| match status {
+            EffectStatus::Pending | EffectStatus::Failed => 0,
+            EffectStatus::InFlight | EffectStatus::Unknown => 1,
+            EffectStatus::Succeeded => 2,
+        };
+        let mut changed = false;
+        for (id, theirs) in &other.effects {
+            let news = self.effects.get(id).is_none_or(|ours| {
+                let same_attempt = (ours.attempts, ours.last_attempt_at) == (theirs.attempts, theirs.last_attempt_at);
+                let settled = same_attempt && ours.status == EffectStatus::Failed && theirs.status != EffectStatus::Succeeded;
+                weight(&theirs.status) > weight(&ours.status) && !settled
+            });
+            if news {
+                self.effects.insert(id.clone(), theirs.clone());
+                changed = true;
+            }
+        }
+        changed
+    }
+
     /// Start an external effect. Returns `AlreadyPerformed` for a completed effect and
     /// `NeedsReconciliation` when a previous attempt is still in flight or its outcome is
     /// unknown; neither may be retried blindly.
