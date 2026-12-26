@@ -2125,13 +2125,20 @@ fn run(args: Args) -> NodeResult<String> {
 /// controls below U+0020 only; the others and the marks that turn the direction of the text could
 /// still act on a terminal. Outside of strings none of them occurs, so this changes no value.
 fn printable(output: &str) -> String {
-    let acts = |c: char| {
-        matches!(c, '\u{7f}'..='\u{9f}' | '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-    };
-    if !output.starts_with(['{', '[']) || !output.contains(acts) {
-        return output.to_string();
-    }
-    output.chars().map(|c| if acts(c) { format!("\\u{:04x}", c as u32) } else { c.to_string() }).collect()
+    if output.starts_with(['{', '[']) { escape(output, acts_on_terminal) } else { output.to_string() }
+}
+
+/// The same for messages, which are not JSON: here the controls below U+0020 count too.
+fn printable_text(message: &str) -> String {
+    escape(message, |c| acts_on_terminal(c) || (c < ' ' && !matches!(c, '\n' | '\t')))
+}
+
+fn acts_on_terminal(c: char) -> bool {
+    matches!(c, '\u{7f}'..='\u{9f}' | '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+fn escape(text: &str, acts: impl Fn(char) -> bool) -> String {
+    text.chars().map(|c| if acts(c) { format!("\\u{:04x}", c as u32) } else { c.to_string() }).collect()
 }
 
 fn main() -> ExitCode {
@@ -2150,7 +2157,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(error) => {
-            eprintln!("error: {error}");
+            eprintln!("error: {}", printable_text(&error));
             ExitCode::FAILURE
         }
     }

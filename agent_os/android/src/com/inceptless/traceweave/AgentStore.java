@@ -3345,9 +3345,14 @@ final class AgentStore extends SQLiteOpenHelper {
      *  task has it. Not those that this device then failed to start. */
     private static java.util.TreeMap<Integer, String> dispatchedSteps(SQLiteDatabase database, String id) {
         java.util.TreeMap<Integer, String> steps = new java.util.TreeMap<>();
-        try (Cursor cursor = database.query("audit", new String[]{"event", "origin"}, "task_id=? AND event LIKE 'action_%'",
+        try (Cursor cursor = database.query("audit", new String[]{"event", "origin"}, "task_id=? AND (event LIKE 'action_%' OR event='document_picker_cancelled')",
                 new String[]{id}, null, null, "rowid ASC")) {
             while (cursor.moveToNext()) {
+                if ("document_picker_cancelled".equals(cursor.getString(0))) {
+                    // Nothing was written. A document task has one step.
+                    if ("local".equals(cursor.getString(1))) steps.remove(0);
+                    continue;
+                }
                 java.util.regex.Matcher step = ACTION_STEP.matcher(cursor.getString(0));
                 if (!step.matches()) continue;
                 int index = Integer.parseInt(step.group(2)) - 1;
@@ -3531,6 +3536,8 @@ final class AgentStore extends SQLiteOpenHelper {
                     }
                     if (DocumentAction.CAPABILITY.equals(step.capability)
                             && !ExecutionPlan.STEP_DRAFT_READY.equals(step.status) && !ExecutionPlan.STEP_CANCELLED.equals(step.status)
+                            && !(ExecutionPlan.STEP_FAILED.equals(step.status)
+                                && "launch_failed".equals(new JSONObject(step.observation).optString("status")))
                             && !DocumentAction.hasReceipt(new JSONObject(step.observation))) {
                         importedPlan = importedPlan.withStepUpdated(task.executionStep, unknownStep(step), task.executionStep);
                         importedStatus = OUTCOME_UNKNOWN;

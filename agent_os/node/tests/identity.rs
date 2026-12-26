@@ -432,6 +432,29 @@ fn recovery_from_a_broken_algorithm_moves_to_a_stronger_one() {
     assert_eq!(json(&ok(&[&args[..], &["--accept-same-suite", "true"]].concat()))["identity_suite"], second);
 }
 
+/// Neither a log cut before the move nor a backup from before it brings the weaker suite back.
+#[test]
+fn a_recovery_never_leads_back_to_the_weaker_suite() {
+    let sandbox = Sandbox::new("no-way-back");
+    let (dir, other, new) = (sandbox.dir("node"), sandbox.dir("other"), sandbox.dir("new"));
+    let secret = code(&init(&dir, "1000"));
+    let id = identity_id(&dir);
+    join(&dir, &other, "1100");
+    let keep = records(&dir).to_string();
+    let old = backup(&sandbox, &dir, "old.twph");
+    ok(&["rotate-identity-key", "--dir", text(&dir), "--reason", "algorithm-migration"]);
+    ok(&["identity-import", "--dir", text(&other), "--in", text(&identity_log(&dir))]);
+    let strong = "mldsa65-ecdsa-p256-sha512+slhdsa-sha2-192s";
+    let base = ["--identity-id", &id, "--recovery-code", &secret, "--reason"];
+    let stolen = ["recover", "--dir", text(&dir)];
+    let recovered = json(&ok(&[&stolen[..], &base[..], &["key-compromised", "--keep-records", &keep]].concat()));
+    assert_eq!((&recovered["identity_suite"], &recovered["records_discarded"]), (&strong.into(), &1.into()));
+    let adopted = json(&ok(&["identity-import", "--dir", text(&other), "--in", text(&identity_log(&dir))]));
+    assert_eq!(adopted["result"], serde_json::json!({"kind": "recovered", "discarded": 1}));
+    let lost = ["recover", "--dir", text(&new), "--key-files", "true", "--in", text(&old), "--passphrase", "backup"];
+    assert_eq!(json(&ok(&[&lost[..], &base[..], &["key-lost"]].concat()))["identity_suite"], strong);
+}
+
 #[test]
 fn a_planned_migration_keeps_the_devices() {
     let sandbox = Sandbox::new("algorithm-migration");

@@ -31,7 +31,7 @@ Rules for heavy jobs: one cargo build at a time, `-j4`; stop anything over 4 GB 
 - [x] core dead code, edge approvals, native TLS group, approval scripts
 - [x] release signing, Python scripts, CI gates, inventory scanner
 - [x] adversarial review and fixes
-- [x] docs, ADR, AGENTS.md, final report
+- [x] docs, ADR, AGENTS.md, migration report
 
 ## Must repeat before anything counts as evidence
 

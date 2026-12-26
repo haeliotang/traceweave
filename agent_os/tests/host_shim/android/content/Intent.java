@@ -7,6 +7,8 @@ package android.content;
 public final class Intent {
     public Intent(String action) { }
     public Intent setDataAndType(android.net.Uri data, String type) { return this; }
+    public Intent addCategory(String category) { return this; }
+    public Intent setType(String type) { return this; }
     public Intent putExtra(String name, String value) { return this; }
     public Intent putExtra(String name, long value) { return this; }
 }

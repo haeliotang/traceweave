@@ -221,6 +221,12 @@ fn a_push_reports_what_the_peer_left_out() {
     let server = Server::start(&a, &TLS);
     let url = server.url();
     let result = report(&["sync-url", "--dir", text(&b), "--url", &url, "--token", TOKEN]);
+    drop(server);
+    // The pull is saved, then the push fails: the refused record is named all the same.
+    ok(&["add-memory", "--dir", text(&a), "--memory-id", "mem-d", "--content", "x", "--at", "1500"]);
+    let server = Server::start(&a, &[&TLS[..], &["--max-body-bytes", "100"]].concat());
+    let (success, output) = node(&["sync-url", "--dir", text(&b), "--url", &server.url(), "--token", TOKEN, "--push", "true"]);
+    assert!(!success && output.contains("too large") && output.contains("left out \"memory mem:"), "{output}");
     assert_eq!((&result["pushed"], &result["push_result"]), (&false.into(), &serde_json::Value::Null), "{result}");
 }
 

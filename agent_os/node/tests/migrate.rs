@@ -260,6 +260,7 @@ fn an_incomplete_archive_says_so() {
         ("unknown reason", current.replace("rows_unverified", "all_good")),
         ("data version", current.replace("Version\": 7", "Version\": 8")),
         ("data version", current.replace("\"schemaVersion\": 7,", "")),
+        ("does not know", current.replace("Version\": 7", "Version\": 6")),
     ] {
         assert_ne!(changed, current);
         let (success, output) = import(&changed, "refused");

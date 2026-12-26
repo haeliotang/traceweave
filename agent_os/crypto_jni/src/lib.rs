@@ -153,7 +153,7 @@ pub extern "system" fn Java_com_inceptless_traceweave_crypto_NativeCrypto_distin
             PublicKey::decode_for(&encoded, KeyUsage::Approval).map_err(|error| error.to_string())
         };
         let (first, second) = (owner(&first)?, owner(&second)?);
-        let shared = first.components().iter().zip(second.components()).any(|(a, b)| **a == *b);
+        let shared = first.components().iter().any(|part| second.components().contains(part));
         Ok(if shared { JNI_FALSE } else { JNI_TRUE })
     })
 }

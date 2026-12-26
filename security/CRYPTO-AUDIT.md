@@ -7,7 +7,8 @@ SPDX-License-Identifier: Apache-2.0
 
 Audited: revision `1ca102d`, 2026-12-26, by reading the code of node, sync, phone app, Edge, core,
 native programs, scripts and CI. Reviewed again on 2026-12-27 by other
-reviewers who tried to break the new code: revisions `f655b35`, `016af76` and `53ca091`. All reviewers were automated agents working from this
+reviewers who tried to break the new code: revisions `f655b35`, `016af76`, `53ca091`, `2e44000`
+and `72a8cb9`. All reviewers were automated agents working from this
 repository. **This is not an independent audit.**
 
 ## Result
@@ -107,7 +108,44 @@ Two more reviewers read the code at `53ca091`, one for the node and one for the 
 | docs | Recovery after an algorithm failure was called impossible; an option allows it with the same suite | low | fixed |
 | docs | A dependency version and the task list were out of date | low | fixed |
 
-These last fixes have tests that fail without them, but no further reviewer has read them.
+## Check of these fixes
+
+Three reviewers read `2e44000`: node, phone, and the claims in the documents. 25 findings, all
+confirmed: 21 low, 4 medium. The medium ones were all in the documents.
+
+| Area | Finding | Severity | Status now |
+| --- | --- | --- | --- |
+| docs | The procedure for replacing a signature suite could not be carried out | medium | fixed in code: an identity key can move to suite 0x0102, and never back |
+| docs | The README said an archive allows going back to 0.1.x; the old app cannot read the new format | medium | fixed |
+| docs | TRPT and the HTTP endpoints were described as one: TRPT needs no token, the HTTP messages have no signature of their own | medium | fixed |
+| docs | Nobody said that a revocation holds only on nodes that have the new log | medium | fixed |
+| docs | 12 smaller statements were wrong or incomplete, among them ChaCha20-Poly1305, key files, optional signatures on pin files, the Edge container and rollback | low | fixed; TLS now offers AES-256-GCM only |
+| node | 4 points in messages and logs; one deletion with an impossible counter could be lost in `migrate` | low | fixed |
+| phone | 5 points in restoring tasks from an archive, such as the attempt number and tasks without a plan | low | fixed |
+
+The run from a clean checkout found one more: a test file that the migration tests read was
+excluded by `.gitignore`, so the tests passed only on the computer that had it. It is committed now.
+
+## Check of the move between suites
+
+Two reviewers and a reader of the documents went over `72a8cb9`, the first revision in which an
+identity key can change its suite. A second reader confirmed all 18 findings. Severities are theirs.
+
+| Area | Finding | Severity | Status now |
+| --- | --- | --- | --- |
+| suite | A recovery with `--keep-records` before the move brought the weaker suite back | medium | fixed: a recovery always uses the strongest suite |
+| suite | A recovery from an old backup did the same on every node that followed it (also reported against the documents) | medium | fixed: nodes that have seen the stronger suite refuse it |
+| docs | `VERIFICATION-REPORT.md` was named before it existed | medium | written after the last run from a clean checkout |
+| suite | The check for reused keys did not see the hash-based part | low | fixed |
+| node | A failed push hid the records that the pull before it had refused | low | fixed |
+| node | Error messages passed control characters from a peer to the terminal | low | fixed |
+| node | Bearer tokens of `serve` were not wiped after hashing | low | fixed |
+| node | `import-archive` accepted fields of data schema 7 in older schemas | low | fixed |
+| phone | A document task whose file picker did not open, or was closed, came back as "outcome unknown" (2 findings) | low | fixed |
+| docs | 7 statements were too broad: old archives, commands that make keys, the inventory check, SLH-DSA, the loopback challenge, the list of refused records, rollback | low | fixed |
+
+These fixes have tests, except the wiping of tokens and one path where the server cannot write its
+log. No further reviewer has read them.
 
 ## All findings of the first audit
 

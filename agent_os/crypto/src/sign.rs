@@ -146,9 +146,12 @@ impl PublicKey {
         &self.encoded[self.encoded.len() - P256_PUBLIC..]
     }
 
-    /// The two halves that RFC 10073 forbids sharing with any other key.
-    pub fn components(&self) -> [&[u8]; 2] {
-        [self.mldsa(), self.p256()]
+    /// The public key of every part. No part may be shared with another key: RFC 10073 forbids it
+    /// for the two halves of the composite, and a shared hash-based part would protect only once.
+    pub fn components(&self) -> Vec<&[u8]> {
+        let hash_based = &self.encoded[3..self.encoded.len() - COMPOSITE_PUBLIC];
+        let parts = [hash_based, self.mldsa(), self.p256()];
+        parts.into_iter().filter(|part| !part.is_empty()).collect()
     }
 
     fn mldsa(&self) -> &[u8] {

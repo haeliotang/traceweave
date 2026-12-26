@@ -101,7 +101,7 @@ fn keychain(_: &str, _: &str) -> NodeResult<Text> {
 }
 
 /// What a bearer token opens: its label for the log, the token, and the device it belongs to.
-pub type Token = (String, String, Option<String>);
+pub type Token = (String, Text, Option<String>);
 
 const MIN_TOKEN: usize = 16;
 
@@ -138,7 +138,7 @@ pub fn accepted_tokens(args: &Args) -> NodeResult<Vec<Token>> {
         if secret.len() < MIN_TOKEN {
             return Err("tokens must be at least 16 characters".to_string());
         }
-        tokens.push((label.to_string(), secret.to_string(), device));
+        tokens.push((label.to_string(), Zeroizing::new(secret.to_string()), device));
     }
     Ok(tokens)
 }

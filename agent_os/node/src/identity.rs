@@ -462,7 +462,7 @@ pub fn command_key(args: &Args) -> NodeResult<String> {
     .to_string())
 }
 
-/// The suite of the next identity key: the one in use, or a stronger one if `stronger`. Never a
+/// The suite of the key after a rotation: the one in use, or a stronger one if `stronger`. Never a
 /// weaker one, whatever the first suite of this version is.
 fn next_identity_suite(book: &IdentityBook, stronger: bool) -> NodeResult<&'static Suite> {
     let current = book.identity_key().suite_id();
@@ -513,6 +513,13 @@ see identity-log, or verify-state for a backup"
         (None, None) => return Err("nothing to recover".to_string()),
     };
     let book = source.identity.as_ref().ok_or("there is no identity log to recover")?;
+    // A new start gets the strongest suite. Neither a backup nor a log cut by --keep-records shows for
+    // certain which suite the other nodes have seen, and they refuse a weaker one.
+    let suite = KeyUsage::Identity.strongest_suite();
+    // The replacement must not rest on the algorithm that failed.
+    if reason == RecoveryReason::AlgorithmFailure && !args.flag("accept-same-suite")? {
+        next_identity_suite(book, true)?;
+    }
     if book.id().to_hex() != expected_id {
         return Err(format!("identity id mismatch: found {}", book.id().to_hex()));
     }
@@ -525,8 +532,6 @@ see identity-log, or verify-state for a backup"
     if recovery.public().id() != book.recovery_key().id() {
         return Err("recovery code does not match this identity".to_string());
     }
-    // The replacement must not rest on the algorithm that failed.
-    let suite = next_identity_suite(&book, reason == RecoveryReason::AlgorithmFailure && !args.flag("accept-same-suite")?)?;
     let discarded = source.identity.as_ref().map_or(0, IdentityBook::len) - book.len();
     let mut state = recover_state(source);
 

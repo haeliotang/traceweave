@@ -197,6 +197,11 @@ impl KeyUsage {
         self.suites().iter().skip_while(|suite| suite.id != id).nth(1)
     }
 
+    /// The last suite of the list, for an identity that starts again after a recovery.
+    pub fn strongest_suite(self) -> &'static Suite {
+        self.suites().last().unwrap_or(self.suite())
+    }
+
     /// Whether replacing a key of the suite `old` by one of the suite `new` gives something up.
     pub fn is_downgrade(self, old: u16, new: u16) -> bool {
         let position = |id| self.suites().iter().position(|suite| suite.id == id);

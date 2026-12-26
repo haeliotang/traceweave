@@ -350,8 +350,9 @@ impl Server {
             ("POST", "/handoff") => {
                 node = Node::open_locked(&self.dir, &self.lock)?;
                 let imported = self.push(&mut node, &request.body, token, peer);
-                if imported.is_ok() {
-                    self.log(&node, &token.label, "POST", remote, &request.body)?;
+                if let Ok(report) = &imported {
+                    // Without this note the answer is an error that no longer names the records.
+                    self.log(&node, &token.label, "POST", remote, &request.body).inspect_err(|_| handoff::log_refused(report))?;
                 }
                 Ok(match imported {
                     Ok(value) => Response::json(&value),
@@ -434,7 +435,7 @@ impl Server {
             Ok(request) => {
                 let response = self.answer(&request, remote, peer).unwrap_or_else(|error| {
                     // The detail concerns this node, not the caller.
-                    eprintln!("request failed: {error}");
+                    eprintln!("request failed: {}", crate::printable_text(&error));
                     Response::error("500 Internal Server Error", "the node could not answer")
                 });
                 // Here and not in the import: a log that is not read must not stop the other requests.
@@ -577,7 +578,7 @@ pub fn command_serve(args: &Args) -> NodeResult<String> {
         served += 1;
         if once {
             if let Err(error) = server.serve_connection(stream, config.clone()) {
-                eprintln!("connection refused: {error}");
+                eprintln!("connection refused: {}", crate::printable_text(&error.to_string()));
             }
             break;
         }
@@ -597,11 +598,11 @@ pub fn command_serve(args: &Args) -> NodeResult<String> {
         let started = std::thread::Builder::new().name("tw-connection".into()).spawn(move || {
             let _place = place;
             if let Err(error) = server.serve_connection(stream, config) {
-                eprintln!("connection refused: {error}");
+                eprintln!("connection refused: {}", crate::printable_text(&error.to_string()));
             }
         });
         if let Err(error) = started {
-            eprintln!("connection refused: {error}");
+            eprintln!("connection refused: {}", crate::printable_text(&error.to_string()));
         }
     }
     Ok(serde_json::json!({"served": served, "port": local.port()}).to_string())
@@ -988,6 +989,8 @@ pub fn command_sync_url(args: &Args) -> NodeResult<String> {
         return Err("the peer sent an unsealed handoff outside the encrypted channel".to_string());
     };
     let imported = handoff::import(&mut node, &content, &expected)?;
+    // The import is saved. If the push fails, no report follows that could name these records.
+    handoff::log_refused(&imported);
 
     let mut push_result = serde_json::Value::Null;
     if push {

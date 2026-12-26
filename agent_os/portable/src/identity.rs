@@ -74,7 +74,7 @@ impl std::fmt::Display for IdentityError {
             Self::AlreadyRevoked(id) => write!(f, "device is already revoked: {id}"),
             Self::BadSignature => write!(f, "identity record signature does not verify"),
             Self::RecoveryKeyReplaced => write!(f, "the recovery key was replaced later than that record; its change cannot be dropped"),
-            Self::WeakerSuite => write!(f, "the new identity key must not have a weaker algorithm suite than the old one"),
+            Self::WeakerSuite => write!(f, "the new identity key has a weaker algorithm suite than the one known here; move it to the stronger suite first"),
             Self::Fork => write!(f, "identity log has two conflicting continuations, and no recovery with the code that is valid here settles it"),
             Self::OtherIdentity => write!(f, "identity log belongs to another identity"),
             other => write!(f, "{other:?}"),
@@ -308,17 +308,17 @@ struct View {
     recoveries: u32,
     devices: BTreeMap<String, DeviceEntry>,
     device_keys: BTreeMap<KeyId, String>,
-    /// Both halves of every key ever used, in any role.
+    /// Every part of every key ever used, in any role.
     used: BTreeSet<Vec<u8>>,
 }
 
 impl View {
     fn use_key(&mut self, key: &PublicKey) -> Result<()> {
-        let halves = key.components();
-        if halves.iter().any(|half| self.used.contains(*half)) {
+        let parts = key.components();
+        if parts.iter().any(|part| self.used.contains(*part)) {
             return Err(IdentityError::KeyReuse);
         }
-        self.used.extend(halves.iter().map(|half| half.to_vec()));
+        self.used.extend(parts.iter().map(|part| part.to_vec()));
         Ok(())
     }
 
@@ -616,7 +616,8 @@ impl IdentityBook {
     /// A shorter copy changes nothing, so an old one cannot undo a revocation. A conflicting copy
     /// is refused, unless it holds a recovery made with the recovery key that is still in force
     /// here: that is how the owner overrules whoever stole the identity key. Once we know that the
-    /// recovery key was replaced, nothing signed with the old one overrules us.
+    /// recovery key was replaced, nothing signed with the old one overrules us. Nor does a recovery
+    /// that branches off before the identity moved to a stronger suite and stays with the weaker one.
     pub fn adopt(&mut self, incoming: &IdentityBook) -> Result<Adoption> {
         if incoming.view.id != self.view.id {
             return Err(IdentityError::OtherIdentity);
@@ -636,6 +637,9 @@ impl IdentityBook {
         // record before it.
         match (self.recovers(common), incoming.recovers(common)) {
             (false, true) if !self.rotates_recovery(common) => {
+                if KeyUsage::Identity.is_downgrade(self.view.identity_key.suite_id(), incoming.view.identity_key.suite_id()) {
+                    return Err(IdentityError::WeakerSuite);
+                }
                 *self = incoming.clone();
                 Ok(Adoption::Recovered { discarded: ours })
             }

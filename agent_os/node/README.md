@@ -114,8 +114,9 @@ least twelve characters.
 - `--secret-service NAME`: the Linux Secret Service, through `secret-tool`.
 - `--key-files true`: files in `keys/` with mode 0600. Whoever can read them has the keys.
 
-A key that is missing, locked or damaged stops the command. A new key is made only by `init` or a
-`rotate-` command, and only where the store says that nothing is there.
+A key that is missing, locked or damaged stops the command. New keys are made only by `init`, the
+`rotate-` commands, `recover` and `key-request --new-device true`, and only where the store says that
+nothing is there.
 
 ## Several devices
 
@@ -188,7 +189,7 @@ authorization again. `export` writes a backup in the same format without an addr
 `recover` reads it.
 
 `serve --insecure-loopback true` offers plain HTTP to programs on this machine. Handoffs are then
-always sealed (`--seal-passphrase-...`), and the other side signs a fresh challenge for each one.
+always sealed (`--seal-passphrase-...`), and whoever fetches one signs a fresh challenge.
 
 ## Files from older versions
 
@@ -211,9 +212,12 @@ Plan step detail is not reconstructed.
 - `--reason key-compromised --keep-records N`: someone else had the identity key. Everything in
   the identity log after record N is discarded; `identity-log` and `verify-state` list the
   records.
-- `--reason algorithm-failure`: the signature algorithm is broken. The new identity key gets the next
-  suite, which adds a hash-based signature. If the identity already has it, a newer version is
-  needed; `--accept-same-suite true` makes a new key of the same suite instead.
+- `--reason algorithm-failure`: the signature algorithm is broken. If the identity already has the
+  strongest suite, a newer version is needed; `--accept-same-suite true` makes a new key of the same
+  suite instead.
+
+The new identity key always gets the strongest suite, which adds a hash-based signature. Signing with
+it takes about 0.2 s. Nodes that have seen the stronger suite refuse a log that stays with the weaker one.
 
 Every device is revoked, the recovering node becomes a new device with new keys, all grants are
 dropped and every task needs authorization. Nodes that learn the new log follow it, even if they
@@ -250,7 +254,8 @@ real capability was executed.
 - The keychain check "only this program" is bound to the binary. After an update macOS asks again.
 - The key files, and the state while a command runs, are open to anyone who controls the account.
 - An attacker with write access can put back an old copy of the whole directory, and a key store
-  cannot tell. Other devices notice: they refuse sequences they have seen.
+  cannot tell. Other devices refuse handoffs until the sequence passes the last one
+  they saw; after that they do not notice.
 - Time stamps are claims of the sender. Order and freshness come from the sequence.
 - The first `identity-import` cannot know whether the log is the latest one; the first handoff
   from the owner brings the rest.

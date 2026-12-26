@@ -237,7 +237,9 @@ pub fn command_import_archive(args: &Args) -> NodeResult<String> {
 fn stated_by_phone(content: &[u8]) -> NodeResult<(u64, Option<String>)> {
     let root: serde_json::Value = serde_json::from_slice(content).map_err(|error| format!("archive JSON: {error}"))?;
     match root.get("schemaVersion").and_then(serde_json::Value::as_u64) {
-        Some(1..=ARCHIVE_SCHEMA) => {}
+        Some(ARCHIVE_SCHEMA) => {}
+        Some(1..ARCHIVE_SCHEMA) if root.get("omittedRecords").is_none() && root.get("auditReason").is_none() => {}
+        Some(1..ARCHIVE_SCHEMA) => return Err("the archive has fields that its data version does not know".to_string()),
         other => return Err(format!("unsupported archive data version: {other:?}")),
     }
     let left_out = match root.get("omittedRecords") {

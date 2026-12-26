@@ -450,6 +450,27 @@ public final class SessionHostTest {
         store.close();
     }
 
+    /** The file picker did not open, or was closed: nothing was written, and the copy says so. */
+    static void testRestoredDocumentTaskWithoutAWrite() throws Exception {
+        for (boolean closed : new boolean[]{false, true}) {
+            AgentStore store = new AgentStore(app());
+            String id = store.createDocumentTask("Task one", "# Text", new org.json.JSONArray()).id;
+            org.json.JSONObject content = new org.json.JSONObject(store.getTask(id).plan.steps.get(0).observation);
+            String attempt = store.claimExternalAction(id, 0, content.getString("draftId"), content);
+            if (closed) store.cancelDocumentPicker(id, attempt);
+            else that(store.recordExternalOutcome(id, 0, attempt, true, "document_picker_launch_failed"), "the launch failed");
+            AgentStore.Task before = store.getTask(id);
+            byte[] archive = store.exportArchive(PASSPHRASE);
+            damageTask(store, id);
+            store.importReviewedArchive(review(store, archive), new HashMap<>());
+            AgentStore.Task after = store.getTask(id);
+            same(before.status + " " + before.plan.steps.get(0).status,
+                after.status + " " + after.plan.steps.get(0).status, "as before");
+            same(closed ? AgentStore.CANCELLED : AgentStore.FAILED, after.status, "status");
+            store.close();
+        }
+    }
+
     /** With the attempt from the audit trail the file can still be verified. */
     static void testRestoredTaskKeepsTheAttempt() throws Exception {
         AgentStore store = new AgentStore(app());

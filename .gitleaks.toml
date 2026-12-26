@@ -9,9 +9,14 @@ title = "Traceweave secret scan"
 useDefault = true
 
 [[allowlists]]
-description = "Fixed identity log for the format tests: public keys and signatures of test keys"
+description = "Fixed identity logs for the format tests: public keys of test keys, by suite number and exact length"
 targetRules = ["generic-api-key"]
-paths = ['''(^|/)agent_os/portable/tests/fixtures/identity-v2\.json$''']
+condition = "AND"
+paths = ['''(^|/)agent_os/portable/tests/fixtures/identity-v2(-two-suites)?\.json$''']
+regexes = [
+    '''^0101[0-9a-f]{1000}[0-9a-f]{1000}[0-9a-f]{1000}[0-9a-f]{1000}[0-9a-f]{36}$''',
+    '''^0102[0-9a-f]{1000}[0-9a-f]{1000}[0-9a-f]{1000}[0-9a-f]{1000}[0-9a-f]{132}$''',
+]
 
 [[allowlists]]
 description = "Frozen evidence: SHA-256 digests of files and of public verifying keys"

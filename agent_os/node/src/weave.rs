@@ -99,11 +99,11 @@ pub(super) fn dispatch(args: &Args) -> Option<ExitCode> {
     };
     Some(match result {
         Ok((value, code)) => {
-            println!("{value}");
+            println!("{}", crate::printable(&value.to_string()));
             ExitCode::from(code)
         }
         Err(failure) => {
-            eprintln!("error: {}", failure.message);
+            eprintln!("error: {}", crate::printable_text(&failure.message));
             ExitCode::from(failure.code)
         }
     })

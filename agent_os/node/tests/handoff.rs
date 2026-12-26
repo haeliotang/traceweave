@@ -749,6 +749,18 @@ fn text_from_another_device_does_not_act_on_the_terminal() {
     let output = ok(&import_args(&dir, &file));
     assert!(!output.contains(['\u{9b}', '\u{202e}', '\u{7f}']) && output.contains('é'), "{output:?}");
     assert_eq!(json(&output)["records_refused"][0], format!("task {name}: its steps are not numbered in order"), "the value is the same");
+
+    // An error message is not JSON; it shows escape sequences as text too.
+    let name = "task-\u{1b}[2J\u{202e}";
+    let mut done = task(name, 0, "g", 3100);
+    done.steps[0].status = StepStatus::Completed;
+    let mut state = SubstrateState::new();
+    state.put_task(done).unwrap();
+    ok(&import_args(&dir, &write(&sandbox, "two.twph", &phone.handoff(&dir, 3200, &state))));
+    state.put_task(task(name, 0, "g", 3300)).unwrap();
+    let (success, output) = node(&import_args(&dir, &write(&sandbox, "three.twph", &phone.handoff(&dir, 3400, &state))));
+    assert!(!success && output.contains("task-\\u001b[2J\\u202e would regress"), "{output:?}");
+    assert!(!output.contains(['\u{1b}', '\u{202e}']), "{output:?}");
 }
 
 /// The run that finds a bad record is not the last one, so the report of all runs names it.

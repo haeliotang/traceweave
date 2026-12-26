@@ -468,3 +468,41 @@ fn an_identity_moves_to_a_stronger_suite_and_keeps_its_history() {
     peer.adopt(&reload(&broken)).unwrap();
     assert_eq!(peer, broken);
 }
+
+/// A recovery from a backup that is older than the move branches off before it. Whoever has seen the
+/// stronger suite does not go back, not even for the recovery key; after the move it follows.
+#[test]
+fn a_recovery_from_before_the_move_does_not_lead_back() {
+    let strong = |seed: u8| {
+        let secret: Vec<u8> = (0..136).map(|at| if at < 64 { seed } else { seed + 100 }).collect();
+        traceweave_crypto::SigningKey::from_secret(KeyUsage::Identity, &secret).unwrap()
+    };
+    let (owner, mut book) = owner();
+    let backup = book.clone();
+    book.rotate_identity(&owner.identity, &strong(1), RotationReason::AlgorithmMigration, 2).unwrap();
+    let mut recovered = backup.clone();
+    let weak = key(KeyUsage::Identity, 3);
+    recovered.recover_identity(&owner.recovery, &weak, RecoveryReason::KeyLost, 3).unwrap();
+    let mut peer = book.clone();
+    assert_eq!(peer.adopt(&recovered), Err(IdentityError::WeakerSuite));
+    assert_eq!(peer, book, "nothing changed");
+    recovered.rotate_identity(&weak, &strong(2), RotationReason::AlgorithmMigration, 4).unwrap();
+    assert_eq!(peer.adopt(&recovered), Ok(Adoption::Recovered { discarded: 1 }));
+    assert_eq!(peer, recovered);
+}
+
+/// The hash-based part counts like the two others: it may appear once in a log.
+#[test]
+fn a_shared_hash_based_part_is_a_reused_key() {
+    let with = |seed: u8, hash_based: u8| {
+        let secret = [[seed; 64].as_slice(), [hash_based; 72].as_slice()].concat();
+        traceweave_crypto::SigningKey::from_secret(KeyUsage::Identity, &secret).unwrap()
+    };
+    let (owner, mut book) = owner();
+    let first = with(1, 101);
+    book.rotate_identity(&owner.identity, &first, RotationReason::AlgorithmMigration, 1).unwrap();
+    let shared = with(2, 101);
+    assert_eq!(book.rotate_identity(&first, &shared, RotationReason::Scheduled, 2), Err(IdentityError::KeyReuse));
+    assert_eq!(book.recover_identity(&owner.recovery, &shared, RecoveryReason::KeyLost, 2), Err(IdentityError::KeyReuse));
+    book.rotate_identity(&first, &with(2, 102), RotationReason::Scheduled, 2).unwrap();
+}

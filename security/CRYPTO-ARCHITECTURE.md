@@ -20,8 +20,8 @@ component must do. What was tested, and what was not, is in `VERIFICATION-REPORT
 6. Order and revocation come from the signed identity log, never from a time a signer wrote.
 7. If a check, a key store or the random source fails, the operation fails. Nothing is written
    or sent in plaintext instead.
-8. Old formats are read only where section 11 says so: `migrate`, the phone and `import-archive`
-   after a confirmation, and once by the phone's storage upgrade. There is no writer for them.
+8. Old formats are read only where section 11 says so: by `migrate` on a node, by the phone app after
+   a confirmation, and once by the phone's storage upgrade. There is no writer for them.
 
 ## 2. Suites
 
@@ -134,8 +134,10 @@ Both run inside the TLS above, where both devices are enrolled and proven.
 - **HTTP** (`/handoff`, `/status`, `/protocol`): needs a bearer token as well. These messages have no
   signature of their own; the handoff inside does. A token works for every enrolled device unless it
   is given as `label:token:device-id`. Tokens are stored as hashes and compared in constant time.
-- With `--insecure-loopback` there is no channel. Handoffs are then sealed and need a signed
-  challenge, but `/status` answers to the token alone, in plaintext.
+- With `--insecure-loopback` there is no channel. Handoffs are then always sealed.
+  Fetching one needs a signed challenge; a push has none and rests on the token, the seal, the
+  signature inside and its sequence number. `/status` answers to the token alone, in
+  plaintext.
 
 ### 5.5 Audit segments, format 2 (`TWAS2`)
 
@@ -303,10 +305,14 @@ What works now, with tests, for the identity key:
 
 - `rotate-identity-key --reason algorithm-migration`: the old key signs a successor of the next suite.
   Devices stay enrolled.
-- `recover --reason algorithm-failure`: the recovery key puts a key of the next suite in place. Devices
-  enrol again.
+- `recover`, for any reason: the recovery key puts a key of the strongest suite in place. Devices enrol
+  again. With `--reason algorithm-failure` it stops if the identity already has that suite.
 - The id, memories, tasks and the audit chain do not change. Every other rotation keeps the suite in
-  use. The log refuses an identity key of an earlier suite, whoever signs it.
+  use.
+- Nothing leads back. A log cannot hold an identity key of an earlier suite after one of a later
+  suite, whoever signs it. A node that has seen the later suite also refuses a recovery that
+  branches off before the move and stays with the earlier suite. Like a revocation, this holds only
+  on nodes that have heard of the move.
 
 The next suite is 0x0102. It still contains the parts of 0x0101 and adds a hash-based one. The move
 helps against a break of ML-DSA and of ECDSA, but not against one of SHA-2.
@@ -335,7 +341,8 @@ for a retired format say nothing about its successor.
 | Phone sync | libp2p with Noise, `TWX3`, `TFB1` | sync protocol 2 | nobody; phones pair again |
 | Pairing | six-digit code | pairing 2 | nobody |
 | Phone audit row | digest versions 1 and 2 | digest version 3 | the app and archive import: checked, origin not covered |
-| Memory archive | `TAOS` 1 to 3, data schemas 1 to 6 | `TAOS4`, data schema 7 | the app and `import-archive`, after a confirmation |
+| Memory archive, container | `TAOS` 1 to 3 | `TAOS4` | the app after a confirmation; `migrate` on a node |
+| Memory archive, data schema | 1 to 6 | 7 | the app, `import-archive`, `migrate` |
 | Edge backup | `TFEDGE01` | `TFEDGE02` | `migrate` and an explicit option |
 | Owner approvals | ECDSA only | revision 2, hybrid | nobody |
 | Release | checksums only | signed manifest, version 1 | – |

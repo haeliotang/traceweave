@@ -20,12 +20,12 @@ Where keys live: `CRYPTO-ARCHITECTURE.md`, section 3.
    last good record; peers follow the recovery, not the longer log.
 3. **Algorithm failure** (`AlgorithmFailure`). As in 2, but the new key must belong to a stronger suite.
    The recovery key needs ML-DSA, ECDSA and SLH-DSA together, so a break of the first two does not
-   let anyone forge a recovery. The new identity key gets the same three parts (suite 0x0102). From
-   there no stronger suite exists yet: `recover` refuses, unless the user adds
+   let anyone forge a recovery. From suite 0x0102 no stronger suite exists yet: `recover` refuses, unless the user adds
    `--accept-same-suite true`, which makes a new key of the same suite.
 
-A migration also moves to suite 0x0102 (`rotate-identity-key --reason algorithm-migration`). No
-rotation or recovery leads back to a weaker suite.
+Every recovery gives the identity key the strongest suite, now 0x0102 with the same three parts as the
+recovery key. `rotate-identity-key --reason algorithm-migration` moves to it without a recovery. A
+node that has seen the stronger suite never goes back to the weaker one.
 
 **After every revocation or recovery, send the new log to every node at once** (`identity-export`,
 `identity-import`). A node that does not have it goes on trusting the old devices.

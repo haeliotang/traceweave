@@ -50,7 +50,8 @@ What remains after the migration. Ordered by consequence. "Owner" is who can cha
   trail of the phone knows is kept: a cancelled task stays cancelled, and an action that was handed
   off becomes "outcome unknown". Other newer progress is lost, and the dialog says so.
 - **Refused records** are named in the report of the command. `serve` and an endless `sync --watch`
-  write them to standard error only; whoever runs those has to keep that output.
+  write them to standard error only, at most 20 names for each handoff and then the number of the
+  others; whoever runs those has to keep that output.
 - **Old audit events** on phones contain plain SHA-256 values of documents and cloud requests.
   Changing them would break the chain. New events use a keyed value.
 - **The origin of old audit rows** on phones (this device or an archive) is not covered by their
@@ -63,7 +64,8 @@ What remains after the migration. Ordered by consequence. "Owner" is who can cha
 - **A listener that already waits when its device is removed** stays open until its time is up. It
   stores nothing from that device and sends it no records.
 - **SLH-DSA** comes from a library without an independent audit. It is only an additional
-  requirement, for the recovery key.
+  requirement, for the recovery key and for identity keys of suite 0x0102. A fault that rejects good
+  signatures would block enrolments and revocations by such a key.
 - **ML-DSA with a context** is behind the `unstable` feature of aws-lc-rs. The version is pinned,
   and the use is in one file.
 - **Traffic analysis and denial of service** by someone on the network are not prevented.
