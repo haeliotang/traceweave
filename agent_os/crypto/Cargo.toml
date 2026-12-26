@@ -18,8 +18,6 @@ path = "src/lib.rs"
 default = []
 # Hybrid-only TLS 1.3 settings and device-bound certificates.
 tls = ["dep:rustls", "dep:rcgen", "dep:x509-parser"]
-# TLS provider only (no certificate code), for the libp2p transport.
-tls-provider = ["dep:rustls"]
 # Test-only: lets a test make the random source fail.
 rng-fault-injection = []
 

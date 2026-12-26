@@ -20,7 +20,7 @@ pub mod policy;
 pub mod random;
 pub mod recovery;
 pub mod sign;
-#[cfg(any(feature = "tls", feature = "tls-provider"))]
+#[cfg(feature = "tls")]
 pub mod tls;
 
 pub use error::CryptoError;

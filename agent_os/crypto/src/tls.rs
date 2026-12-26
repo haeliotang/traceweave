@@ -11,7 +11,6 @@ use rustls::crypto::{aws_lc_rs as lc, CryptoProvider};
 use rustls::{CommonState, NamedGroup};
 use std::sync::Arc;
 
-#[cfg(feature = "tls")]
 pub use device::*;
 
 /// Exporter label for channel bindings; the context separates protocols.
@@ -42,7 +41,6 @@ pub fn channel_binding<D>(connection: &rustls::ConnectionCommon<D>, protocol: &[
     connection.export_keying_material([0u8; 48], EXPORTER, Some(protocol))
 }
 
-#[cfg(feature = "tls")]
 mod device {
     use super::*;
     use crate::encoding::{Reader, Writer};

@@ -1,0 +1,211 @@
+# Cryptographic architecture
+
+Status: implementation contract for the branch `security/pqc-migration`. It says what each
+component must do. What was tested, and what was not, is in `VERIFICATION-REPORT.md`.
+
+## 1. Rules
+
+1. `agent_os/crypto` is the only Rust crate that names an algorithm. Other code names a *purpose*
+   and passes a key. Java names an algorithm only for keys that live in the Android Keystore.
+2. A suite is a number for one complete combination (`security/crypto-policy.json`). There are no
+   per-algorithm switches, no negotiation and no fallback. Unknown, deprecated and forbidden
+   numbers are refused. A new suite needs a new number and a new format version.
+3. Every signature is made for one purpose from a closed list. Every key has one usage. The
+   usage is part of the key encoding and of the key id.
+4. All component signatures of a suite must verify. "Any one is enough" does not exist.
+5. An identity or device id never depends on a key or an algorithm.
+6. Order and revocation come from the signed identity log, never from a time a signer wrote.
+7. If a check, a key store or the random source fails, the operation fails. Nothing is written
+   or sent in plaintext instead.
+8. Old formats are read only by commands named `migrate`. There is no writer for them.
+
+## 2. Suites
+
+| Id | Use | Construction |
+| --- | --- | --- |
+| 0x0101 | identity, device, release and approval signatures | ML-DSA-65 + ECDSA P-256, composite (RFC 10073) |
+| 0x0102 | recovery signatures | 0x0101 + SLH-DSA-SHA2-192s, all required |
+| 0x0201 | passphrase envelope | Argon2id (64 MiB, t=3, p=4), HKDF-SHA384, AES-256-GCM |
+| 0x0202 | key envelope | HKDF-SHA384, AES-256-GCM |
+| 0x0301 | key establishment | X25519MLKEM768 in TLS 1.3 (RFC 9846, RFC 10024) |
+
+Integrity-only hash chains (audit) keep SHA-256. New labelled hashes use SHA-384.
+
+## 3. Keys
+
+| Key | Where it lives | Used for |
+| --- | --- | --- |
+| Identity | owner's node, wrapped by the node key store | identity log records, signed node policy files |
+| Recovery | nowhere; re-derived from the printed recovery code | replacing the identity key after loss, theft or an algorithm break |
+| Device | per device. Phone: P-256 half in the Android Keystore, ML-DSA seed sealed by a Keystore AES-256 key. Node: see 5.1 | TLS certificate statement, channel proofs, handoffs, audit segments |
+| TLS | memory only, new for each process or session | one ML-DSA-65 key per certificate |
+| State key | node key store, 256 random bits | sealing `state.bin` |
+| Data keys | inside each envelope, new for each write | envelope content |
+| Release | offline, held by the maintainer | release manifests |
+
+The identity log (`agent_os/portable/src/identity.rs`) is the only source of trust on a node.
+Every decode replays it and verifies every signature. `authorize(key)` is the only way to ask
+whether a key may act for a device.
+
+## 4. Channels
+
+All network traffic between Traceweave devices uses `traceweave_crypto::tls`:
+
+- TLS 1.3, group X25519MLKEM768 only, no resumption, no early data, no key log.
+- Both sides present a certificate whose ML-DSA-65 key is vouched for by the composite device
+  key. A `PeerPolicy` decides during the handshake whether that device may connect.
+- `require_hybrid` checks the group that was actually negotiated.
+- Before any application data, or in the first application message, each side signs the TLS
+  exporter value (`channel_binding`) with its composite device key. This makes the live
+  authentication depend on both algorithms, not on ML-DSA alone.
+- Reads have deadlines and size limits before anything is allocated or parsed.
+
+There is no plaintext mode except an explicit `--insecure-loopback` on a loopback address, for
+local tests. Connections to services of others (cloud model APIs) use the platform's TLS and are
+an external boundary; see `RESIDUAL-RISKS.md`.
+
+## 5. Node
+
+### 5.1 Key store
+
+One interface, three backends: Secret Service (Linux), Keychain (macOS), files with mode 0600
+(explicit choice). Each stores: device secret, identity secret (owner's node only), state key.
+With the macOS key agent the P-256 half stays non-exportable and signs through `EcdsaBackend`;
+the ML-DSA seed is a Keychain item. Secrets, passphrases and messages never go through command
+line arguments; use standard input or a file descriptor. A lookup error is an error, never
+"no key yet": `init` creates keys only when the store says that the item does not exist.
+
+### 5.2 State file
+
+`state.bin` is a 0x0202 envelope, purpose `SEALED_STATE`, context = device id. Written with mode
+0600 to a temporary file, synced, then renamed. A plaintext or old state file is refused with a
+message that names `migrate`.
+
+### 5.3 Handoff, format 4
+
+The file or message is an envelope (`SEALED_HANDOFF`, context `TWPH4`). The content is written
+with `encoding::Writer`:
+
+    "TWPH4" | identity_id[48] | field(sender device id) | field(sender public key)
+    | recipient[48] | sequence u64 | created_at i64 | field(state bytes) | field(signature)
+
+`recipient` is the key id of the receiving device, or 48 zero bytes for a backup. `sequence` is
+the length of the sender's audit chain. The signature (`HANDOFF`) covers everything before it.
+
+Import: verify the signature; the identity id must be ours; the sender must be authorised by
+**our** log after adopting the log inside only through `IdentityBook::adopt`; the recipient must
+be us or, for the restore command only, a backup; the sequence must be greater than the last one
+accepted from that device. An import never relaxes a policy that is stricter locally.
+
+`recover` needs the recovery code. The code's key must equal the recovery key in the backup's
+log, and the user must confirm the identity id. The signer in the backup proves nothing.
+
+### 5.4 TRPT 2 and HTTP
+
+Requests and responses are only accepted inside the TLS above. Each is signed by the device key
+over the channel binding and the full message (`TRPT_REQUEST`, `TRPT_RESPONSE`; the response also
+covers the hash of the request). A bearer token limits what a device may do; without the device
+it was issued to it is worth nothing. Tokens are stored as hashes and compared in constant time.
+
+### 5.5 Audit segments, format 2 (`TWAS2`)
+
+Signed by the device key (`AUDIT_SEGMENT`). Import requires that the device is or was enrolled in
+our log, checks that the segment continues the head we hold, and reports the signer.
+
+### 5.6 Signed policy files
+
+Pin files and the adapter list are signed by the identity key with their own purposes and carry
+version, purpose, signer key id and a sequence number that may not go back.
+
+## 6. Phone sync, protocol 2
+
+libp2p, Noise, the Ed25519 PeerId and the TWX3 envelope are removed. `agent_os/sync` runs the
+channel of section 4 over TCP.
+
+    frame   = u32 length | bytes        (limits: 1 MiB per frame, 8 MiB per session)
+    session = TLS handshake, peer pinned by key id
+              dialer -> listener  proof(1)
+              listener -> dialer  proof(2)
+              dialer -> listener  request;  listener -> dialer  response;  repeat; close
+
+`proof(role)` is the composite signature (`SYNC_CHANNEL`) over `role u8 | channel_binding`, with
+binding context `traceweave/sync/2`. The dialer sends no record before it has verified proof(2).
+
+Freshness comes from the channel, so there are no timestamps, nonces or challenges in messages.
+A peer that presents any other version is refused; there is no version negotiation.
+
+### 6.1 Pairing 2
+
+Same channel with a policy that accepts any device key, and binding context `traceweave/pair/2`.
+After the proofs:
+
+    listener -> dialer  commit = labelled("traceweave/pair/commit/v2", nonceL, keyL, binding)
+    dialer -> listener  nonceD
+    listener -> dialer  nonceL            dialer checks the commitment
+    code = labelled("traceweave/pair/code/v2", binding, keyIdD, keyIdL, nonceD, nonceL)
+           as a number modulo 10^12, 12 digits
+
+The dialer's screen shows digits 1-6 and asks for the other six; the listener's screen shows
+digits 7-12 and asks for the first six. So a user cannot confirm by copying from one screen. A
+person in the middle has one try in a million per side. Three wrong entries end the session.
+Each side sends `confirmed` after a correct entry and stores the peer (full public key and key
+id) only after it has both entered the code and received the other's `confirmed`.
+
+Discovery announces a random instance name and a port, nothing that identifies the device.
+
+### 6.2 Java boundary
+
+`agent_os/crypto_jni` holds the entry points both Android apps share
+(`com.inceptless.traceweave.crypto.NativeCrypto`). The sync library links it, so the agent app
+ships one `libtraceweave_sync.so`. `SyncTransport` declares:
+
+    static native String  nativeDiscover(long timeoutMs);
+    static native int     nativeServe(byte[] seed, byte[] p256, EcdsaSigner signer, int port,
+                                      byte[] peerPublicKey, Handler handler, long timeoutMs);
+    static native byte[]  nativeDial(byte[] seed, byte[] p256, EcdsaSigner signer, String host,
+                                     int port, byte[] peerPublicKey, byte[] request, long timeoutMs);
+    static native byte[]  nativePairServe(byte[] seed, byte[] p256, EcdsaSigner signer, int port,
+                                          PairPrompt prompt, long timeoutMs);
+    static native byte[]  nativePairDial(byte[] seed, byte[] p256, EcdsaSigner signer, String host,
+                                         int port, PairPrompt prompt, long timeoutMs);
+
+`interface PairPrompt { String ask(String shown, int attemptsLeft); }` returns the typed digits,
+or null to cancel. Pairing returns the peer's encoded public key. All throw `SecurityException`
+or `java.io.IOException`; the message is safe to show and to log.
+
+## 7. Phone storage
+
+- Memory content, its history and queries are stored only sealed. Row blobs start with a version
+  and a key alias number, and bind table, column and row id as additional data.
+- Keystore AES keys are created with an explicit size of 256.
+- No unkeyed hash of plaintext is stored. Where a lookup needs one, use HMAC with a Keystore key.
+- Memory archives are envelopes (`SEALED_ARCHIVE`, context `TAOS4`). Older archives are read only
+  after an explicit confirmation, and their import is marked as legacy.
+- The audit chain is anchored with a Keystore HMAC over (length, head, monotonic counter) in the
+  same transaction as the entry. A missing or older anchor is a failure, not a new start.
+- Logs and diagnostics contain no memory text, queries, prompts, keys or codes.
+
+## 8. Owner approvals (Edge)
+
+The app only verifies. Owners sign outside it, with a key of usage `Approval`.
+
+    proof approval   (PROOF_APPROVAL):   u8 owner | key hash (64 ASCII hex) | public inputs[224] | proof[192]
+    compute approval (COMPUTE_APPROVAL): u8 owner | circuit hash (64 ASCII hex) | bindings[192]
+
+Owner keys are encoded hybrid public keys. The two must differ. Older ECDSA approvals are refused.
+
+## 9. Releases
+
+`traceweave-release-sign keygen | sign | verify` signs a manifest (`RELEASE_MANIFEST`) that lists
+name, size and SHA-256 of every artifact, the version and the commit. Verification needs the
+public key pinned in `security/release-key.pub`. Until the maintainer creates that key, the tool
+reports releases as *not signed*; it never treats a missing key as success. The APK signature
+itself is a platform boundary and stays classical.
+
+## 10. Replacing an algorithm
+
+Add a suite with a new number, make it the suite of its key usages, raise the format versions that
+carry it, then rotate: identity key by the recovery key (`AlgorithmFailure`) if the old suite is
+broken, or by the old identity key (`AlgorithmMigration`) if it is only ageing; then devices. Ids,
+memories, tasks and the audit chain do not change. Mark the old suite forbidden when no key of it
+is active.
