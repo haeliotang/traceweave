@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Inceptless <support@inceptless.com>
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# Input for requirements-reuse.txt. After a change:
+#   uv pip compile --universal --python-version 3.12 --generate-hashes --no-header \
+#     scripts/ci/requirements-reuse.in -o scripts/ci/requirements-reuse.txt
+reuse[charset-normalizer]==6.3.0

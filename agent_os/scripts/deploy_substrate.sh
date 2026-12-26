@@ -14,7 +14,7 @@ PACKAGING_DIR="$ROOT_DIR/agent_os/packaging"
 
 ACTION="${1:-status}"
 TARGET="${2:-android}"
-DEVICE_ID="${ADB_DEVICE:-25161JEGR06836}"
+DEVICE_ID="${ADB_DEVICE:-}"
 
 case "$ACTION" in
     install|start|restart|build-magisk)
@@ -22,6 +22,11 @@ case "$ACTION" in
         exit 78
         ;;
 esac
+
+if [ "$TARGET" = "android" ] && [ -z "$DEVICE_ID" ]; then
+    echo "Set ADB_DEVICE to the serial of the device to use." >&2
+    exit 64
+fi
 
 usage() {
     echo "Usage: $0 [install|start|stop|restart|status|build-magisk] [android|macos|linux]"

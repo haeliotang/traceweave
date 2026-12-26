@@ -2,7 +2,14 @@
 # SPDX-FileCopyrightText: 2026 Inceptless <support@inceptless.com>
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-"""Build the standalone Agent OS Android prototype APK with an installed SDK."""
+"""Build the standalone Agent OS Android prototype APK with an installed SDK.
+
+The unsigned APK is built with fixed entry order and timestamps, and the report records the tools.
+That makes two builds comparable; it is not a promise of a reproducible release. The DEX and the
+native libraries still depend on the exact JDK, build-tools, NDK and Rust versions, nothing
+rebuilds a release and compares it, and the final APK contains a signature that only the holder of
+the key can make. Compare `unsigned_apk_sha256` of two builds from the same commit.
+"""
 
 import argparse
 import hashlib
@@ -17,6 +24,24 @@ import zipfile
 
 def run(arguments):
     subprocess.run([str(argument) for argument in arguments], check=True)
+
+
+def add_fixed(archive, path, name):
+    """Add a file without its modification time or mode."""
+    entry = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+    entry.compress_type = zipfile.ZIP_DEFLATED
+    entry.external_attr = 0o644 << 16
+    archive.writestr(entry, path.read_bytes())
+
+
+def tool_versions(build_tools):
+    def first_line(*command):
+        result = subprocess.run([str(part) for part in command], capture_output=True, text=True, check=True)
+        return (result.stdout or result.stderr).strip().splitlines()[0]
+    return {"javac": first_line("javac", "-version"), "aapt2": first_line(build_tools / "aapt2", "version"),
+            "d8": first_line(build_tools / "d8", "--version"),
+            "apksigner": first_line(build_tools / "apksigner", "--version"),
+            "build_tools": build_tools.name}
 
 
 def main():
@@ -39,6 +64,9 @@ def main():
     manifest = (args.manifest or root / "agent_os/android/AndroidManifest.xml").resolve()
     source_dir = (args.source_dir or root / "agent_os/android/src").resolve()
     sources = sorted(source_dir.rglob("*.java"))
+    if args.source_dir is None:
+        # The Java half of the crypto layer, shared by all apps.
+        sources.extend(sorted((root / "agent_os/crypto_jni/java").rglob("*.java")))
     sources.extend(path.resolve() for path in args.extra_source)
     android_jar = args.android_jar.resolve()
     build_tools = args.build_tools.resolve()
@@ -53,6 +81,8 @@ def main():
         parser.error("--extra-source must point to existing Java files")
     if not keystore.is_file():
         parser.error("--keystore must point to an existing local development keystore")
+    if any(not lib.is_file() for lib in args.native_lib):
+        parser.error("--native-lib must point to existing libraries")
     if not password:
         parser.error("Set the keystore password in the environment variable named by --password-env")
 
@@ -120,11 +150,9 @@ def main():
     else:
         run([tools["aapt2"], "link", "-I", android_jar, "--manifest", manifest, "-o", unsigned])
     with zipfile.ZipFile(unsigned, "a", compression=zipfile.ZIP_DEFLATED) as archive:
-        archive.write(dex / "classes.dex", "classes.dex")
-        for lib in args.native_lib:
-            lib_path = lib.resolve()
-            if lib_path.is_file():
-                archive.write(lib_path, f"lib/arm64-v8a/{lib_path.name}")
+        add_fixed(archive, dex / "classes.dex", "classes.dex")
+        for lib_path in sorted((lib.resolve() for lib in args.native_lib), key=lambda path: path.name):
+            add_fixed(archive, lib_path, f"lib/arm64-v8a/{lib_path.name}")
     run([tools["zipalign"], "-f", "-p", "4", unsigned, aligned])
     run([tools["apksigner"], "sign", "--ks", keystore, "--ks-key-alias", args.key_alias,
          "--ks-pass", "env:" + args.password_env, "--out", apk, aligned])
@@ -151,6 +179,8 @@ def main():
         "version_code": int(manifest_attributes.get(android_namespace + "versionCode", "0")),
         "apk_sha256": hashlib.sha256(apk.read_bytes()).hexdigest(),
         "apk_bytes": apk.stat().st_size,
+        "unsigned_apk_sha256": hashlib.sha256(unsigned.read_bytes()).hexdigest(),
+        "tools": tool_versions(build_tools),
         "signing": "local_development_key",
         "source_sha256": {
             source_label(path): hashlib.sha256(path.read_bytes()).hexdigest()

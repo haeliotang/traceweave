@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 Inceptless <support@inceptless.com>
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# Input for requirements-tests.txt. After a change:
+#   uv pip compile --universal --python-version 3.12 --generate-hashes --no-header \
+#     scripts/ci/requirements-tests.in -o scripts/ci/requirements-tests.txt
+cryptography
+numpy
+pytest
+scipy

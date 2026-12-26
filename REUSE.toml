@@ -35,7 +35,7 @@ SPDX-License-Identifier = "Apache-2.0"
 
 [[annotations]]
 path = [
-    "README.md", "README.zh-CN.md", "CHANGELOG.md", "CONTRIBUTING.md",
+    "README.md", "README.zh-CN.md", "AGENTS.md", "CHANGELOG.md", "CONTRIBUTING.md",
     "GOVERNANCE.md", "SECURITY.md", "CODE_OF_CONDUCT.md", "CITATION.cff",
     "LICENSING.md", "CLA.md", "agent_os/README.md", "agent_os/sdk_android/README.md",
     "agent_os/sdk_python/README.md", "agent_os/branding/README.md",
@@ -53,7 +53,7 @@ SPDX-FileCopyrightText = "2026 Inceptless <support@inceptless.com>"
 SPDX-License-Identifier = "LicenseRef-Inceptless-Brand"
 
 [[annotations]]
-path = ["deny.toml", "deny-permissive.toml"]
+path = ["deny.toml"]
 precedence = "closest"
 SPDX-FileCopyrightText = "2026 Inceptless <support@inceptless.com>"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
@@ -94,12 +94,6 @@ SPDX-FileCopyrightText = "2026 Inceptless <support@inceptless.com>"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
 
 [[annotations]]
-path = ["agent_os/tests/libp2p/Cargo.lock", "agent_os/tests/libp2p_live_binding/Cargo.lock", "agent_os/tests/libp2p_retry/Cargo.lock", "agent_os/tests/libp2p_wire/Cargo.lock"]
-precedence = "closest"
-SPDX-FileCopyrightText = "2026 Inceptless <support@inceptless.com>"
-SPDX-License-Identifier = "Apache-2.0"
-
-[[annotations]]
 path = [
     ".gitignore", "agent_os/ts_plugins/.gitignore", "pytest.ini",
     "agent_os/ts_plugins/package.json", "agent_os/ts_plugins/package-lock.json",
@@ -137,7 +131,7 @@ SPDX-FileCopyrightText = "2026 Inceptless <support@inceptless.com>"
 SPDX-License-Identifier = "Apache-2.0"
 
 [[annotations]]
-path = ["agent_os/portable/tests/fixtures/**"]
+path = ["agent_os/portable/tests/fixtures/**", "agent_os/node/tests/fixtures/**"]
 precedence = "closest"
 SPDX-FileCopyrightText = "2026 Inceptless <support@inceptless.com>"
 SPDX-License-Identifier = "AGPL-3.0-or-later"

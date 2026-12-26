@@ -11,6 +11,9 @@ from pathlib import Path
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from build_sync_library_android import validate_sync_runtime  # noqa: E402
+
 
 def validate_model_runtime(runtime, root):
     report = json.loads((runtime.parent / "experimental_model_build.json").read_text())
@@ -27,7 +30,7 @@ def main():
     for name in ("android-jar", "build-tools", "keystore", "previous-apk", "output-dir"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--key-alias", required=True)
-    parser.add_argument("--expected-signer", required=True)
+    parser.add_argument("--expected-signer", action="append", required=True)
     parser.add_argument("--password-env", default="AGENT_OS_KEYSTORE_PASSWORD")
     parser.add_argument("--model-runtime", type=Path)
     parser.add_argument("--sync-runtime", type=Path)
@@ -39,10 +42,7 @@ def main():
     if args.model_runtime:
         validate_model_runtime(args.model_runtime, root)
     if args.sync_runtime:
-        if not args.sync_runtime.is_file() or args.sync_runtime.stat().st_size < 100_000:
-            raise ValueError("Sync runtime must be an existing arm64 shared library")
-        if args.sync_runtime.name != "libtraceweave_sync.so":
-            raise ValueError("Sync runtime must be named libtraceweave_sync.so")
+        validate_sync_runtime(args.sync_runtime, root)
     verification = args.output_dir / "release_verification.json"
     verification.unlink(missing_ok=True)
     builder = [sys.executable, str(root / "agent_os/scripts/build_android.py")]
@@ -59,7 +59,7 @@ def main():
                    cwd=root, env=env, check=True)
     command = [sys.executable, str(root / "agent_os/scripts/verify_release_android.py"),
                     "--apk", str(args.output_dir / "agent-os.apk"), "--report", str(args.output_dir / "build_report.json"),
-                    "--build-tools", str(args.build_tools), "--expected-signer", args.expected_signer,
+                    "--build-tools", str(args.build_tools), *(x for signer in args.expected_signer for x in ("--expected-signer", signer)),
                     "--previous-apk", str(args.previous_apk), "--output", str(verification)]
     if args.model_runtime:
         command.append("--require-model-runtime")
