@@ -1,10 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Inceptless <support@inceptless.com>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Minimal macOS key agent for traceweave-node. Keys are created by Security.framework with
-// kSecAttrIsExtractable=false, so the private key never leaves the Keychain; this process only
-// signs by application tag and prints the SPKI public key. It is NOT a Secure Enclave key:
-// creating one from an unsigned CLI fails with errSecMissingEntitlement.
+// Minimal macOS key agent for traceweave-node. It holds the classical half of a composite
+// signing key. Security.framework creates that half with kSecAttrIsExtractable=false, so it never
+// leaves the Keychain; this process only signs by application tag. It is NOT a Secure Enclave
+// key: creating one from an unsigned CLI fails with errSecMissingEntitlement.
+//
+//   traceweave-key-agent create|public|sign|delete TAG
+//
+// `sign` reads the message from standard input, never from an argument. Every answer is one line,
+// "twka2 " and hexadecimal: an uncompressed point (create, public), a DER signature (sign) or
+// nothing (delete). Exit codes: 0 done, 1 error, 2 usage, 3 no such key, 4 key exists already.
+// TRACEWEAVE_KEYCHAIN names a keychain file to use instead of the default one.
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <Security/Security.h>
@@ -12,140 +19,130 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const unsigned char SPKI_PREFIX[] = {
-    0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06,
-    0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00,
-};
+// The node signs a short representative. This only bounds a mistake.
+#define MAX_MESSAGE (64 * 1024)
 
-static CFDataRef tag_data(const char *tag) {
-    return CFDataCreate(NULL, (const UInt8 *)tag, (CFIndex)strlen(tag));
+enum { DONE = 0, FAILED = 1, USAGE = 2, NO_SUCH_KEY = 3, KEY_EXISTS = 4 };
+
+static SecKeychainRef keychain = NULL;
+
+static int fail(const char *what, OSStatus status) {
+    fprintf(stderr, "%s failed (OSStatus %d)\n", what, (int)status);
+    return FAILED;
 }
 
-static SecKeyRef find_key(const char *tag) {
-    CFMutableDictionaryRef query = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-    CFDataRef tagValue = tag_data(tag);
+static CFMutableDictionaryRef dictionary(void) {
+    return CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+}
+
+static CFMutableDictionaryRef query_for(CFDataRef tag) {
+    CFMutableDictionaryRef query = dictionary();
     CFDictionarySetValue(query, kSecClass, kSecClassKey);
-    CFDictionarySetValue(query, kSecAttrApplicationTag, tagValue);
+    CFDictionarySetValue(query, kSecAttrApplicationTag, tag);
     CFDictionarySetValue(query, kSecAttrKeyType, kSecAttrKeyTypeECSECPrimeRandom);
-    CFDictionarySetValue(query, kSecReturnRef, kCFBooleanTrue);
-    CFTypeRef result = NULL;
-    OSStatus status = SecItemCopyMatching(query, &result);
-    CFRelease(tagValue);
-    CFRelease(query);
-    if (status != errSecSuccess) return NULL;
-    return (SecKeyRef)result;
-}
-
-static void print_spki(SecKeyRef key) {
-    CFErrorRef error = NULL;
-    SecKeyRef publicKey = SecKeyCopyPublicKey(key);
-    CFDataRef point = SecKeyCopyExternalRepresentation(publicKey, &error);
-    if (!point || CFDataGetLength(point) != 65) {
-        fprintf(stderr, "public key is not a 65-byte P-256 point\n");
-        exit(1);
+    if (keychain) {
+        const void *only[] = {keychain};
+        CFArrayRef list = CFArrayCreate(NULL, only, 1, &kCFTypeArrayCallBacks);
+        CFDictionarySetValue(query, kSecMatchSearchList, list);
+        CFRelease(list);
     }
-    const UInt8 *bytes = CFDataGetBytePtr(point);
-    for (size_t index = 0; index < sizeof(SPKI_PREFIX); index++) printf("%02x", SPKI_PREFIX[index]);
-    for (CFIndex index = 0; index < CFDataGetLength(point); index++) printf("%02x", bytes[index]);
-    printf("\n");
-    CFRelease(point);
-    CFRelease(publicKey);
+    return query;
 }
 
-static SecKeyRef create_key(const char *tag) {
-    SecKeyRef existing = find_key(tag);
-    if (existing) return existing;
-    CFMutableDictionaryRef attributes = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-    CFMutableDictionaryRef private = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-    CFDataRef tagValue = tag_data(tag);
-    CFDictionarySetValue(private, kSecAttrIsPermanent, kCFBooleanTrue);
-    CFDictionarySetValue(private, kSecAttrIsExtractable, kCFBooleanFalse);
-    CFDictionarySetValue(private, kSecAttrApplicationTag, tagValue);
-    CFDictionarySetValue(attributes, kSecAttrKeyType, kSecAttrKeyTypeECSECPrimeRandom);
+static OSStatus find_key(CFDataRef tag, SecKeyRef *key) {
+    CFMutableDictionaryRef query = query_for(tag);
+    CFDictionarySetValue(query, kSecAttrKeyClass, kSecAttrKeyClassPrivate);
+    CFDictionarySetValue(query, kSecReturnRef, kCFBooleanTrue);
+    OSStatus status = SecItemCopyMatching(query, (CFTypeRef *)key);
+    CFRelease(query);
+    return status;
+}
+
+static int answer(CFDataRef data) {
+    printf("twka2 ");
+    for (CFIndex index = 0; data && index < CFDataGetLength(data); index++) {
+        printf("%02x", CFDataGetBytePtr(data)[index]);
+    }
+    printf("\n");
+    return fflush(stdout) == 0 ? DONE : FAILED;
+}
+
+static int answer_public(SecKeyRef key) {
+    SecKeyRef public_key = SecKeyCopyPublicKey(key);
+    CFDataRef point = public_key ? SecKeyCopyExternalRepresentation(public_key, NULL) : NULL;
+    if (!point || CFDataGetLength(point) != 65) return fail("reading the public key", errSecInvalidKeyRef);
+    return answer(point);
+}
+
+static int create_key(CFDataRef tag) {
+    CFMutableDictionaryRef private_attributes = dictionary();
+    CFDictionarySetValue(private_attributes, kSecAttrIsPermanent, kCFBooleanTrue);
+    CFDictionarySetValue(private_attributes, kSecAttrIsExtractable, kCFBooleanFalse);
+    CFDictionarySetValue(private_attributes, kSecAttrApplicationTag, tag);
+    CFMutableDictionaryRef attributes = dictionary();
     int bits = 256;
     CFNumberRef size = CFNumberCreate(NULL, kCFNumberIntType, &bits);
+    CFDictionarySetValue(attributes, kSecAttrKeyType, kSecAttrKeyTypeECSECPrimeRandom);
     CFDictionarySetValue(attributes, kSecAttrKeySizeInBits, size);
-    CFDictionarySetValue(attributes, kSecPrivateKeyAttrs, private);
+    CFDictionarySetValue(attributes, kSecPrivateKeyAttrs, private_attributes);
+    if (keychain) CFDictionarySetValue(attributes, kSecUseKeychain, keychain);
     CFErrorRef error = NULL;
     SecKeyRef key = SecKeyCreateRandomKey(attributes, &error);
-    if (!key) {
-        CFShow(error);
-        fprintf(stderr, "could not create key %s\n", tag);
-        exit(1);
-    }
-    CFRelease(tagValue);
-    CFRelease(size);
-    CFRelease(private);
-    CFRelease(attributes);
-    return key;
+    if (!key) return fail("creating the key", error ? (OSStatus)CFErrorGetCode(error) : errSecInternalError);
+    return answer_public(key);
 }
 
-static int hex_value(char c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-    return -1;
-}
-
-int main(int argc, char **argv) {
-    if (argc < 3) {
-        fprintf(stderr, "usage: traceweave-key-agent create|public|sign|delete <tag> [hex-message]\n");
-        return 2;
-    }
-    const char *command = argv[1];
-    const char *tag = argv[2];
-    if (strcmp(command, "create") == 0) {
-        SecKeyRef key = create_key(tag);
-        print_spki(key);
-        return 0;
-    }
-    if (strcmp(command, "delete") == 0) {
-        CFMutableDictionaryRef query = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-        CFDataRef tagValue = tag_data(tag);
-        CFDictionarySetValue(query, kSecClass, kSecClassKey);
-        CFDictionarySetValue(query, kSecAttrApplicationTag, tagValue);
-        SecItemDelete(query);
-        CFRelease(tagValue);
-        CFRelease(query);
-        printf("deleted\n");
-        return 0;
-    }
-    SecKeyRef key = find_key(tag);
-    if (!key) {
-        fprintf(stderr, "no key for tag %s\n", tag);
-        return 1;
-    }
-    if (strcmp(command, "public") == 0) {
-        print_spki(key);
-        return 0;
-    }
-    if (strcmp(command, "sign") != 0 || argc < 4) {
-        fprintf(stderr, "sign requires a hex message\n");
-        return 2;
-    }
-    const char *hex = argv[3];
-    size_t length = strlen(hex) / 2;
-    unsigned char *message = malloc(length ? length : 1);
-    for (size_t index = 0; index < length; index++) {
-        int high = hex_value(hex[index * 2]);
-        int low = hex_value(hex[index * 2 + 1]);
-        if (high < 0 || low < 0) {
-            fprintf(stderr, "invalid hex message\n");
-            return 2;
-        }
-        message[index] = (unsigned char)((high << 4) | low);
+static int sign(SecKeyRef key) {
+    static unsigned char message[MAX_MESSAGE + 1];
+    size_t length = fread(message, 1, sizeof message, stdin);
+    if (ferror(stdin) || length == 0 || length > MAX_MESSAGE) {
+        fprintf(stderr, "sign needs a message of 1 to %d bytes on standard input\n", MAX_MESSAGE);
+        return USAGE;
     }
     CFDataRef data = CFDataCreate(NULL, message, (CFIndex)length);
     CFErrorRef error = NULL;
     CFDataRef signature = SecKeyCreateSignature(key, kSecKeyAlgorithmECDSASignatureMessageX962SHA256, data, &error);
-    if (!signature) {
-        CFShow(error);
-        fprintf(stderr, "signing failed\n");
-        return 1;
+    if (!signature) return fail("signing", error ? (OSStatus)CFErrorGetCode(error) : errSecInternalError);
+    return answer(signature);
+}
+
+int main(int argc, char **argv) {
+    if (argc != 3 || argv[2][0] == '\0') {
+        fprintf(stderr, "usage: traceweave-key-agent create|public|sign|delete TAG (sign reads standard input)\n");
+        return USAGE;
     }
-    const UInt8 *bytes = CFDataGetBytePtr(signature);
-    for (CFIndex index = 0; index < CFDataGetLength(signature); index++) printf("%02x", bytes[index]);
-    printf("\n");
-    free(message);
-    return 0;
+    const char *path = getenv("TRACEWEAVE_KEYCHAIN");
+    if (path) {
+        // A named keychain is for programs: never ask on the screen.
+        SecKeychainSetUserInteractionAllowed(false);
+        OSStatus status = SecKeychainOpen(path, &keychain);
+        if (status != errSecSuccess) return fail("opening the keychain", status);
+    }
+    const char *command = argv[1];
+    CFDataRef tag = CFDataCreate(NULL, (const UInt8 *)argv[2], (CFIndex)strlen(argv[2]));
+    SecKeyRef key = NULL;
+    OSStatus status = find_key(tag, &key);
+    if (status != errSecSuccess && status != errSecItemNotFound) return fail("looking for the key", status);
+
+    if (strcmp(command, "create") == 0) {
+        if (!key) return create_key(tag);
+        fprintf(stderr, "a key with this tag exists already\n");
+        return KEY_EXISTS;
+    }
+    if (strcmp(command, "delete") == 0) {
+        if (!key) return answer(NULL);
+        CFMutableDictionaryRef query = query_for(tag);
+        CFDictionarySetValue(query, kSecMatchLimit, kSecMatchLimitAll);
+        status = SecItemDelete(query);
+        return status == errSecSuccess ? answer(NULL) : fail("deleting the key", status);
+    }
+    if (strcmp(command, "public") != 0 && strcmp(command, "sign") != 0) {
+        fprintf(stderr, "unknown command\n");
+        return USAGE;
+    }
+    if (!key) {
+        fprintf(stderr, "no key with this tag\n");
+        return NO_SUCH_KEY;
+    }
+    return strcmp(command, "public") == 0 ? answer_public(key) : sign(key);
 }

@@ -9,6 +9,11 @@
 //! every import, trust decision, promotion and new report is one entry (the commit point).
 //! Nothing received is projected into memory, tasks or the canonical state (F7).
 //!
+//! `weave-record/1` is an external format. Its signatures use one classical algorithm that its
+//! specification fixes, checked only inside that verifier. A record that verifies is stored as
+//! somebody's statement: it grants no authority here, enrols no device and names no key that any
+//! other command accepts.
+//!
 //! Exit codes: 0 accepted (or already accepted) / done; 1 rejected, or a stored report was not
 //! reproduced; 2 usage or I/O error, nothing stored; 3 held for trust; 4 accepted but a fork
 //! was detected.
@@ -16,7 +21,8 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use sha2::{Digest, Sha256};
+use traceweave_crypto::encoding::hex;
+use traceweave_crypto::hash::sha256;
 use traceweave_weave_import::assess::{Decision, EntryState};
 use traceweave_weave_import::port::{FsPort, StoreError};
 use traceweave_weave_import::store::{AuditSink, Store};
@@ -208,10 +214,7 @@ fn command_list(args: &Args) -> Output {
     for reference in value["audit_refs"].as_array().cloned().unwrap_or_default() {
         let seq = reference["audit"]["seq"].as_u64();
         let payload = reference["audit"]["payload"].as_str().unwrap_or_default();
-        let recomputed: String = Sha256::digest(payload.as_bytes())
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
+        let recomputed: String = hex(&sha256(payload.as_bytes()));
         let chained = seq
             .and_then(|seq| {
                 node.state

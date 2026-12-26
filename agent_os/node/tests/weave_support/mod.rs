@@ -8,7 +8,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use sha2::{Digest, Sha256};
 use traceweave_weave_import::assess::KeysetFile;
 use traceweave_weave_import::hyphaweave_verify::{report_json, ContainerInput};
 
@@ -66,7 +65,7 @@ pub fn s(path: &Path) -> &str {
 }
 
 pub fn init(dir: &Path) {
-    let run = node(&["init", "--dir", s(dir), "--at", "1000"]);
+    let run = node(&["init", "--dir", s(dir), "--key-files", "true", "--at", "1000"]);
     assert_eq!(run.code, 0, "init: {}", run.stderr);
 }
 
@@ -198,10 +197,7 @@ pub fn audit_consistent(listing: &serde_json::Value, baseline: u64) {
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    traceweave_crypto::encoding::hex(&traceweave_crypto::hash::sha256(bytes))
 }
 
 /// A minimal deterministic STORED zip of `files` (relative path → bytes), in path order: no

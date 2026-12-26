@@ -16,21 +16,22 @@ name = "traceweave-node"
 path = "src/main.rs"
 
 [dependencies]
+traceweave-crypto = { path = "../crypto", features = ["tls"] }
 traceweave-portable = { path = "../portable" }
 traceweave-weave-import = { path = "../weave_import" }
-p256 = { version = "0.14", features = ["ecdsa", "pkcs8"] }
-sha2 = "0.10.8"
-aes-gcm = "0.10.3"
-pbkdf2 = { version = "0.12.2", default-features = false, features = ["hmac"] }
-argon2 = "0.5"
-getrandom = "0.2.17"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0"
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-rcgen = "0.13"
-x509-parser = "0.16"
+rustls = { version = "0.23.49", default-features = false, features = ["std"] }
+zeroize = "1.8"
 
 [features]
 # Test-only commit-point fault injection for the weave-* commands (tests/weave_faults.rs).
 # Never part of a default build (agent_os/weave_import/scripts/check_features.sh enforces it).
 weave-fault-injection = ["traceweave-weave-import/fault-injection"]
+
+# SLH-DSA and Argon2id take minutes without optimisation.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
