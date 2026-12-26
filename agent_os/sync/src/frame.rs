@@ -3,35 +3,26 @@
 
 //! Length-prefixed framing with per-frame and per-session limits.
 
+use crate::error::{Class, Error, Result};
 use crate::{MAX_FRAME_BYTES, MAX_SESSION_BYTES, MAX_SESSION_FRAMES};
 
-#[derive(Debug, PartialEq, Eq)]
-pub enum FrameError {
-    TooLarge(usize),
-    SessionBytesExceeded,
-    SessionFramesExceeded,
-    Truncated,
+fn too_large(text: &'static str) -> Error {
+    Error::new(Class::Limit, text)
 }
 
-/// Encode a payload as a 4-byte big-endian length followed by the bytes.
-pub fn encode(payload: &[u8]) -> Result<Vec<u8>, FrameError> {
-    if payload.len() > MAX_FRAME_BYTES {
-        return Err(FrameError::TooLarge(payload.len()));
-    }
-    let mut out = Vec::with_capacity(4 + payload.len());
-    out.extend_from_slice(&(payload.len() as u32).to_be_bytes());
-    out.extend_from_slice(payload);
-    Ok(out)
-}
-
-/// Read one frame header. Returns the declared payload length.
-pub fn declared_len(header: &[u8]) -> Result<usize, FrameError> {
-    if header.len() < 4 {
-        return Err(FrameError::Truncated);
-    }
-    let len = u32::from_be_bytes([header[0], header[1], header[2], header[3]]) as usize;
+/// The 4-byte big-endian length that precedes a payload.
+pub fn header(len: usize) -> Result<[u8; 4]> {
     if len > MAX_FRAME_BYTES {
-        return Err(FrameError::TooLarge(len));
+        return Err(too_large("the message is larger than 1 MiB"));
+    }
+    Ok((len as u32).to_be_bytes())
+}
+
+/// The announced payload length, checked before anything is allocated.
+pub fn declared_len(header: [u8; 4], max: usize) -> Result<usize> {
+    let len = u32::from_be_bytes(header) as usize;
+    if len > max.min(MAX_FRAME_BYTES) {
+        return Err(too_large("the other device sent an oversized message"));
     }
     Ok(len)
 }
@@ -48,16 +39,10 @@ impl SessionBudget {
         Self::default()
     }
 
-    /// Account for one frame; rejects before the receiver allocates or applies it.
-    pub fn accept(&mut self, payload_len: usize) -> Result<(), FrameError> {
-        if payload_len > MAX_FRAME_BYTES {
-            return Err(FrameError::TooLarge(payload_len));
-        }
-        if self.frames >= MAX_SESSION_FRAMES {
-            return Err(FrameError::SessionFramesExceeded);
-        }
-        if self.bytes.saturating_add(payload_len) > MAX_SESSION_BYTES {
-            return Err(FrameError::SessionBytesExceeded);
+    /// Account for one frame, sent or received, before it is allocated or written.
+    pub fn accept(&mut self, payload_len: usize) -> Result<()> {
+        if self.frames >= MAX_SESSION_FRAMES || self.bytes.saturating_add(payload_len) > MAX_SESSION_BYTES {
+            return Err(too_large("the session is larger than allowed"));
         }
         self.frames += 1;
         self.bytes += payload_len;
@@ -77,25 +62,23 @@ impl SessionBudget {
 mod tests {
     use super::*;
 
-    #[test]
-    fn round_trips_a_small_frame() {
-        let encoded = encode(b"hello").unwrap();
-        assert_eq!(declared_len(&encoded).unwrap(), 5);
-        assert_eq!(&encoded[4..], b"hello");
+    fn limit<T: std::fmt::Debug>(result: Result<T>) {
+        assert_eq!(result.unwrap_err().class, Class::Limit);
     }
 
     #[test]
-    fn rejects_oversized_frame_at_encode_and_decode() {
-        let big = vec![0u8; MAX_FRAME_BYTES + 1];
-        assert_eq!(encode(&big), Err(FrameError::TooLarge(MAX_FRAME_BYTES + 1)));
-        let mut header = (MAX_FRAME_BYTES as u32 + 1).to_be_bytes().to_vec();
-        header.extend_from_slice(&[0; 8]);
-        assert_eq!(declared_len(&header), Err(FrameError::TooLarge(MAX_FRAME_BYTES + 1)));
+    fn the_length_round_trips() {
+        for len in [0, 5, MAX_FRAME_BYTES] {
+            assert_eq!(declared_len(header(len).unwrap(), MAX_FRAME_BYTES), Ok(len));
+        }
     }
 
     #[test]
-    fn rejects_a_truncated_header() {
-        assert_eq!(declared_len(&[0, 1]), Err(FrameError::Truncated));
+    fn oversized_frames_are_refused_on_both_sides() {
+        limit(header(MAX_FRAME_BYTES + 1));
+        limit(declared_len((MAX_FRAME_BYTES as u32 + 1).to_be_bytes(), usize::MAX));
+        limit(declared_len([0xff; 4], MAX_FRAME_BYTES));
+        limit(declared_len(header(49).unwrap(), 48));
     }
 
     #[test]
@@ -105,7 +88,8 @@ mod tests {
             budget.accept(MAX_FRAME_BYTES).unwrap();
         }
         assert_eq!(budget.bytes(), MAX_SESSION_BYTES);
-        assert_eq!(budget.accept(1), Err(FrameError::SessionBytesExceeded));
+        limit(budget.accept(1));
+        limit(budget.accept(usize::MAX));
     }
 
     #[test]
@@ -114,6 +98,7 @@ mod tests {
         for _ in 0..MAX_SESSION_FRAMES {
             budget.accept(0).unwrap();
         }
-        assert_eq!(budget.accept(0), Err(FrameError::SessionFramesExceeded));
+        assert_eq!(budget.frames(), MAX_SESSION_FRAMES);
+        limit(budget.accept(0));
     }
 }
