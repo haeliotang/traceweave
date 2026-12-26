@@ -1,5 +1,11 @@
 # Transport protocol draft: TRPT/1
 
+> **Cryptography replaced (2026-12-27).** What this document says about TRPT/1, its certificates,
+> channel binding and signatures is history. The current design is in
+> [security/CRYPTO-ARCHITECTURE.md](../security/CRYPTO-ARCHITECTURE.md), section 5.4 (TRPT 2) and
+> section 4 (channels). Reviews, tests and sign-offs of the old design do not carry over to the
+> new one.
+
 Status: **implemented** with TLS 1.3, device-key certificates and channel binding
 (`trpt-pull` + `POST /trpt/handoff`):
 

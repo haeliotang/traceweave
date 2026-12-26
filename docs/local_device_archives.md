@@ -24,7 +24,9 @@ does not remove or modify the source files on the phone.
    SQLite's backup API. Device fingerprint salts, lock files, process IDs, logs,
    temporary files, and symlinks are excluded.
 
-3. On the computer, run the command and paste the token when prompted:
+3. On the computer, run the command and paste the token when prompted. The script then asks for a
+   **passphrase** of at least 12 characters, twice. Use one for device data only, not the one of a
+   signing backup:
 
    ```sh
    cd Documents/traceweave
@@ -34,12 +36,43 @@ does not remove or modify the source files on the phone.
    If multiple USB devices are connected, select the intended phone with
    `--serial <adb-serial>`; `adb devices -l` shows the available serials.
 
+The archive is encrypted while it arrives; the plaintext never reaches the disk of the computer.
 The computer verifies every archived file against its SHA-256 digest before
-keeping the compressed archive at:
+keeping the encrypted archive at:
 
 ```text
-local_device_archives/<device-id>/<timestamp>-<archive-id>.tar.gz
+local_device_archives/<device-id>/<timestamp>-<archive-id>.edgea
 ```
+
+**Without the passphrase the archive cannot be read, by anyone.** There is no recovery key. Write
+the passphrase down before you delete anything on the phone, and keep it apart from the archive.
+The container is `TFEDGE02` with purpose `device-data` (Argon2id, AES-256-GCM); its layout is in
+`scripts/edge_encrypted_archive.py`.
+
+## Read an archive again
+
+```sh
+python3 scripts/archive_device_data.py --decrypt <archive>.edgea --output <new-file>.tar.gz
+```
+
+The script asks for the passphrase and authenticates the whole archive before it writes anything.
+The output must not exist yet. It is **not encrypted**; remove it when you are done. Do this once
+right after the first archive, to be sure that the passphrase you wrote down is the right one.
+
+## Older archives
+
+Archives made before this change are plain `.tar.gz` files, and they stay unencrypted: nothing
+converts them. Find them with:
+
+```sh
+find local_device_archives -name '*.tar.gz'
+```
+
+If the source data is still on the phone, make a new archive, read it again as above, and then
+delete the old file. Otherwise keep the old file on an encrypted disk (FileVault). Copies in
+backups or cloud folders stay readable and need the same decision.
+
+## Identity and retention
 
 The device ID is a random UUID stored in the Termux home directory; the archive
 does not include the phone's hardware serial. Each fresh device installation

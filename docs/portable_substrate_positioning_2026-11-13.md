@@ -1,5 +1,10 @@
 # Portable Personal Computing Substrate — Positioning and Roadmap
 
+> **Cryptography replaced (2026-12-27).** What this document says about P-256 keys, `TWPN` and
+> `TWPH` formats is history. The current design is in
+> [security/CRYPTO-ARCHITECTURE.md](../security/CRYPTO-ARCHITECTURE.md), sections 3 to 5. Reviews,
+> tests and sign-offs of the old design do not carry over to the new one.
+
 Status: direction document, 2026-11-13. It redefines what "device independent" means for
 Traceweave and opens a second research line that does not need a second Android phone.
 It does not change the 0.1.5 release freeze, the database schema, or the sync wire protocol.

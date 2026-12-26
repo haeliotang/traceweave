@@ -36,6 +36,12 @@ What remains after the migration. Ordered by consequence. "Owner" is who can cha
   It cannot grant itself rights, change policies to be laxer, or remove history.
 - **Old audit events** on phones contain plain SHA-256 values of documents and cloud requests.
   Changing them would break the chain. New events use a keyed value.
+- **The origin of old audit rows** on phones (this device or an archive) is not covered by their
+  digest, so it proves nothing. New rows use a digest that covers it.
+- **Phone sync takes at most 500 records or 1 MiB in one exchange.** Larger collections are refused
+  before anything is sent, with a message that points to the encrypted archive.
+- **A listener that already waits when its device is removed** stays open until its time is up. It
+  stores nothing from that device and sends it no records.
 - **SLH-DSA** comes from a library without an independent audit. It is only an additional
   requirement, for the recovery key.
 - **ML-DSA with a context** is behind the `unstable` feature of aws-lc-rs. The version is pinned,

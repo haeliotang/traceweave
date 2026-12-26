@@ -1,5 +1,8 @@
 # Rust daemon 与 IPC 可行性评估（2026-10-31）
 
+> **密码学部分已被取代（2026-12-27）。** 本文关于 libp2p 同步与 core JNI 桥（两者都已移除）的内容是历史记录。现行设计见
+> [security/CRYPTO-ARCHITECTURE.md](../security/CRYPTO-ARCHITECTURE.md) 第 6 节。对旧设计的评审、测试与签署不适用于新设计。
+
 状态：**评估，未启用**。当前应用不依赖 Rust daemon，所有能力都在 APK 进程内完成。
 
 ## 1. 现状（以代码为准）

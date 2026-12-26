@@ -34,10 +34,14 @@ FROZEN = ("artifacts/", "docs/")
 I = re.IGNORECASE
 PATTERNS = {
     # Broken or retired.
-    "md5": re.compile(r"\bmd-?5\b|\bmd5_|_md5\b", I),
-    "sha-1": re.compile(r"\bsha-?1\b|\bsha1(?=with|_|\()", I),
-    "des-rc4": re.compile(r"\b(?:3des|desede|tripledes|rc4|arcfour)\b", I),
-    "unsafe-cipher-mode": re.compile(r"/ECB/|/CBC/|/CTR/|modes\.(?:ECB|CBC|CTR|CFB|OFB)\b|\baes_?(?:128|192|256)_?(?:ecb|cbc|ctr)\b", I),
+    "md5": re.compile(r"\b(?:hmac)?md-?5(?:\b|(?=with|sum\b))|\bmd5_|_md5\b", I),
+    # In Java, "SHA" alone is SHA-1.
+    "sha-1": re.compile(r"\b(?:hmac)?sha-?1(?:\b|(?=with|sum\b|_))|getInstance\(\s*\"SHA\"", I),
+    "des-rc4": re.compile(r"\b(?:3des|desede|tripledes|des-(?:cbc|ecb|ede3)|a?rc[24]|arcfour|blowfish|cast5)\b|\"DES[\"/]", I),
+    # A Java cipher named without a mode uses ECB. Fernet is AES-CBC with HMAC.
+    "unsafe-cipher-mode": re.compile(
+        r"/(?:ECB|CBC|CTR|CFB\d*|OFB\d*)/|modes\.(?:ECB|CBC|CTR|CFB8?|OFB)\b|\bMODE_(?:ECB|CBC|CTR|CFB|OFB)\b"
+        r"|\baes[-_]?(?:128|192|256)[-_]?(?:ecb|cbc|ctr|cfb\d*|ofb)\b|\bcipher\.getInstance\(\s*\"\w+\"|\bfernet\b", I),
     # Hashes and codes.
     "sha-256": re.compile(r"\bsha-?256(?:sum)?\b|sha256(?=[_A-Z(])|Sha256|SHA256", 0),
     "sha-384": re.compile(r"sha-?384", I),
@@ -54,24 +58,33 @@ PATTERNS = {
     "aes-gcm": re.compile(r"AES/GCM|aes[_-]?(?:128|256)?[_-]?gcm|modes\.GCM|\bGCMParameterSpec\b|algorithms\.AES\b|KEY_ALGORITHM_AES|\"AES\"", I),
     "chacha20-poly1305": re.compile(r"chacha20|xchacha", I),
     # Public key.
-    "rsa": re.compile(r"\bRSA\b|\brsa::|KEY_ALGORITHM_RSA"),
+    "rsa": re.compile(r"\brsa(?:\b|_)|withRSA|\bRSASSA|\bRSAES|KEY_ALGORITHM_RSA|\bPKCS1v15\b", I),
+    "dsa": re.compile(r"withDSA\b|\"DSA\"|\bdsa\.(?:generate|DSA)"),
     # EcdsaBackend and EcdsaSigner are the capability layer's own interface for a key held elsewhere.
     "ecdsa-p256": re.compile(r"ecdsa(?!Backend|Signer\b)|secp256r1|prime256v1|\bp256\b|\bP-?256\b|KEY_ALGORITHM_EC\b|KeyFactory\.getInstance\(\"EC\"|KeyPairGenerator\.getInstance\(\"EC\"|SecKeyCreateSignature", I),
     "ecdh": re.compile(r"\bECDH\b|\becdh::|KeyAgreement\b"),
+    "finite-field-dh": re.compile(r"\bdiffie[-_ ]?hellman|\"DH\"|\bdh\.(?:generate|DH)|\bffdhe\d+", I),
+    "ec-other": re.compile(r"secp(?:384|521)r1|\bP-?(?:384|521)\b|brainpool|\b(?:x|ed|curve)-?448", I),
     "secp256k1": re.compile(r"secp256k1", I),
-    "ed25519": re.compile(r"ed25519", I),
-    "x25519": re.compile(r"x25519(?![_-]?ml-?kem)(?!mlkem)|curve25519", I),
+    "ed25519": re.compile(r"ed25519|\beddsa\b", I),
+    "x25519": re.compile(r"x25519(?![_-]?ml-?kem)(?!mlkem)|curve25519|\"XDH\"", I),
     "ml-dsa": re.compile(r"ml[_-]?dsa|dilithium", I),
     "ml-kem": re.compile(r"ml[_-]?kem|kyber", I),
     "slh-dsa": re.compile(r"slh[_-]?dsa|sphincs", I),
     # Channels.
-    "tls": re.compile(r"\brustls\b|\bSSLContext\b|\bSSLSocket|\bssl\.|HttpsURLConnection|https\.(?:request|get|Agent)|native_tls|tokio_rustls|\breqwest\b|\bureq\b"),
+    # Clients count whatever address they are used with: the scan cannot see the address.
+    "tls": re.compile(
+        r"\brustls\b|\bSSLContext\b|\bSSLSocket|\bssl\.|https\.(?:request|get|Agent)|native_tls|tokio_rustls|\breqwest\b|\bureq\b"
+        r"|\bHttps?URLConnection\b|\bopenConnection\(|\bOkHttpClient\b"
+        r"|\burllib\.request\b|\burllib3\b|\bhttp\.client\b|\bHTTPSConnection\b|\brequests\.(?:get|post|put|patch|delete|head|request|Session)\b"
+        r"|\bimport requests\b|\bhttpx\b|\baiohttp\b"),
     "noise": re.compile(r"\bnoise::|libp2p_noise|\bNoise_|\blibp2p\b|\bsnow::"),
     "certificate-check-override": re.compile(
         r"\.dangerous\(\)|danger_accept|(?:Server|Client)CertVerified::assertion|HandshakeSignatureValid::assertion"
         r"|X509TrustManager|HostnameVerifier|ALLOW_ALL_HOSTNAME|CERT_NONE|_create_unverified_context"
         r"|check_hostname\s*=\s*False|verify\s*=\s*False\b|rejectUnauthorized[\"']?\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED"
-        r"|SSL_VERIFY_NONE|\bcurl\b[^\n|;]*(?:\s-k\b|--insecure\b)"),
+        r"|SSL_VERIFY_NONE|\bcurl\b(?:\\\n|[^\n|;])*[\s\"'](?:-[A-Za-z]*k[A-Za-z]*\b|--insecure\b)"
+        r"|\bwget\b(?:\\\n|[^\n|;])*--no-check-certificate|sslVerify\s*=\s*false|GIT_SSL_NO_VERIFY"),
     # Zero-knowledge proofs and pairing curves.
     "groth16-bls12-381": re.compile(r"groth16|bls12_?381|\bark_(?:ec|ff|snark|crypto_primitives)", I),
     "poseidon": re.compile(r"poseidon", I),
@@ -89,6 +102,17 @@ INTEGRITY = {"sha-256"}
 # computation, which has its own review. SHA-384 is reached through the capability layer's `hash`.
 RUST_ALLOWED = INTEGRITY | {"sha-384", "random-source", "tls", "platform-keystore", "signing-tool", "groth16-bls12-381", "poseidon"}
 NEVER = {"md5", "sha-1", "des-rc4", "unsafe-cipher-mode", "secp256k1"}
+# The only uses outside tests that the rules about NEVER do not stop, each with its reason.
+EXCEPTIONS = {
+    ("scripts/build_native_android.py", "sha-1"): "the linker's build id; it names a build and protects nothing",
+}
+# Nothing else outside tests may be "deprecated": that status is for reading old data once.
+OLD_DATA = {
+    "agent_os/crypto/src/legacy.rs", "agent_os/crypto/src/policy.rs",
+    "agent_os/android/src/com/inceptless/traceweave/LegacyArchiveReader.java",
+    "agent_os/android/src/com/inceptless/traceweave/LegacyAuditAnchor.java",
+    "agent_os/android/src/com/inceptless/traceweave/StoreUpgrade.java",
+}
 # What a classical suite of the policy means for the scan. A suite missing here fails the check, so
 # a policy change cannot be forgotten in this file.
 POLICY_ALGORITHMS = {
@@ -99,7 +123,7 @@ POLICY_ALGORITHMS = {
     "argon2id-19mib-aes256gcm": None,
 }
 # Without a post-quantum partner, and in no suite of the policy.
-CLASSICAL = {"rsa", "ecdh", "ed25519", "noise"}
+CLASSICAL = {"rsa", "dsa", "ecdh", "finite-field-dh", "ec-other", "ed25519", "noise"}
 OVERRIDE = "certificate-check-override"
 OVERRIDE_PLACE = "agent_os/crypto/src/tls.rs"
 CAPABILITY_LAYER = "agent_os/crypto/"
@@ -122,12 +146,28 @@ def tracked(root):
     return [name for name in names if (root / name).is_file() and not name.startswith(FROZEN)]
 
 
+COMMENT = r"(?<![^\s])/\*(?s:.*?)\*/|(?<![^\s])//[^\n]*"
+LINE_STRING = r'"(?:\\.|[^"\\\n])*"'
+# What to keep, before what to blank: a comment sign inside a string starts no comment. A string that
+# does not end is not a string here, so that a stray quote cannot hide the code after it.
+TOKENS = {
+    "rust": re.compile(COMMENT + r"""|(?s:r(\#*)".*?"\1)|"(?s:\\.|[^"\\])*"|'(?:\\[^\n]|[^'\\\n])'"""),
+    "script": re.compile(COMMENT + "|" + LINE_STRING + r"""|'(?:\\.|[^'\\\n])*'|(?s:`(?:\\.|[^`\\])*`)"""),
+    "python": re.compile(r"""(?m:^[ \t]*\#[^\n]*)|(?s:\"\"\"(?:\\.|[^\\])*?\"\"\"|\'\'\'(?:\\.|[^\\])*?\'\'\')"""),
+    "c": re.compile(COMMENT + r'|"""(?s:.*?)"""|' + LINE_STRING + r"""|'(?:\\[^\n]|[^'\\\n])'"""),
+}
+LANGUAGE = {".rs": "rust", ".ts": "script", ".js": "script", ".mjs": "script", ".py": "python"}
+
+
 def without_comments(text, suffix):
-    """Blank whole-line and trailing comments; keep line numbers."""
-    if suffix in {".py", ".sh", ".yml", ".yaml"}:
+    """Blank whole-line and trailing comments, but nothing inside a string; keep line numbers."""
+    if suffix in {".sh", ".yml", ".yaml"}:
         return re.sub(r"(?m)^[ \t]*#.*$", "", text)
-    text = re.sub(r"(?s)(?:(?<=\n)|(?<=\s)|^)/\*.*?\*/", lambda match: "\n" * match[0].count("\n"), text)
-    return re.sub(r"(?m)(?:^|(?<=\s))//.*$", "", text)
+
+    def blank(match):
+        is_comment = match[0].startswith(("//", "/*")) or (suffix == ".py" and match[0].lstrip().startswith("#"))
+        return "\n" * match[0].count("\n") if is_comment else match[0]
+    return TOKENS[LANGUAGE.get(suffix, "c")].sub(blank, text)
 
 
 def scan_text(text, suffix):
@@ -211,24 +251,24 @@ def entry_problems(entry, policy, name):
         return problems
     if any(character in path for character in "*?[") and algorithm not in INTEGRITY:
         problems.append(f"{name}: a path pattern is only allowed for content hashes")
-    if algorithm == OVERRIDE:
-        if status != "external" and path != OVERRIDE_PLACE and not is_test(path):
+    # No status switches these off. Tests may hold what must be refused.
+    if not is_test(path):
+        if algorithm == OVERRIDE and path != OVERRIDE_PLACE:
             problems.append(f"{name}: certificate checks may be replaced only in {OVERRIDE_PLACE}")
-        if status == "external" and path.endswith(".rs") and not is_test(path):
-            problems.append(f"{name}: certificate checks may be replaced only in {OVERRIDE_PLACE}")
+        # Rule 1 of the contract.
+        if path.endswith(".rs") and not path.startswith(LAYER) and algorithm not in RUST_ALLOWED:
+            problems.append(f"{name}: only {CAPABILITY_LAYER} names algorithms in Rust")
+        if status == "deprecated" and path not in OLD_DATA:
+            problems.append(f"{name}: only the readers of old data may be deprecated")
+    if algorithm in NEVER and (status == "approved" or not is_test(path)) and (path, algorithm) not in EXCEPTIONS:
+        problems.append(f"{name}: policy forbids this algorithm")
     if status != "approved":
         return problems
-    if algorithm in NEVER:
-        problems.append(f"{name}: policy forbids this algorithm")
     approved_suites = {suite["id"] for suite in policy["suites"] if suite["status"] == "approved"}
     if algorithm in restricted(policy) or algorithm in CLASSICAL:
         # A classical algorithm is approved only as a named part of an approved suite.
         if entry.get("part_of") not in approved_suites:
             problems.append(f"{name}: policy does not allow this algorithm on its own; name the approved suite in part_of")
-    # Rule 1 of the contract.
-    if (path.endswith(".rs") and not path.startswith(LAYER) and not is_test(path)
-            and algorithm not in RUST_ALLOWED):
-        problems.append(f"{name}: only {CAPABILITY_LAYER} names algorithms in Rust")
     return problems
 
 

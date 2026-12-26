@@ -28,6 +28,14 @@
     },
     {
       "path": "agent_os/android/src/com/inceptless/traceweave/AgentStore.java",
+      "algorithm": "hmac",
+      "role": "audit label",
+      "status": "approved",
+      "reason": "Names a KeyedMac value in an audit entry; the MAC itself is in KeyedMac.java.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/AgentStore.java",
       "algorithm": "random-source",
       "role": "ids, tokens and nonces",
       "status": "approved",
@@ -47,7 +55,7 @@
       "algorithm": "sha-256",
       "role": "audit chain",
       "status": "approved",
-      "reason": "Integrity only; the anchor is keyed.",
+      "reason": "Integrity only; digest version 3 also covers the origin; the anchor is keyed.",
       "owner": "android"
     },
     {
@@ -60,10 +68,26 @@
     },
     {
       "path": "agent_os/android/src/com/inceptless/traceweave/CloudModelClient.java",
+      "algorithm": "hmac",
+      "role": "audit label",
+      "status": "approved",
+      "reason": "Names a KeyedMac value in an audit entry; the MAC itself is in KeyedMac.java.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/CloudModelClient.java",
       "algorithm": "sha-256",
       "role": "content hash",
       "status": "approved",
       "reason": "Audit receipt of a request the user authorised.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/CloudModelClient.java",
+      "algorithm": "tls",
+      "role": "cloud model API",
+      "status": "external",
+      "reason": "The platform's TLS to the service the user configured; it may be classical. A boundary, see security/CRYPTO-ARCHITECTURE.md, section 4.",
       "owner": "android"
     },
     {
@@ -146,7 +170,7 @@
       "algorithm": "hmac",
       "role": "lookups and audit anchor",
       "status": "approved",
-      "reason": "Keystore key; labelled and length-prefixed.",
+      "reason": "Keystore key; labelled and length-prefixed; separate labels for stored content and audit events.",
       "owner": "android"
     },
     {
@@ -293,6 +317,15 @@
       "status": "external",
       "reason": "Digest of an APK signing certificate, as Android defines it.",
       "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/SyncRunner.java",
+      "algorithm": "ecdsa-p256",
+      "role": "device key",
+      "status": "approved",
+      "reason": "Passes on the Keystore-held half of a composite key.",
+      "owner": "android",
+      "part_of": "0x0101"
     },
     {
       "path": "agent_os/android/src/com/inceptless/traceweave/SyncTransport.java",
@@ -1145,6 +1178,14 @@
     },
     {
       "path": "agent_os/node/tests/network.rs",
+      "algorithm": "sha-384",
+      "role": "test",
+      "status": "external",
+      "reason": "Checks hashes in signed responses.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/node/tests/network.rs",
       "algorithm": "tls",
       "role": "test",
       "status": "approved",
@@ -1261,6 +1302,14 @@
       "role": "throwaway passwords and names",
       "status": "approved",
       "reason": "`secrets` of the operating system.",
+      "owner": "release"
+    },
+    {
+      "path": "agent_os/scripts/release_notes_android.py",
+      "algorithm": "signing-tool",
+      "role": "text only",
+      "status": "external",
+      "reason": "Tells users how to compare the APK certificate.",
       "owner": "release"
     },
     {
@@ -1389,6 +1438,14 @@
       "role": "test",
       "status": "external",
       "reason": "Test keys, old formats and checks of the source rules.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/android/DeviceValidationActivity.java",
+      "algorithm": "hmac",
+      "role": "test",
+      "status": "external",
+      "reason": "Checks the audit label of a KeyedMac value.",
       "owner": "tests"
     },
     {
@@ -1545,6 +1602,38 @@
       "owner": "tests"
     },
     {
+      "path": "agent_os/tests/host_shim/tests/com/inceptless/traceweave/SessionHostTest.java",
+      "algorithm": "ecdsa-p256",
+      "role": "test",
+      "status": "external",
+      "reason": "Makes test keys and ids for sessions between two stores.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/host_shim/tests/com/inceptless/traceweave/SessionHostTest.java",
+      "algorithm": "random-source",
+      "role": "test",
+      "status": "external",
+      "reason": "Makes test keys and ids for sessions between two stores.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/host_shim/tests/com/inceptless/traceweave/StoreHostTest.java",
+      "algorithm": "hmac",
+      "role": "test",
+      "status": "external",
+      "reason": "Checks audit labels and makes test ids.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/host_shim/tests/com/inceptless/traceweave/StoreHostTest.java",
+      "algorithm": "random-source",
+      "role": "test",
+      "status": "external",
+      "reason": "Checks audit labels and makes test ids.",
+      "owner": "tests"
+    },
+    {
       "path": "agent_os/tests/test_android_crypto.py",
       "algorithm": "pbkdf2",
       "role": "test",
@@ -1615,6 +1704,22 @@
       "status": "external",
       "reason": "Platform boundary: Android accepts only classical APK signatures.",
       "owner": "release"
+    },
+    {
+      "path": "agent_os/tests/test_release_signature.py",
+      "algorithm": "platform-keystore",
+      "role": "text only",
+      "status": "external",
+      "reason": "Checks the documented password lookup with a stand-in for the tool.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/test_release_signature.py",
+      "algorithm": "signing-tool",
+      "role": "text only",
+      "status": "external",
+      "reason": "Checks the documented certificate comparison.",
+      "owner": "tests"
     },
     {
       "path": "agent_os/weave_import/*",
@@ -1741,7 +1846,7 @@
       "algorithm": "groth16-bls12-381",
       "role": "proof system",
       "status": "external",
-      "reason": "Not post-quantum; research with synthetic data only. See RESIDUAL-RISKS.",
+      "reason": "Not post-quantum; research with synthetic data only. See security/RESIDUAL-RISKS.md, first table.",
       "owner": "edge"
     },
     {
@@ -1911,7 +2016,7 @@
       "algorithm": "groth16-bls12-381",
       "role": "proof system",
       "status": "external",
-      "reason": "Not post-quantum; research with synthetic data only. See RESIDUAL-RISKS.",
+      "reason": "Not post-quantum; research with synthetic data only. See security/RESIDUAL-RISKS.md, first table.",
       "owner": "edge"
     },
     {
@@ -1927,7 +2032,7 @@
       "algorithm": "groth16-bls12-381",
       "role": "proof system",
       "status": "external",
-      "reason": "Not post-quantum; research with synthetic data only. See RESIDUAL-RISKS.",
+      "reason": "Not post-quantum; research with synthetic data only. See security/RESIDUAL-RISKS.md, first table.",
       "owner": "edge"
     },
     {
@@ -1943,7 +2048,7 @@
       "algorithm": "groth16-bls12-381",
       "role": "proof system",
       "status": "external",
-      "reason": "Not post-quantum; research with synthetic data only. See RESIDUAL-RISKS.",
+      "reason": "Not post-quantum; research with synthetic data only. See security/RESIDUAL-RISKS.md, first table.",
       "owner": "edge"
     },
     {
@@ -1959,7 +2064,7 @@
       "algorithm": "groth16-bls12-381",
       "role": "proof system",
       "status": "external",
-      "reason": "Not post-quantum; research with synthetic data only. See RESIDUAL-RISKS.",
+      "reason": "Not post-quantum; research with synthetic data only. See security/RESIDUAL-RISKS.md, first table.",
       "owner": "edge"
     },
     {
@@ -1983,7 +2088,7 @@
       "algorithm": "groth16-bls12-381",
       "role": "proof system",
       "status": "external",
-      "reason": "Not post-quantum; research with synthetic data only. See RESIDUAL-RISKS.",
+      "reason": "Not post-quantum; research with synthetic data only. See security/RESIDUAL-RISKS.md, first table.",
       "owner": "edge"
     },
     {
@@ -2024,6 +2129,14 @@
       "role": "transfer authentication",
       "status": "approved",
       "reason": "One-time random token over loopback.",
+      "owner": "scripts"
+    },
+    {
+      "path": "scripts/archive_device_data.py",
+      "algorithm": "tls",
+      "role": "loopback client",
+      "status": "external",
+      "reason": "HTTP to the exporter on the phone, through a port that ADB forwards over USB. No TLS; the transfer is authenticated with the one-time token.",
       "owner": "scripts"
     },
     {
@@ -2205,6 +2318,14 @@
       "status": "external",
       "reason": "Platform boundary: Android accepts only classical APK signatures.",
       "owner": "release"
+    },
+    {
+      "path": "scripts/verify_computation_restart_usb.py",
+      "algorithm": "random-source",
+      "role": "synthetic session",
+      "status": "approved",
+      "reason": "Operating system random source; a session for one device check.",
+      "owner": "edge"
     },
     {
       "path": "scripts/verify_guarded_private_sdk_usb.py",

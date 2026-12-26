@@ -1,4 +1,10 @@
 # Substrate Protocol Specification v1.0 (Historical Design)
+
+> **Cryptography replaced (2026-12-27).** What this document says about the PBKDF2 master key and
+> the envelope is history. The current design is in
+> [security/CRYPTO-ARCHITECTURE.md](../../security/CRYPTO-ARCHITECTURE.md), sections 2 and 3.
+> Reviews, tests and sign-offs of the old design do not carry over to the new one.
+
 **Status**: Experimental; TCP/UDS transport is disabled in the Android Binder-only MVP
 **Revision**: 1.0.0
 **Target Architecture**: Historical cross-platform proposal; only Android Binder is currently supported

@@ -5,6 +5,11 @@ SPDX-License-Identifier: Apache-2.0
 
 # Portable Substrate architecture (2026-11-14)
 
+> **Cryptography replaced (2026-12-27).** What this document says about envelope and handoff
+> formats, device keys and the missing TLS is history. The current design is in
+> [security/CRYPTO-ARCHITECTURE.md](../security/CRYPTO-ARCHITECTURE.md), sections 3 to 5. Reviews,
+> tests and sign-offs of the old design do not carry over to the new one.
+
 Traceweave's portable substrate is the device-independent core: a personal identity, a durable
 state, policy governance and auditable execution that outlive any one terminal or model. The
 Android app and the headless Rust node are two adapters over the same contracts.

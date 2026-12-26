@@ -19,6 +19,9 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import release_signature  # noqa: E402
 
 
+PLACEHOLDER = "- （未填写）"  # written by release_notes_android.py
+
+
 def sha256(path):
     digest = hashlib.sha256()
     with open(path, "rb") as handle:
@@ -51,6 +54,21 @@ def check_binding(source, version):
     return build["git_commit"]
 
 
+def release_notes(source, commit, changes_from, limit):
+    """The notes of the preflight, with the change list filled in. No placeholder may remain."""
+    text = (source / "release_notes.md").read_text(encoding="utf-8")
+    if changes_from:
+        log = subprocess.run(["git", "log", "--format=%s", f"--max-count={limit}", "--end-of-options",
+                              f"{changes_from}..{commit}"], cwd=release_signature.ROOT,
+                             capture_output=True, text=True, check=False)
+        if log.returncode != 0:
+            raise ValueError(f"--changes-from {changes_from}: {log.stderr.strip()}")
+        text = text.replace(PLACEHOLDER, "\n".join(f"- {line}" for line in log.stdout.splitlines()) or PLACEHOLDER)
+    if PLACEHOLDER in text:
+        raise ValueError("release notes still contain the placeholder; pass --changes-from an earlier ref, or edit them")
+    return text
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--preflight-dir", required=True, help="Directory produced by release_preflight_android.py")
@@ -75,38 +93,16 @@ def main():
         # Every file in the directory is signed, so nothing may be left over from another run.
         if target.exists() and any(target.iterdir()):
             raise ValueError("the output directory is not empty")
+        notes = release_notes(source, commit, args.changes_from, args.changes_limit)
     except (ValueError, OSError) as error:
         print(error, file=sys.stderr)
         sys.exit(2)
     target.mkdir(parents=True, exist_ok=True)
 
-    notes = source / "release_notes.md"
-    if notes.exists() and "- （未填写）" in notes.read_text(encoding="utf-8"):
-        print("release notes still contain the placeholder; pass --changes-from or edit them",
-              file=sys.stderr)
-        sys.exit(2)
-
-    apk_source = source / "agent-os.apk"
-    apk_target = target / f"traceweave-{args.version}.apk"
-    shutil.copy2(apk_source, apk_target)
-    for name, destination in [
-        ("build_report.json", "build_report.json"),
-        ("release_verification.json", "release_verification.json"),
-        ("release_notes.md", "RELEASE_NOTES.md"),
-    ]:
-        origin = source / name
-        if origin.exists():
-            shutil.copy2(origin, target / destination)
-
-    if args.changes_from:
-        log = subprocess.run(["git", "log", "--oneline", f"{args.changes_from}..HEAD"],
-                             cwd=pathlib.Path(__file__).resolve().parents[2],
-                             capture_output=True, text=True, check=False)
-        lines = [line for line in log.stdout.splitlines() if line.strip()][: args.changes_limit]
-        if lines:
-            notes = target / "RELEASE_NOTES.md"
-            text = notes.read_text().replace("- （未填写）", "\n".join(f"- {line.split(' ', 1)[-1]}" for line in lines))
-            notes.write_text(text)
+    shutil.copy2(source / "agent-os.apk", target / f"traceweave-{args.version}.apk")
+    for name in ("build_report.json", "release_verification.json"):
+        shutil.copy2(source / name, target / name)
+    (target / "RELEASE_NOTES.md").write_text(notes, encoding="utf-8")
 
     entries = [f"{sha256(path)}  {path.name}" for path in sorted(target.iterdir())]
     (target / "SHA256SUMS").write_text("\n".join(entries) + "\n")

@@ -54,18 +54,31 @@ Every published build is a **development-key side load**, not a store build and 
 
 1. Open the [latest release](https://github.com/haeliotang/traceweave/releases/latest).
 2. Download `traceweave-<version>.apk` and `SHA256SUMS` from the same release.
-3. Verify before installing:
+3. Check the download:
 
    ```bash
    shasum -a 256 -c SHA256SUMS --ignore-missing
-   sha256sum traceweave-<version>.apk   # expected value is in SHA256SUMS
    ```
 
-4. Install with `adb install -r traceweave-<version>.apk`, or copy it to the device and open it.
-   The app is signed with the development key
-   `9effee32f57b35c256529e97cd8db435813e84025d48601c00770b6adf95a6db`; compare it with
-   `apksigner verify --print-certs` if you care about the exact identity.
-5. **Do not downgrade — the data schema only moves forward.** The mapping is exact, not approximate:
+   This finds a damaged download only. `SHA256SUMS` comes from the same page as the APK, so whoever
+   can replace one can replace both.
+4. **Before a first install, compare the signing certificate. This step is required.** `apksigner`
+   is part of the Android build-tools.
+
+   ```bash
+   apksigner verify --print-certs traceweave-<version>.apk
+   ```
+
+   There must be one signer, and its certificate SHA-256 digest must be
+   `9effee32f57b35c256529e97cd8db435813e84025d48601c00770b6adf95a6db`, the development key. If it
+   is anything else, do not install. For later updates Android itself refuses another signer.
+
+   Releases so far, up to 0.1.4, have **no signed release manifest**. The certificate is the only
+   proof of origin, it is classical, and its fingerprint is published in this repository only. The
+   tool for signed manifests exists, the release key does not yet; see
+   [the release process](docs/agent_os_release_process.md).
+5. Install with `adb install -r traceweave-<version>.apk`, or copy it to the device and open it.
+6. **Do not downgrade — the data schema only moves forward.** The mapping is exact, not approximate:
 
    | Release | Database schema |
    | :--- | :--- |

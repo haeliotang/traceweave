@@ -320,6 +320,11 @@ jobs:
           test -x "$jdk/bin/javac"
           echo "JAVA_HOME=$jdk" >> "$GITHUB_ENV"
           echo "$jdk/bin" >> "$GITHUB_PATH"
+      - name: Install the pinned Android platform
+        # The SDK test compiles against it, and may not be skipped.
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-35" > /dev/null
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
       - name: Build the pinned OpenSSL
         # Ubuntu 24.04 has 3.0, which has neither the hybrid group nor ML-DSA. This is the commit
         # in native/private_alignment_probe/dependencies.json.
@@ -337,8 +342,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          export JAVA_HOME="$JAVA_HOME_17_X64" PATH="$JAVA_HOME_17_X64/bin:$PATH"
           python3 -m venv "$RUNNER_TEMP/tests-venv"
           "$RUNNER_TEMP/tests-venv/bin/pip" install --require-hashes --only-binary :all: -r scripts/ci/requirements-tests.txt
           "$RUNNER_TEMP/tests-venv/bin/python" scripts/ci/run_required_tests.py \
@@ -403,6 +406,9 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --require-hashes --only-binary :all: -r scripts/ci/requirements-tests.txt
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - name: Install pinned Rust toolchain
+        # The approval tests of the root suite build the real signer and verifier.
+        run: rustup toolchain install 1.94.0 --profile minimal
       - name: Archive container and signing recovery, none may be skipped
         # The approval and Edge channel tests are in the edge-approvals job.
         run: |

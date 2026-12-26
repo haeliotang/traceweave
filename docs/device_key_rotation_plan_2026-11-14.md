@@ -1,5 +1,13 @@
 # Device key rotation plan (PC-2)
 
+> **Cryptography replaced (2026-12-27).** What this document says about keys and rotation is
+> history. The current design is in
+> [security/CRYPTO-ARCHITECTURE.md](../security/CRYPTO-ARCHITECTURE.md), section 3. The line "the
+> personal identity root does not rotate" no longer holds: the identity **id** is constant, while
+> the identity key and the recovery key can be replaced, see
+> [security/KEY-LIFECYCLE.md](../security/KEY-LIFECYCLE.md). Reviews, tests and sign-offs of the
+> old design do not carry over to the new one.
+
 Status: design only. No rotation command exists today; this is the contract a future command must
 satisfy without weakening the identity model.
 

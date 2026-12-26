@@ -1,5 +1,10 @@
 # AOSP System-Level Sinking & Substrate Service Architecture
 
+> **Cryptography replaced (2026-12-27).** What this document says about the Ed25519 identity, the
+> PBKDF2 master key and key wrapping is history. The current design is in
+> [security/CRYPTO-ARCHITECTURE.md](../../security/CRYPTO-ARCHITECTURE.md), sections 2 and 3.
+> Reviews, tests and sign-offs of the old design do not carry over to the new one.
+
 **Revision**: 1.0.0  
 **Target Platform**: Android Open Source Project (AOSP) Android 15 / 16 / 17  
 **Module Identifier**: `frameworks/base/services/core/java/com/android/server/agent/`

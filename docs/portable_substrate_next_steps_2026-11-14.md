@@ -1,5 +1,10 @@
 # Portable Substrate: where it stands and what comes next (2026-11-14, updated 2026-12-24)
 
+> **Cryptography replaced (2026-12-27).** What this document says about P-256 keys, `TWPH3` and
+> TRPT/1 is history. The current design is in
+> [security/CRYPTO-ARCHITECTURE.md](../security/CRYPTO-ARCHITECTURE.md), sections 3 to 5. Reviews,
+> tests and sign-offs of the old design do not carry over to the new one.
+
 This page is the short version of the status matrix. It answers three questions: what is
 actually proven, what is deliberately absent, and what the next bounded pieces of work are.
 

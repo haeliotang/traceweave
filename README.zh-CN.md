@@ -52,16 +52,27 @@ Track B 的目标不是继续增加 Android 功能，而是把个人计算核心
 
 1. 打开 [最新 Release](https://github.com/haeliotang/traceweave/releases/latest)。
 2. 从同一个 Release 下载 `traceweave-<版本>.apk` 与 `SHA256SUMS`。
-3. 安装前先校验：
+3. 检查下载是否完整：
 
    ```bash
    shasum -a 256 -c SHA256SUMS --ignore-missing
    ```
 
-4. 用 `adb install -r traceweave-<版本>.apk` 安装，或把 APK 复制到设备后打开。
-   应用由开发密钥 `9effee32f57b35c256529e97cd8db435813e84025d48601c00770b6adf95a6db` 签名；
-   需要精确身份时用 `apksigner verify --print-certs` 比对。
-5. **数据格式只前进，不回退**，对应关系是精确的：
+   这只能发现下载损坏。`SHA256SUMS` 与 APK 在同一页面，能替换其中一个的人也能替换另一个。
+4. **首次安装前必须核对签名证书。** `apksigner` 在 Android build-tools 里：
+
+   ```bash
+   apksigner verify --print-certs traceweave-<版本>.apk
+   ```
+
+   签名者只能有一个，证书的 SHA-256 必须是开发密钥
+   `9effee32f57b35c256529e97cd8db435813e84025d48601c00770b6adf95a6db`；不一致就不要安装。
+   之后的更新由 Android 自己拒绝其他签名者。
+
+   到 0.1.4 为止的版本都**没有签名的发布清单**。证书是来源的唯一证明，它是经典算法，指纹也只公布在本仓库。
+   清单签名工具已经有了，发布密钥还没有创建，见[发布流程](docs/agent_os_release_process.md)。
+5. 用 `adb install -r traceweave-<版本>.apk` 安装，或把 APK 复制到设备后打开。
+6. **数据格式只前进，不回退**，对应关系是精确的：
 
    | 版本 | 数据库 schema |
    | :--- | :--- |

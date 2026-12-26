@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -135,6 +136,43 @@ class CheckCryptoTests(unittest.TestCase):
         self.repository.classify()
         self.assertEqual(self.repository.run()[0], 0)
 
+    def test_no_status_switches_the_hard_rules_off(self):
+        for status in ("external", "deprecated"):
+            for name, text, reason in [
+                    ("agent_os/node/src/x.rs", 'let h = "md5";', "[md5]: policy forbids this algorithm"),
+                    ("a/Weak.java", 'MessageDigest.getInstance("MD5");', "[md5]: policy forbids this algorithm"),
+                    ("scripts/x.py", "hashlib.sha1(b'')", "[sha-1]: policy forbids this algorithm"),
+                    ("agent_os/node/src/y.rs", "use p256::ecdsa::SigningKey;", "[ecdsa-p256]: only agent_os/crypto/ names"),
+                    ("a/Net.java", "class Any implements X509TrustManager {}", "certificate checks may be replaced only in")]:
+                with self.subTest(status=status, name=name):
+                    self.repository.write(name, text)
+                    self.repository.run("--update")
+                    self.repository.classify(status)
+                    self.fails(reason)
+                    (self.repository.root / name).unlink()
+                    self.repository.run("--update")
+        self.assertEqual(self.repository.run()[0], 0)
+
+    def test_deprecated_is_only_for_the_readers_of_old_data(self):
+        reader = "agent_os/android/src/com/inceptless/traceweave/LegacyArchiveReader.java"
+        self.assertIn(reader, check_crypto.OLD_DATA)
+        for name, code in [(reader, 0), ("a/Kdf.java", 1)]:
+            with self.subTest(name=name):
+                self.repository.write(name, 'getInstance("PBKDF2WithHmacSHA256")')
+                self.repository.run("--update")
+                self.repository.classify("deprecated")
+                self.assertEqual(self.repository.run()[0], code)
+                (self.repository.root / name).unlink()
+                self.repository.run("--update")
+
+    def test_tests_and_listed_exceptions_may_hold_what_is_refused(self):
+        self.assertEqual(list(check_crypto.EXCEPTIONS), [("scripts/build_native_android.py", "sha-1")])
+        for name in ("node/tests/peer.rs", "scripts/build_native_android.py"):
+            self.repository.write(name, '"--build-id=sha1"')
+        self.repository.run("--update")
+        self.repository.classify("external")
+        self.assertEqual(self.repository.run(), (0, ""))
+
     def test_only_a_test_may_play_a_careless_rust_client(self):
         for name, code in [("node/tests/peer.rs", 0), ("node/src/net.rs", 1)]:
             with self.subTest(name=name):
@@ -199,9 +237,66 @@ class CheckCryptoTests(unittest.TestCase):
         path.write_text(json.dumps(policy))
         self.fails("check_crypto.py does not know what to look for")
 
+    def test_ordinary_spellings_are_found(self):
+        for suffix, algorithm, lines in [
+                (".py", "rsa", ["from cryptography.hazmat.primitives.asymmetric import rsa, padding",
+                                "key = rsa.generate_private_key(65537, 3072)", "key.sign(d, padding.PKCS1v15(), hashes.SHA256())"]),
+                (".py", "unsafe-cipher-mode", ["Fernet(Fernet.generate_key())", "modes.CFB8(iv)", "AES.new(k, AES.MODE_CBC)",
+                                               "openssl('aes-256-cbc')"]),
+                (".py", "ec-other", ["ec.generate_private_key(ec.SECP384R1())", "x448.X448PrivateKey.generate()", "ed448.Ed448PrivateKey"]),
+                (".py", "finite-field-dh", ["dh.generate_parameters(2, 2048)"]),
+                (".py", "dsa", ["dsa.generate_private_key(2048)"]),
+                (".py", "tls", ["import urllib.request", "http.client.HTTPSConnection(host)", "requests.get(url)", "import httpx",
+                                "aiohttp.ClientSession()", "urllib3.PoolManager()"]),
+                (".py", "certificate-check-override", ['run(["curl", "-k", url])']),
+                (".sh", "certificate-check-override", [
+                    "curl -k https://x/", "curl -sk https://x/", "curl -fsSLk https://x/ -o y", "curl --insecure https://x/",
+                    "curl --fail \\\n  -k https://x/", "wget --no-check-certificate https://x/", "git -c http.sslVerify=false clone x"]),
+                (".java", "rsa", ['Signature.getInstance("NONEwithRSA")', 'Signature.getInstance("SHA256withRSA")',
+                                  'Cipher.getInstance("RSA/ECB/OAEPPadding")']),
+                (".java", "md5", ['Signature.getInstance("MD5withRSA")', 'Mac.getInstance("HmacMD5")']),
+                (".java", "sha-1", ['MessageDigest.getInstance("SHA")', 'Mac.getInstance("HmacSHA1")', 'getInstance("SHA1withECDSA")']),
+                (".java", "unsafe-cipher-mode", ['Cipher.getInstance("AES/CFB/NoPadding")', 'Cipher.getInstance("AES/OFB8/NoPadding")',
+                                                 'Cipher.getInstance("AES")', 'Cipher.getInstance("Blowfish")']),
+                (".java", "des-rc4", ['Cipher.getInstance("Blowfish")', 'Cipher.getInstance("RC2/CBC/PKCS5Padding")',
+                                      'Cipher.getInstance("DES/CBC/PKCS5Padding")']),
+                (".java", "ec-other", ['KeyPairGenerator.getInstance("X448")', 'new ECGenParameterSpec("secp521r1")']),
+                (".java", "x25519", ['KeyAgreement.getInstance("XDH")']),
+                (".java", "ed25519", ['KeyPairGenerator.getInstance("EdDSA")']),
+                (".java", "dsa", ['Signature.getInstance("SHA256withDSA")']),
+                (".java", "finite-field-dh", ['KeyPairGenerator.getInstance("DH")']),
+                (".java", "tls", ["(HttpURLConnection) url", "url.openConnection()", "new OkHttpClient()"]),
+                (".js", "rsa", ['{name: "RSASSA-PKCS1-v1_5"}', "{name: 'RSA-OAEP'}"]),
+                (".js", "ec-other", ['{name: "ECDSA", namedCurve: "P-384"}'])]:
+            for line in lines:
+                with self.subTest(line=line):
+                    self.assertIn(algorithm, check_crypto.scan_text(line, suffix))
+
+    def test_neighbours_of_these_spellings_are_not_uses(self):
+        for suffix, line in [
+                (".sh", "curl --fail --silent --proto '=https' --output k https://x/"), (".sh", "curl https://x/ | grep -k y"),
+                (".java", 'Signature.getInstance("ML" + kind);'), (".py", "universal = traversal"), (".py", "from urllib.parse import quote"),
+                (".rs", "let requests = counter.requests.load();")]:
+            with self.subTest(line=line):
+                self.assertEqual(check_crypto.scan_text(line, suffix), {})
+
+    def test_a_comment_sign_in_a_string_hides_nothing(self):
+        weak = 'MessageDigest.getInstance("MD5");'
+        for suffix, text in [
+                (".java", 'String a = "see //"; ' + weak), (".java", 'String a = "see // x"; ' + weak),
+                (".java", 'String a = "say \\" // "; ' + weak), (".java", 'String a = " /* "; ' + weak + ' String b = " */ ";'),
+                (".java", "char q = '\"'; String a = \" // \"; " + weak), (".js", "a = ' // '; md5(x)"), (".js", "a = `\n // `; md5(x)"),
+                (".rs", 'let a = " // "; md5(x)'), (".rs", 'let a = r#"say " // "#; md5(x)'), (".rs", "f::<'a>(b'\"', \" // \"); md5(x)"),
+                (".rs", 'let a = "one\n // two md5";'), (".java", 'a("open); // " + b); ' + weak),
+                (".c", 'puts(" // "); md5_init();'), (".py", 'code = """\n#include <openssl/md5.h>\n"""')]:
+            with self.subTest(text=text):
+                self.assertIn("md5", check_crypto.scan_text(text, suffix))
+
     def test_comments_are_not_uses(self):
         for suffix, text in [(".rs", "// MD5\n/* RC4\n SHA-1 */\nfn main() {} // DES"), (".py", "# md5\n"),
-                             (".java", "/** SHA-1 */")]:
+                             (".java", "/** SHA-1 */"),
+                             (".rs", "fn f<'a>(x: &'a str) {} // MD5 isn't used"), (".js", "a('x'); // don't use md5"),
+                             (".py", 'x = """a"""\n# md5 "quoted"\n'), (".java", 'a("x"); /* MD5 "x" */')]:
             self.assertEqual(check_crypto.scan_text(text, suffix), {})
         self.assertEqual(check_crypto.scan_text('a();\n"http://x"; md5(x); // y', ".js"), {"md5": 2})
 
@@ -212,6 +307,112 @@ class RepositoryInventoryTests(unittest.TestCase):
         with contextlib.redirect_stderr(errors), contextlib.redirect_stdout(io.StringIO()):
             code = check_crypto.main([])
         self.assertEqual(code, 0, errors.getvalue())
+
+
+    def test_reasons_name_documents_that_exist(self):
+        inventory = json.loads((ROOT / check_crypto.INVENTORY).read_text())
+        named = {name for entry in inventory["uses"] + inventory["packages"]
+                 for name in re.findall(r"\b[Ss]ee ([^\s,]+)", entry["reason"])}
+        self.assertTrue(named)
+        self.assertEqual([name for name in sorted(named) if not (ROOT / name).is_file()], [])
+
+
+class WorkflowTests(unittest.TestCase):
+    """A job must not call for something that is not there: nobody sees that before the push."""
+
+    def setUp(self):
+        text = (ROOT / ".github/workflows/agent-os-android.yml").read_text().split("\njobs:\n", 1)[1]
+        parts = re.split(r"(?m)^  ([a-z0-9-]+):\n", text)
+        self.jobs = dict(zip(parts[1::2], parts[2::2]))
+
+    def test_every_job_that_needs_rust_installs_it_first(self):
+        # The last three reach cargo through a Python script.
+        needs = re.compile(r"rustup run |RUSTUP_TOOLCHAIN=|build_sync_library_android\.py|ci_android\.py|-m pytest")
+        checked = 0
+        for name, text in self.jobs.items():
+            use = needs.search(text)
+            if use:
+                checked += 1
+                with self.subTest(job=name):
+                    self.assertIn("rustup toolchain install 1.94.0 ", text[:use.start()])
+        self.assertGreater(checked, 9)
+
+    def test_the_required_sdk_test_gets_its_platform(self):
+        for name, text in self.jobs.items():
+            if "test_native_sdk_dependencies.py::" in text or "ci_android.py" in text:
+                with self.subTest(job=name):
+                    self.assertIn('"platforms;android-35"', text.split("test_native_sdk_dependencies.py::")[0])
+
+    def test_files_test_targets_features_and_binaries_exist(self):
+        for name, text in self.jobs.items():
+            default = re.search(r"(?m)^    defaults:\n      run:\n        working-directory: (\S+)$", text)
+            for step in re.split(r"(?m)^      - ", text)[1:]:
+                step = "\n".join(line for line in step.splitlines() if not line.lstrip().startswith("#"))
+                own = re.search(r"(?m)^        working-directory: (\S+)$", step)
+                folder = own or default
+                folder = ROOT / (folder[1] if folder else ".")
+                moved = re.search(r"\(cd (\S+) &&", step)
+                crate = ROOT / moved[1] if moved else folder
+                with self.subTest(job=name, step=step.splitlines()[0]):
+                    self.assertTrue(folder.is_dir())
+                    for path in re.findall(r"(?<![\w$./\"-])(?:[\w-]+/)*[\w.-]+\.(?:py|sh|toml|txt)\b", step):
+                        self.assertTrue((folder / path).is_file(), path)
+                    cargo = (crate / "Cargo.toml").read_text() if (crate / "Cargo.toml").is_file() else ""
+                    for target in re.findall(r"cargo test[^\n]*", step):
+                        for test in re.findall(r"--test (\w+)", target):
+                            self.assertTrue((crate / "tests" / (test + ".rs")).is_file(), test)
+                    for features in re.findall(r"--features (\S+)", step):
+                        for feature in features.split(","):
+                            self.assertRegex(cargo, rf"(?m)^{re.escape(feature)} = \[")
+                    for binary in re.findall(r"--bin (\S+?)\)?$", step, re.M):
+                        self.assertIn(f'name = "{binary}"', cargo)
+
+
+class DocumentTests(unittest.TestCase):
+    OLD = re.compile(r"\bnoise\s*(?:xx|/|握手|会话|handshake)|libp2p|ed25519|\bTWX\d|\bTWPN\d|\bTWPH[123]|\bTRPT/1|pbkdf2", re.I)
+    # Records of a day. They say what was true then and are not changed.
+    DATED = re.compile(r"^proof_|^tcv-|_acceptance\.md$|audit|^release_notes_|^agent_os_(?:milestones|next_stage|development_plan)"
+                       r"|^(?:pc3_task_continuity|conflict_model|optimization_round)_")
+
+    # They describe replaced keys and signatures without one of the names above.
+    ALSO = {"device_key_rotation_plan_2026-11-14.md", "pin_file_signing_plan_2026-11-14.md", "proof1_cross_device_plan.md"}
+    # Written for the current design; they name the old one only to say what became of it.
+    CURRENT = {"adr_crypto_agility_2026-12-26.md", "remaining_work_runbook.md"}
+
+    def test_a_design_with_old_cryptography_points_to_the_current_one(self):
+        folder, checked = ROOT / "docs", 0
+        for path in [*folder.glob("*.md"), *folder.glob("aosp/*.md"), *folder.glob("protocol/*.md")]:
+            text = path.read_text(errors="replace")
+            old = path.name in self.ALSO or not self.DATED.search(path.name) and self.OLD.search(text)
+            if old and path.name not in self.CURRENT:
+                checked += 1
+                with self.subTest(path=path.name):
+                    start = text[:text.find("\n## ")] if "\n## " in text else text
+                    self.assertIn("security/CRYPTO-ARCHITECTURE.md", start)
+        self.assertGreater(checked, 20)
+
+    def test_the_auditor_gets_the_current_documents(self):
+        text = (ROOT / "docs/remaining_work_runbook.md").read_text().split("## E3 ", 1)[1].split("\n## ", 1)[0]
+        current, history = text.split("- 仅作历史参考", 1)
+        for name in ("THREAT-MODEL.md", "CRYPTO-ARCHITECTURE.md", "CRYPTO-POLICY.md", "KEY-LIFECYCLE.md"):
+            self.assertIn("../security/" + name, current)
+        for name in ("security_threat_model.md", "sync_protocol_design.md"):
+            self.assertNotIn(name, current)
+            self.assertIn(name, history)
+
+    def test_the_archive_format_in_the_readme_is_the_one_in_the_code(self):
+        text = (ROOT / "agent_os/README.md").read_text()
+        source = ROOT / "agent_os/android/src/com/inceptless/traceweave"
+
+        def constant(name, file):
+            return re.search(rf"\b{name} = (\d+);", (source / file).read_text())[1]
+        current, old = text.split("### Older archives", 1)
+        schema = constant("SCHEMA_VERSION", "MemoryArchive.java")
+        self.assertIn(f"## Archive: envelope `TAOS{constant('CURRENT', 'ArchiveContainer.java')}`, data schema {schema}\n", current)
+        self.assertIn(f"`schemaVersion: {schema}`", current)
+        self.assertIn(f"schema **{constant('DATABASE_VERSION', 'AgentStore.java')}**", current)
+        self.assertNotIn("PBKDF2", current)
+        self.assertIn("PBKDF2", old)
 
 
 if __name__ == "__main__":

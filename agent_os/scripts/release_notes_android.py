@@ -66,7 +66,8 @@ def main():
         "",
         "> **开发密钥侧载 / Development-key side load**：本包由开发用签名密钥"
         f"（SHA-256 `{signer}`）签名，属于侧载分发，**不是**生产签名或应用商店签名。"
-        "安装前请用同版本 `SHA256SUMS` 校验 APK。",
+        "首次安装前必须用 `apksigner verify --print-certs` 核对上面的指纹，并与仓库 README 中的指纹比对；"
+        "`SHA256SUMS` 与 APK 在同一页面，只能发现下载损坏，不能证明来源。",
     ]
     pathlib.Path(args.output).write_text("\n".join(notes) + "\n")
     print(f"release notes written to {args.output}")

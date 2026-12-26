@@ -138,6 +138,15 @@ binding context `traceweave/sync/2`. The dialer sends no record before it has ve
 Freshness comes from the channel, so there are no timestamps, nonces or challenges in messages.
 A peer that presents any other version is refused; there is no version negotiation.
 
+A listener checks the pairing and the stored public key in the same database transaction that
+merges the request and builds the answer. A dialer checks them again after connecting, before it
+signs its proof. A device that was removed meanwhile gets nothing, and nothing from it is stored.
+
+One session carries one request and one answer of the phone app, each at most 500 records and
+1 MiB. Each side checks its own records before it connects or listens. If the answer would be too
+large, the merge is undone. Received records must follow the rules of the memory archive; one
+invalid record refuses the whole batch.
+
 ### 6.1 Pairing 2
 
 Same channel with a policy that accepts any device key, and binding context `traceweave/pair/2`.
@@ -205,9 +214,23 @@ Details of this boundary:
 - No unkeyed hash of plaintext is stored. Where a lookup needs one, use HMAC with a Keystore key.
 - Memory archives are envelopes (`SEALED_ARCHIVE`, context `TAOS4`). Older archives are read only
   after an explicit confirmation, and their import is marked as legacy.
+- A new archive is opened again before the app reports success. Damaged or invalid records are left
+  out; their number is in the archive (root field `omittedRecords`), in the audit trail and on
+  screen. If the audit trail does not verify, the archive carries only its newest part that does.
 - The audit chain is anchored with a Keystore HMAC over (length, head, monotonic counter) in the
-  same transaction as the entry. A missing or older anchor is a failure, not a new start.
-- Logs and diagnostics contain no memory text, queries, prompts, keys or codes.
+  same transaction as the entry. A missing or older anchor is a failure, not a new start. New rows
+  use digest version 3, which also covers the origin of the row (this device or an archive). Rows
+  of versions 1 and 2 are still checked, but their origin proves nothing. Unknown versions are
+  refused.
+- Audit events name a cloud request or a document only by an HMAC with the Keystore content key and
+  the label `traceweave/phone/audit-content/v1`. Events written before this change keep their plain
+  SHA-256.
+- If the old storage key is not found while sealed rows exist, the storage upgrade stops, keeps the
+  old database and tries again at the next start. It continues without the key only after the user
+  confirmed the loss, and the audit trail records that. An old database whose audit rows had no
+  anchors is recorded as unverified.
+- Logs and diagnostics contain no memory text, queries, prompts, keys, codes or device ids;
+  diagnostics carry known event names only and no imported events.
 
 ## 8. Owner approvals (Edge)
 
@@ -253,6 +276,7 @@ for a retired format say nothing about its successor.
 | Pull protocol | TRPT 1 | TRPT 2 | nobody |
 | Phone sync | libp2p with Noise, `TWX3`, `TFB1` | sync protocol 2 | nobody; phones pair again |
 | Pairing | six-digit code | pairing 2 | nobody |
+| Phone audit row | digest versions 1 and 2 | digest version 3 | the app and archive import: checked, origin not covered |
 | Memory archive | `TAOS` 1 to 3 | `TAOS4` | the app and `import-archive`, after a confirmation |
 | Edge backup | `TFEDGE01` | `TFEDGE02` | `migrate` and an explicit option |
 | Owner approvals | ECDSA only | revision 2, hybrid | nobody |

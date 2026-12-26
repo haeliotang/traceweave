@@ -1,5 +1,8 @@
 # 跨设备同步协议设计（C1 草稿）
 
+> **密码学部分已被取代（2026-12-27）。** 本文关于 Noise、Ed25519 PeerId、通道绑定与 TWX2/TWX3 信封的内容是历史记录。现行设计见
+> [security/CRYPTO-ARCHITECTURE.md](../security/CRYPTO-ARCHITECTURE.md) 第 6 节。对旧设计的评审、测试与签署不适用于新设计。
+
 状态：**已批准（2026-10-30），C2 已实现传输骨架**。本文件定义 Agent OS 记忆与任务跨设备同步的身份、配对、传输、合并、删除、回执与恢复语义，是 C2–C6 的实现依据。评审通过前不写生产同步代码。
 
 关联：[里程碑](agent_os_milestones_2026-10-30.md)、[后续开发记录](agent_os_next_stage_2026-10-27.md)、[记忆与工作流边界](agent_os_context_memory_workflows.md)。

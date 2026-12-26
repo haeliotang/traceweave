@@ -1,22 +1,54 @@
 # 发布操作手册（从提交到候选包）
 
-本手册的每条命令都在 2026-10-31 的设备与构建链上实跑过；失败处理来自真实踩坑。
+本手册的命令最初于 2026-10-31 在设备与构建链上实跑过；失败处理来自真实踩坑。2026-12-27 按现在的脚本改写了第 0、1、1.5 与
+3.5 节（同步库来源、发布清单签名、口令读取），**改写后的整条流程还没有用真实签名密钥跑过**。
 
 ## 0. 前置
 
 | 项 | 值 |
 |---|---|
 | Android SDK | `~/Library/Android/sdk`（platforms/android-35、build-tools/35.0.0） |
-| 签名密钥 | `agent_os/build/agent-os-rotation-20261025.p12`，别名 `agent-os-rotation-20261025` |
-| 口令 | 存在 Keychain：`security find-generic-password -s com.inceptless.traceweave.agentos.signing -a agent-os-rotation-20261025 -w` |
+| 签名密钥 | `agent_os/build/agent-os-rotation-20261025.p12`，别名 `agent-os-rotation-20261025`。2026-12 的审查在这个路径没有找到文件，先确认它的实际位置 |
+| 口令 | 存在登录 Keychain，account 为 `agent-os-rotation-20261025`；service 名称**需要先核对**，见下文 |
 | 期望签名指纹 | `9effee32f57b35c256529e97cd8db435813e84025d48601c00770b6adf95a6db` |
 | 模型运行库 | `agent_os/build/model-runtime-production-probe/libtraceweave_local_model.so` |
-| 同步运行库 | `agent_os/sync/target/aarch64-linux-android/release/libtraceweave_sync.so` |
+| 同步运行库 | `agent_os/build/sync-runtime/libtraceweave_sync.so`，旁边必须有 `sync_library_build.json`；由 `build_sync_library_android.py` 生成 |
+| 发布清单密钥 | 离线介质上的加密私钥；公钥固定在 `security/release-key.pub`（见[发布流程](agent_os_release_process.md)，尚未创建） |
+
+### 先核对 Keychain 的 service 名称
+
+两份文档写过不同的名称：本手册是 `com.inceptless.traceweave.agentos.signing`，`agent_os/README.md` 是
+`com.inceptless.traceform.agentos.signing`。哪一个正确没有核对过。下面的命令只显示条目属性，不显示口令；能找到条目的那个才是对的：
+
+```bash
+security find-generic-password -s com.inceptless.traceweave.agentos.signing -a agent-os-rotation-20261025
+security find-generic-password -s com.inceptless.traceform.agentos.signing -a agent-os-rotation-20261025
+```
+
+核对后设置变量，并把两份文档改成同一个名称：
+
+```bash
+SIGNING_SERVICE=<核对过的名称>
+```
+
+后面的命令都放在括号里并带 `set -eu`：查不到口令时立即停止，不会带着空口令继续构建。
 
 ## 1. 一条命令跑完检查
 
+先构建同步库。直接用 cargo 编译的 `.so` 没有来源报告，preflight 会停在 `native_provenance`：
+
 ```bash
-PW=$(security find-generic-password -s com.inceptless.traceweave.agentos.signing -a agent-os-rotation-20261025 -w)
+python3 agent_os/scripts/build_sync_library_android.py \
+  --ndk "$HOME/Library/Android/sdk/ndk/26.3.11579264" --output-dir agent_os/build/sync-runtime
+```
+
+然后预检：
+
+```bash
+(
+set -eu
+PW="$(security find-generic-password -s "$SIGNING_SERVICE" -a agent-os-rotation-20261025 -w)"
+test -n "$PW"
 AGENT_OS_KEYSTORE_PASSWORD="$PW" python3 agent_os/scripts/release_preflight_android.py \
   --android-jar "$HOME/Library/Android/sdk/platforms/android-35/android.jar" \
   --build-tools "$HOME/Library/Android/sdk/build-tools/35.0.0" \
@@ -24,17 +56,31 @@ AGENT_OS_KEYSTORE_PASSWORD="$PW" python3 agent_os/scripts/release_preflight_andr
   --key-alias agent-os-rotation-20261025 \
   --expected-signer 9effee32f57b35c256529e97cd8db435813e84025d48601c00770b6adf95a6db \
   --model-runtime agent_os/build/model-runtime-production-probe/libtraceweave_local_model.so \
-  --sync-runtime agent_os/sync/target/aarch64-linux-android/release/libtraceweave_sync.so \
+  --sync-runtime agent_os/build/sync-runtime/libtraceweave_sync.so \
   --previous-apk <上一版同签名 APK> \
-  --output-dir agent_os/build/preflight-$(date +%Y%m%d)
+  --output-dir agent_os/build/preflight-<version>
+)
 ```
 
 产物：`agent-os.apk`、`build_report.json`、`release_verification.json`、`release_notes.md`、`preflight.json`。
+
+## 1.5 打包、签名、核对
+
+```bash
+python3 agent_os/scripts/package_release_android.py \
+  --preflight-dir agent_os/build/preflight-<version> \
+  --output-dir agent_os/build/release-<version> --version <version> --changes-from <上一个 tag> \
+  --sign-key <离线介质>/traceweave-release.key
+```
+
+不给 `--sign-key` 时脚本以 `NOT SIGNED` 退出。`--allow-unsigned` 只在[发布流程](agent_os_release_process.md)列出的情况下可用。
+发布与发布后的核对也在那份文档里。
 
 ## 2. 逐项含义
 
 | 步骤 | 失败意味着什么 |
 |---|---|
+| native_provenance | 原生库旁边没有构建报告，或报告与当前源码、工具链不符；重新运行对应的构建脚本 |
 | build | 代码或资源编译失败；看 stderr 尾部的 javac 错误 |
 | verify | 签名/包内容/运行库/版本不符；**不要**用这个包发布 |
 | host_tests | 逻辑回归；`AGENT_OS_BUILD_REPORT` 指向本次构建报告 |
@@ -61,11 +107,15 @@ PY
 ## 3.5 改文案或界面后必须跑一次设备回归
 
 ```bash
-PW=$(security find-generic-password -s com.inceptless.traceweave.agentos.signing -a agent-os-rotation-20261025 -w)
+(
+set -eu
+PW="$(security find-generic-password -s "$SIGNING_SERVICE" -a agent-os-rotation-20261025 -w)"
+test -n "$PW"
 AGENT_OS_KEYSTORE_PASSWORD="$PW" python3 agent_os/scripts/device_regression_android.py \
   --serial <serial> --android-jar ... --build-tools ... \
   --keystore agent_os/build/agent-os-rotation-20261025.p12 --key-alias agent-os-rotation-20261025 \
-  --sync-runtime agent_os/sync/target/aarch64-linux-android/release/libtraceweave_sync.so
+  --sync-runtime agent_os/build/sync-runtime/libtraceweave_sync.so
+)
 ```
 
 它会用 `manifest-documents.xml` 构建、安装、再跑 `RUN_SUITE` / `TASK_CENTER` / `RUN_DOCUMENTS`，结果写入 `device_regression.json`。
@@ -88,7 +138,7 @@ AGENT_OS_KEYSTORE_PASSWORD="$PW" python3 agent_os/scripts/device_regression_andr
 
 ```bash
 adb -s <serial> install -r agent_os/build/preflight-<date>/agent-os.apk
-adb -s <serial> shell am start -n org.traceweave.agentos/org.traceweave.agentos.MainActivity
+adb -s <serial> shell am start -n com.inceptless.traceweave/com.inceptless.traceweave.MainActivity
 ```
 
 最小自动化冒烟：

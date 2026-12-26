@@ -5,6 +5,11 @@ SPDX-License-Identifier: Apache-2.0
 
 # Portable Substrate status (2026-11-14, updated 2026-12-24)
 
+> **Cryptography replaced (2026-12-27).** What this document says about P-256 keys, `TWPN` and
+> `TWPH1` to `TWPH3` formats and TRPT/1 is history. The current design is in
+> [security/CRYPTO-ARCHITECTURE.md](../security/CRYPTO-ARCHITECTURE.md), sections 3 to 5. Reviews,
+> tests and sign-offs of the old design do not carry over to the new one.
+
 This page records what the device-independent core actually does today, with the tests and scripts
 that demonstrate it. Track A (0.1.5) remains frozen and `BLOCKED_BY_HARDWARE`; every claim below is
 Track B, host-side research.

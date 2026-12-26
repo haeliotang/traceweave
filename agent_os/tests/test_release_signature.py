@@ -11,6 +11,8 @@ import hashlib
 import json
 import os
 import pathlib
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -54,11 +56,11 @@ class Release:
         path = self.preflight / name
         path.write_text(json.dumps({**json.loads(path.read_text()), **values}))
 
-    def package(self, *extra, version="1.2.3", passphrase=PASSPHRASE):
+    def package(self, *extra, version="1.2.3", passphrase=PASSPHRASE, env=None):
         return subprocess.run([sys.executable, str(SCRIPTS / "package_release_android.py"), "--preflight-dir",
                                str(self.preflight), "--output-dir", str(self.out), "--version", version,
                                "--public-key", str(self.public), *map(str, extra)],
-                              input=passphrase, capture_output=True, text=True)
+                              input=passphrase, capture_output=True, text=True, env={**os.environ, **(env or {})})
 
 
 class PackagingTests(unittest.TestCase):
@@ -106,6 +108,31 @@ class PackagingTests(unittest.TestCase):
                 path.write_text(before)
         (self.release.preflight / "agent-os.apk").write_bytes(b"rebuilt afterwards")
         refused("not the one recorded")
+
+    def test_the_change_list_comes_from_git_and_no_placeholder_is_published(self):
+        repository = self.release.folder / "repository"
+        env = {"GIT_DIR": str(repository / ".git"), "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+
+        def git(*arguments):
+            return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *arguments],
+                                  env={**os.environ, **env}, check=True, capture_output=True, text=True).stdout.strip()
+        git("init", "-q", str(repository))
+        commits = []
+        for subject in ("first", "second change", "third change", "after the build"):
+            git("commit", "-q", "--allow-empty", "-m", subject)
+            commits.append(git("rev-parse", "HEAD"))
+        for name in ("preflight.json", "build_report.json"):
+            self.release.update(name, git_commit=commits[2])
+        (self.release.preflight / "release_notes.md").write_text("## 变更\n\n- （未填写）\n")
+        for extra in ((), ("--changes-from", "no-such-tag"), ("--changes-from", commits[2])):
+            with self.subTest(extra=extra):
+                result = self.release.package("--allow-unsigned", *extra, env=env)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("--changes-from", result.stderr)
+                self.assertFalse(self.release.out.exists())
+        result = self.release.package("--allow-unsigned", "--changes-from", commits[0], env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.release.out / "RELEASE_NOTES.md").read_text(), "## 变更\n\n- third change\n- second change\n")
 
     def test_signing_needs_the_tool_and_a_pinned_key(self):
         missing = self.release.folder / "missing"
@@ -175,6 +202,97 @@ class SignedReleaseTests(unittest.TestCase):
         result = release.package("--sign-key", release.folder / "k2", "--allow-unsigned")
         self.assertEqual(result.returncode, 1, "a signature by a key that is not pinned is refused")
         self.assertFalse(json.loads(result.stdout.splitlines()[-1])["ok"])
+
+
+def commands(name):
+    """The commands in the shell blocks of a document, with continued lines joined."""
+    blocks = re.findall(r"(?ms)^ *```(?:bash|sh)\n(.*?)^ *```", (ROOT / name).read_text())
+    return [line for block in blocks for line in block.replace("\\\n", " ").splitlines()]
+
+
+class DocumentedStepsTests(unittest.TestCase):
+    PROCESS, RUNBOOK = "docs/agent_os_release_process.md", "docs/release_runbook_2026-10-31.md"
+    CUSTODY = "docs/signing_custody_checklist.md"
+    DOCUMENTS = (PROCESS, RUNBOOK, CUSTODY, "docs/sync_android_build.md", "docs/local_device_archives.md")
+
+    def test_documented_options_exist(self):
+        checked = 0
+        for name in self.DOCUMENTS:
+            for line in commands(name):
+                script = re.search(r"python3 ((?:agent_os/)?scripts/\w+\.py)", line)
+                if not script:
+                    continue
+                source = (ROOT / script[1]).read_text()
+                if "release_signature.add_arguments(" in source:
+                    source += (SCRIPTS / "release_signature.py").read_text()
+                for option in re.findall(r"\s(--[a-z-]+)", line[script.end():]):
+                    checked += 1
+                    with self.subTest(document=name, script=script[1], option=option):
+                        self.assertRegex(source, rf"['\"]{option}['\"]")
+        self.assertGreater(checked, 40)
+
+    def test_the_signing_tool_is_called_as_it_expects(self):
+        usage = (ROOT / "agent_os/crypto/src/bin/release_sign.rs").read_text().split('const USAGE: &str = "', 1)[1].split('";', 1)[0]
+        calls = [re.search(r'RELEASE_SIGN" (\w+) (.*)', line) for line in commands(self.PROCESS)]
+        calls = {call[1]: re.findall(r"--[a-z]+", call[2].split("$(", 1)[0]) for call in calls if call}
+        self.assertEqual(set(calls), {"keygen", "verify"})
+        for command, options in calls.items():
+            expected = re.search(rf"traceweave-release-sign {command} +(.*)", usage)[1]
+            self.assertEqual(options, re.findall(r"--[a-z]+", expected))
+
+    def test_a_release_is_signed_and_its_libraries_have_a_build_report(self):
+        for name in (self.PROCESS, self.RUNBOOK):
+            lines = commands(name)
+            self.assertTrue(any("build_sync_library_android.py" in line for line in lines))
+            packaging = [line for line in lines if "package_release_android.py" in line]
+            self.assertTrue(packaging)
+            for line in packaging:
+                self.assertIn("--sign-key", line)
+            self.assertNotIn("--allow-unsigned", "\n".join(lines))
+        for name in (self.PROCESS, self.RUNBOOK, "docs/sync_android_build.md"):
+            self.assertNotIn("target/aarch64-linux-android/release", (ROOT / name).read_text())
+        self.assertIn("## 什么时候可以用 `--allow-unsigned`", (ROOT / self.PROCESS).read_text())
+
+    def test_the_old_container_is_named_in_the_drill(self):
+        drill = next(line for line in commands(self.CUSTODY) if "recover_signing_archive.py" in line)
+        self.assertIn("--legacy-container", drill)
+        self.assertTrue(any("edge_encrypted_archive.py migrate" in line for line in commands(self.CUSTODY)))
+
+    def test_a_failed_password_lookup_stops_the_documented_commands(self):
+        blocks = re.findall(r"(?ms)^```bash\n(\(\n.*?^\))\n```", (ROOT / self.RUNBOOK).read_text())
+        self.assertEqual(len(blocks), 2)
+        self.assertEqual((ROOT / self.RUNBOOK).read_text().count("find-generic-password"), 4, "every lookup is in such a block, or shows no secret")
+        with tempfile.TemporaryDirectory() as folder:
+            tools = pathlib.Path(folder)
+            (tools / "python3").write_text('#!/bin/sh\nprintf "ran with %s" "$AGENT_OS_KEYSTORE_PASSWORD"\n')
+            (tools / "python3").chmod(0o755)
+            for block in blocks:
+                script = re.sub(r"<[^<>\n]+>|\.\.\.", "x", block)
+                for body, expected in [("exit 44", ""), ("exit 0", ""), ("echo secret", "ran with secret")]:
+                    (tools / "security").write_text("#!/bin/sh\n" + body + "\n")
+                    (tools / "security").chmod(0o755)
+                    for shell in filter(shutil.which, ("bash", "zsh")):
+                        with self.subTest(shell=shell, body=body):
+                            result = subprocess.run([shutil.which(shell), "-c", script], capture_output=True, text=True,
+                                                    env={"PATH": f"{tools}:/usr/bin:/bin", "HOME": folder, "SIGNING_SERVICE": "s"})
+                            self.assertEqual(result.stdout, expected)
+                            self.assertEqual(result.returncode == 0, bool(expected))
+
+    def test_users_are_told_to_compare_the_certificate_before_they_install(self):
+        signer = "9effee32f57b35c256529e97cd8db435813e84025d48601c00770b6adf95a6db"
+        for name, required, unsigned in [("README.md", "This step is required", "no signed release manifest"),
+                                         ("README.zh-CN.md", "首次安装前必须核对签名证书", "没有签名的发布清单")]:
+            with self.subTest(name=name):
+                before = (ROOT / name).read_text().split("adb install", 1)[0]
+                for text in (required, unsigned, "apksigner verify --print-certs", signer):
+                    self.assertIn(text, before)
+        self.assertIn("apksigner verify --print-certs", (SCRIPTS / "release_notes_android.py").read_text())
+
+    def test_the_archive_guide_names_the_passphrase_and_the_way_back(self):
+        text = (ROOT / "docs/local_device_archives.md").read_text()
+        for word in ("passphrase", ".edgea", "--decrypt", "stay unencrypted"):
+            self.assertIn(word, text)
+        self.assertNotIn("<archive-id>.tar.gz", text)
 
 
 if __name__ == "__main__":
