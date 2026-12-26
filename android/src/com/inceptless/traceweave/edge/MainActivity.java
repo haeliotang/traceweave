@@ -344,8 +344,8 @@ public final class MainActivity extends Activity {
                 verificationReceipt("warm_migration_test.json", report);
             } catch (Exception error) { verificationFailure("warm_migration_test.json", error); }
         }
-        if (intent.getBooleanExtra("stop", false)) stopCollection();
-        if (intent.getBooleanExtra("start", false)) startCollection();
+        if (debuggable() && intent.getBooleanExtra("stop", false)) stopCollection();
+        if (debuggable() && intent.getBooleanExtra("start", false)) startCollection();
         if (intent.getBooleanExtra("verifyForecastSdk", false)
             && (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             ServiceConnection connection = new ServiceConnection() {
@@ -447,7 +447,8 @@ public final class MainActivity extends Activity {
             bindService(new Intent(this, EdgeService.class), connection, BIND_AUTO_CREATE);
         }
     }
-    // This activity is exported: another app may send any extra, so fixtures need a debug build.
+    // This activity is exported: another app may send any extra, so every extra needs a debug build.
+    // Collection in a release build starts and stops only with the buttons.
     private boolean debuggable() {
         return (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
     }

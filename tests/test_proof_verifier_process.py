@@ -62,7 +62,7 @@ public final class ProofProcessTest {
         } finally { Thread.interrupted(); cancel.join(); }
     }
 }''')
-            sources = ['ProofVerifier', 'PrivateAlignmentOutput', 'PrivateParticipant', 'OwnerAuthentication', 'ApprovedPrivateAlignment', 'AlignmentQueryLease']
+            sources = ['ProofVerifier', 'PrivateAlignmentOutput', 'PrivateParticipant', 'OwnerAuthentication', 'ApprovedPrivateAlignment', 'AlignmentQueryLease', 'ComputationSessions']
             subprocess.run(['javac', '--release', '8', '-d', directory,
                 *(str(root / f'android/src/com/inceptless/traceweave/edge/{name}.java') for name in sources),
                 str(JAVA_SOURCE), *(str(base / name) for name in ['Context.java', 'ApplicationInfo.java', 'JSONObject.java']), str(harness)],

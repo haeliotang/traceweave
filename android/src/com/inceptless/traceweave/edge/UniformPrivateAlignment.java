@@ -14,8 +14,9 @@ public final class UniformPrivateAlignment {
 
     // The pinned circuit is the accepted six-bit search with exact final loss.
     // Command paths, TLS peers and the complete public statement remain trusted app inputs.
-    public static String run(Context context, String[] command, File circuit,
-                             String privateBits, byte[] publicInputs) throws Exception {
+    // Not public: it checks no approval and spends no session. Only fixtures use it.
+    static String run(Context context, String[] command, File circuit,
+                      String privateBits, byte[] publicInputs) throws Exception {
         Runnable checkResources = admit(context, privateBits);
         return PrivateParticipant.runPinnedCircuit(command, circuit, context.getCacheDir(), CIRCUIT_DIGEST,
             privateBits, publicInputs, 128L * 1024 * 1024, checkResources);

@@ -11,8 +11,8 @@ import java.nio.file.Files;
 import org.json.JSONObject;
 
 /**
- * Synthetic interrupted reservation; no MPC child, score or private model. The host uploads the
- * signed request: the app cannot sign an approval, not even for itself.
+ * Synthetic interrupted reservation; no MPC child, score or private model. The host makes, signs and
+ * uploads the request (scripts/verify_computation_restart_usb.py): the app cannot sign an approval.
  */
 public final class SyntheticComputationRestartReceiver extends BroadcastReceiver {
     private static final String PIN = "ba00463c74f7899a069305ab7edf8041234dea76ae6fb5a430182191c924dca2";

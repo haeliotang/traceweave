@@ -53,7 +53,8 @@ public final class ComputationApprovalTest {
         reject(root,pin,new byte[][]{owners[0],new byte[70000]},"too large");
         java.security.KeyPairGenerator old = java.security.KeyPairGenerator.getInstance("EC");old.initialize(256);
         java.security.KeyPair classical = old.generateKeyPair();
-        reject(root,pin,new byte[][]{classical.getPublic().getEncoded(),owners[1]},"");
+        // Its first two bytes (DER) are read as a suite number, which nobody has assigned.
+        reject(root,pin,new byte[][]{classical.getPublic().getEncoded(),owners[1]},"unknown cryptographic suite 0x3059");
         reject(root,"b"+pin.substring(1),owners,"signature rejected");reject(root,"x",owners,"pin required");
         reject(root,null,owners,"pin required");
 

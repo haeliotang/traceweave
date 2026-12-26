@@ -137,6 +137,13 @@ successfully, and temporary network permission was revoked. Receipt:
 debug Activity-exit path, not arbitrary process death, background restrictions
 or separate-owner production lifecycle behavior.
 
+> Changed on 2026-12-27: `PrivateParticipant`, `ApprovedPrivateAlignment` and
+> `UniformPrivateAlignment.run` are no longer public. An app starts a computation with
+> `ProofVerifier.computeAndVerify` or `UniformPrivateAlignment.computeApproved`. Both write the
+> session to `computation_sessions.bin` before the participant starts and never release it. The
+> descriptions and receipts below are from before this change. `build_native_lifecycle_probe.py`
+> now needs `--ndk-root`, and `verify_computation_restart_usb.py` runs the restart check.
+
 `PrivateParticipant.runPinnedCircuit` copies a caller-supplied public circuit
 to a unique app-private cache file, with a 64MiB size limit, and checks SHA-256
 against caller-trusted configuration before starting the participant. It

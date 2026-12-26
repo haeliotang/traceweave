@@ -19,6 +19,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import edge_encrypted_archive as eea  # noqa: E402
 import recover_signing_archive as drill  # noqa: E402
+import signing_custody_card as card  # noqa: E402
 
 KEY = bytes(range(32))
 
@@ -84,6 +85,49 @@ class RecoverSigningArchiveTests(unittest.TestCase):
                 drill.read_plaintext(archive, KEY)
             self.assertEqual(drill.read_plaintext(archive, KEY, legacy=True)[0], b'{"a":"b"}')
 
+    def run_command(self, archive, *options, key=KEY):
+        """The command line up to the archive. Returns the message, and whether a key was asked for."""
+        argv = ["drill", "--archive", str(archive), "--keychain-account", "synthetic", "--output",
+                str(archive.parent / "receipt.json"), *options]
+        with mock.patch.object(drill, "read_archive_key", return_value=key) as asked, \
+                mock.patch.object(sys, "argv", argv), self.assertRaises(SystemExit) as stopped:
+            drill.main()
+        self.assertFalse((archive.parent / "receipt.json").exists())
+        return str(stopped.exception.code), asked.called
+
+    def test_the_command_names_the_option_for_the_container(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive = pathlib.Path(directory) / "backup.edgea"
+            apk = pathlib.Path(directory) / "unsigned.apk"
+            apk.write_bytes(b"synthetic")
+            drill_options = ["--unsigned-apk", str(apk), "--expect", "one=" + "a" * 64]
+            for options in (["--inspect"], drill_options):
+                with self.subTest(options=options[0]):
+                    archive.write_bytes(b"TFEDGE01" + bytes(64))
+                    message, asked = self.run_command(archive, *options)
+                    self.assertIn("with --legacy-container", message)
+                    self.assertFalse(asked)
+                    write_archive(archive, b"{}")
+                    message, asked = self.run_command(archive, "--legacy-container", *options)
+                    self.assertIn("without --legacy-container", message)
+                    self.assertFalse(asked)
+
+    def test_the_command_says_why_an_archive_cannot_be_read(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive = pathlib.Path(directory) / "backup.edgea"
+            apk = pathlib.Path(directory) / "unsigned.apk"
+            apk.write_bytes(b"synthetic")
+            for options in (["--inspect"], ["--unsigned-apk", str(apk), "--expect", "one=" + "a" * 64]):
+                with self.subTest(options=options[0]):
+                    write_archive(archive, b"{}")
+                    self.assertIn("Wrong archive key", self.run_command(archive, *options, key=bytes(32))[0])
+                    data = bytearray(archive.read_bytes())
+                    data[-1] ^= 1
+                    archive.write_bytes(data)
+                    self.assertIn("damaged", self.run_command(archive, *options)[0])
+                    archive.write_bytes(b"unknown!" + bytes(64))
+                    self.assertIn("Unsupported archive format", self.run_command(archive, *options)[0])
+
     def test_an_archive_for_another_purpose_is_refused(self):
         with tempfile.TemporaryDirectory() as directory:
             archive = pathlib.Path(directory) / "backup.edgea"
@@ -142,6 +186,37 @@ class EvaluationTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(SystemExit):
                 drill.parse_expected(bad)
         self.assertEqual(drill.parse_expected(["one=" + ":".join(["AA"] * 32)]), {"one": self.A})
+
+
+class CardTests(unittest.TestCase):
+    """The card and the drill have to agree on the key."""
+
+    def text(self, container, *options):
+        with tempfile.TemporaryDirectory() as directory:
+            archive, output = pathlib.Path(directory) / "backup.edgea", pathlib.Path(directory) / "card.md"
+            archive.write_bytes(container + bytes(64))
+            subprocess.run([sys.executable, str(ROOT / "scripts/signing_custody_card.py"), "--archive", str(archive),
+                            "--keychain-account", "account-123", "--output", str(output), *options],
+                           check=True, capture_output=True)
+            return output.read_text()
+
+    def test_a_named_service_is_the_only_one_on_the_card(self):
+        for container in (b"TFEDGE01", b"TFEDGE02"):
+            with self.subTest(container=container):
+                text = self.text(container, "--keychain-service", "org.example.new-key")
+                self.assertIn("  --keychain-service org.example.new-key \\\n", text)
+                self.assertIn("| archive key | `org.example.new-key` | `account-123` |", text)
+                self.assertNotIn("com.inceptless.traceform.edge.archive", text)
+                self.assertNotIn("both entries", text)
+
+    def test_without_a_name_the_drill_reads_the_first_entry(self):
+        default = "  --keychain-service com.inceptless.traceform.edge.archive \\\n"
+        old, new = self.text(b"TFEDGE01"), self.text(b"TFEDGE02")
+        self.assertIn(default, old)
+        self.assertIn("com.inceptless.traceform.edge.archive.recovery", old)
+        # The recovery entry holds the key of the archive from before the migration.
+        self.assertIn(default, new)
+        self.assertNotIn("com.inceptless.traceform.edge.archive.recovery", new)
 
 
 class DrillRunTests(unittest.TestCase):

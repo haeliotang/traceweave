@@ -2,7 +2,9 @@
 
 Scope: Traceweave node, phone app, phone sync, Edge approvals, releases. It replaces the
 cryptographic parts of `docs/security_threat_model.md` and
-`docs/transport_threat_model_2026-11-14.md`, which stay as history.
+`docs/transport_threat_model_2026-11-14.md`, which stay as history. Older design documents under
+`docs/` carry a note that names the section of `CRYPTO-ARCHITECTURE.md` that replaces them; their
+reviews and sign-offs do not carry over.
 
 ## What is protected
 

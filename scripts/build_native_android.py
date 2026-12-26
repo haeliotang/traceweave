@@ -15,6 +15,7 @@ import re
 import secrets
 import subprocess
 import sys
+import tempfile
 import zipfile
 
 
@@ -57,8 +58,7 @@ def build_crypto_library(root, ndk_root, destination):
 
 def build_sdk_jar(classes, destination, android_jar):
     exports = ('NativeCore', 'ModelEngine', 'CanonicalClient', 'ProofVerifier',
-               'OwnerAuthentication', 'PrivateAlignmentOutput', 'PrivateParticipant',
-               'ApprovedPrivateAlignment', 'UniformPrivateAlignment', 'AlignmentQueryLease',
+               'OwnerAuthentication', 'PrivateAlignmentOutput', 'UniformPrivateAlignment', 'AlignmentQueryLease',
                'PeriodicTransitionKernel', 'FittedPeriodicSpectrum')
     analysis = subprocess.run(['jdeps', '-verbose:class', '-filter:none', '--class-path',
                                str(android_jar), str(classes)], check=True, capture_output=True, text=True)
@@ -83,21 +83,30 @@ def build_sdk_jar(classes, destination, android_jar):
     return sorted(retained)
 
 
-def prepare_signing_key(build, supplied):
+def prepare_signing_key(build, supplied, variable=None):
+    """Return the key store to sign with. `variable` names the environment variable with its password."""
     if supplied is not None:
         if not supplied.is_file():
             raise FileNotFoundError('Explicit signing key must already exist: ' + str(supplied))
         return supplied
     key = build / "development.keystore"
     if key.exists():
-        # Also stops here for keys made by older versions, whose password was published in this file.
-        signing_password(key, None)
+        # Stops here if the password is unknown, as for keys made by older versions of this script.
+        signing_password(key, variable)
         return key
-    password = secrets.token_urlsafe(32)
-    with os.fdopen(os.open(password_file(key), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as output:
-        output.write(password)
-    subprocess.run(["keytool", "-genkeypair", "-keystore", str(key), "-storepass:env", PASSWORD_VARIABLE, "-alias", "traceform", "-dname", "CN=Traceweave Local Development", "-keyalg", "RSA", "-validity", "3650"], check=True, capture_output=True, env=dict(os.environ, **{PASSWORD_VARIABLE: password}))
-    key.chmod(0o600)
+    if password_file(key).exists():
+        # It may belong to a keystore that was moved, so it is not overwritten.
+        raise SystemExit("There is a password but no keystore: move %s away, or put its keystore back" % password_file(key))
+    password = signing_password(key, variable) if variable else secrets.token_urlsafe(32)
+    # Made in a temporary folder: if keytool fails, nothing is left that blocks the next build.
+    with tempfile.TemporaryDirectory(dir=build) as work:
+        made = Path(work) / key.name
+        subprocess.run(["keytool", "-genkeypair", "-keystore", str(made), "-storepass:env", PASSWORD_VARIABLE, "-alias", "traceform", "-dname", "CN=Traceweave Local Development", "-keyalg", "RSA", "-validity", "3650"], check=True, capture_output=True, env=dict(os.environ, **{PASSWORD_VARIABLE: password}))
+        made.chmod(0o600)
+        if not variable:
+            with os.fdopen(os.open(password_file(key), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as output:
+                output.write(password)
+        made.rename(key)
     return key
 
 
@@ -148,7 +157,7 @@ def main():
     from traceform.representation.provenance import content_digest
     build = args.output_dir or root / "android/build"
     build.mkdir(parents=True, exist_ok=True)
-    key = prepare_signing_key(build, args.keystore)
+    key = prepare_signing_key(build, args.keystore, args.password_env)
     password = signing_password(key, args.password_env)
     classes, dex, libraries, assets = [build / name for name in ("classes", "dex", "lib/arm64-v8a", "assets")]
     for directory in (classes, dex, libraries, assets): directory.mkdir(parents=True, exist_ok=True)

@@ -26,6 +26,8 @@ import sys
 import tarfile
 import tempfile
 
+from cryptography.exceptions import InvalidTag
+
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "agent_os/scripts"))
 import edge_encrypted_archive as eea
@@ -64,9 +66,29 @@ def read_archive_key(service, account):
             "keychain read failed (exit %d). Unlock the login keychain and allow access "
             "for this item, then retry." % result.returncode)
     secret = result.stdout.strip()
-    if len(secret) != 64:
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", secret):
         raise SystemExit("keychain secret is not a 64-character hex key")
     return bytes.fromhex(secret)
+
+
+def check_container(archive_path, legacy):
+    """Name the option that fits the archive, before anyone is asked for a key."""
+    with open(archive_path, "rb") as source:
+        old = eea.is_legacy(source)
+    if old and not legacy:
+        raise SystemExit("this is an old TFEDGE01 archive; run the same command with --legacy-container")
+    if legacy and not old:
+        raise SystemExit("this is not a TFEDGE01 archive; run the same command without --legacy-container")
+
+
+def read_or_stop(read, *arguments, **options):
+    """Say in one line why an archive cannot be read. Nothing was recovered, so there is no receipt."""
+    try:
+        return read(*arguments, **options)
+    except InvalidTag:
+        raise SystemExit("the archive cannot be read: the key is wrong or the file is damaged")
+    except ValueError as error:
+        raise SystemExit("the archive cannot be read: %s" % error)
 
 
 def tool_environment(**extra):
@@ -282,6 +304,9 @@ def main():
             parser.error("--unsigned-apk must point to an existing file; the drill signs a copy of it")
 
     archive = pathlib.Path(args.archive)
+    if not archive.is_file():
+        parser.error("--archive must point to an existing file")
+    check_container(archive, args.legacy_container)
     receipt = {
         "date": subprocess.run(["date", "+%Y-%m-%d"], capture_output=True, text=True).stdout.strip(),
         "archive": archive.name,
@@ -298,7 +323,7 @@ def main():
         receipt["keychain_service"] = args.keychain_service_recovery
 
     if args.inspect:
-        data, digest = read_plaintext(archive, key, legacy=args.legacy_container)
+        data, digest = read_or_stop(read_plaintext, archive, key, legacy=args.legacy_container)
         report = describe_payload(data)
         report["plaintext_sha256"] = digest
         print(json.dumps(report, ensure_ascii=False, indent=1))
@@ -307,7 +332,7 @@ def main():
     work = pathlib.Path(tempfile.mkdtemp(prefix="traceweave-recovery-"))
     os.chmod(work, 0o700)
     try:
-        members = extract(archive, key, work, args.legacy_container)
+        members = read_or_stop(extract, archive, key, work, args.legacy_container)
         receipt["archive_authenticated"] = True
         receipt["members"] = members
 

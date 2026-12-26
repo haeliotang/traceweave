@@ -9,7 +9,10 @@ import java.nio.channels.FileChannel;
 import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 
-/** Internal one-use reservation; caller verifies owner approvals before calling. */
+/**
+ * Internal one-use reservation; caller verifies owner approvals before calling. Computations with
+ * an unknown and with an approved result share one ledger: a session is good for one computation.
+ */
 final class ComputationSessions {
     static void reserve(File privateFiles, byte[] session, AlignmentQueryLease lease) throws Exception {
         byte[] tag = availableTag(privateFiles, session, lease);

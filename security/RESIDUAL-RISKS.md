@@ -1,0 +1,72 @@
+<!--
+SPDX-FileCopyrightText: 2026 Inceptless <support@inceptless.com>
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# Residual risks
+
+What remains after the migration. Ordered by consequence. "Owner" is who can change it.
+
+## Still classical, or outside this project
+
+| Risk | Why it remains | Owner |
+| --- | --- | --- |
+| Everything recorded before the change | X25519, P-256 or plaintext traffic can be kept and read later. No update repairs it | nobody |
+| Android APK signature | the platform accepts RSA and ECDSA only | Google |
+| GitHub, app stores, web certificates | their certificates and most of their key exchange are classical | their operators |
+| Cloud model API | the platform's TLS decides the group; the app neither requires nor checks it. Prompts must be treated as recordable | the provider and Android |
+| Edge private computation: base OT of the MPC runtime | elliptic curves inside EMP. The hybrid TLS around it protects against outsiders, not against the other participant | upstream; needs another protocol |
+| Edge proofs: Groth16 over BLS12-381 | not sound against a quantum computer; the parameters come from one local setup | needs another proof system and a ceremony |
+| `weave-record/1` import | the external format has no post-quantum signature; imported records grant nothing | the format's maintainers |
+
+## Known limits of the design
+
+- **A replaced recovery code** still works against nodes and backups that do not know the change.
+  See `KEY-LIFECYCLE.md`.
+- **Algorithm failure.** A recovery for this reason needs a build with a second approved identity
+  suite. None exists today, so the step is prepared and tested only up to that refusal.
+- **Rollback.** Whoever can replace the whole node directory, or the phone's database together with
+  its witness file, can put an old complete copy back. Neither platform gives this project a
+  counter it could use to notice.
+- **Phones have no identity log.** Trust is per pair, and a lost phone must be removed on each
+  other phone.
+- **Hardware.** ML-DSA keys live in process memory while they are used; no supported key store
+  holds them. StrongBox and user presence are not required, so that background work runs.
+- **A device that is enrolled but hostile** can write wrong memories and tasks until it is revoked.
+  It cannot grant itself rights, change policies to be laxer, or remove history.
+- **Old audit events** on phones contain plain SHA-256 values of documents and cloud requests.
+  Changing them would break the chain. New events use a keyed value.
+- **SLH-DSA** comes from a library without an independent audit. It is only an additional
+  requirement, for the recovery key.
+- **ML-DSA with a context** is behind the `unstable` feature of aws-lc-rs. The version is pinned,
+  and the use is in one file.
+- **Traffic analysis and denial of service** by someone on the network are not prevented.
+- **Signing key changes on Android.** Each app pins the certificate digest of the other one, and the
+  agent identity contains the app's own. A new signing key therefore needs an update of both apps.
+- **One attempt per approval.** The Edge circuit for a known statement shows the peer a score even if
+  its model is not the approved one. An approval allows one such attempt, no longer many.
+- **Edge participant keys** are unencrypted PEM files with restricted permissions, and the pinned
+  certificates are not derived from the owners' identities.
+- **Loopback HTTP** (`--insecure-loopback`, for tests) does not name the server in its challenge, so
+  a hostile local process can pass one on. What it gets is sealed with the passphrase.
+- **Builds.** The APK is not proven reproducible. System packages and the JDK patch level on the CI
+  runner, and the packages of `research/`, are not pinned.
+- **The inventory check** guards against accidents, not against someone who hides a use on purpose.
+- **Side channels** were not measured. The project relies on its libraries for constant time.
+
+## Not verified here
+
+- Any real phone: Keystore behaviour, StrongBox, upgrade of a real old database, the user interface,
+  mDNS, and pairing or sync between two devices.
+- Two computers over a real network.
+- An independent review of protocol and code. FIPS validation is not claimed for anything here.
+
+## Decisions that only the maintainer can take
+
+- Create the release key, pin `security/release-key.pub` and publish its fingerprint elsewhere.
+  Until then every release is reported as *not signed*.
+- Restore or replace the production signing store, and move its backup to the new container. Two
+  documents name different keychain services for it; only the owner can see which is right.
+- An Edge development key made by an older script may still have the password that was published in
+  that script. Replace it if anything was signed with it that matters.
+- Privacy of material that is already in the public history.

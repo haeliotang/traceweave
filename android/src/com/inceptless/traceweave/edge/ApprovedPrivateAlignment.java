@@ -7,17 +7,14 @@ import java.io.File;
 import java.nio.file.Files;
 import java.security.MessageDigest;
 
-public final class ApprovedPrivateAlignment {
-    public static String run(String[] command, File circuit, File privateCache, String trustedCircuitDigest,
-                             File publicPackage, String trustedKeyHash, byte[][] trustedOwners,
-                             String privateBits) throws Exception {
-        return run(command, circuit, privateCache, trustedCircuitDigest, publicPackage, trustedKeyHash,
-            trustedOwners, privateBits, null);
-    }
-
-    public static String run(String[] command, File circuit, File privateCache, String trustedCircuitDigest,
-                             File publicPackage, String trustedKeyHash, byte[][] trustedOwners,
-                             String privateBits, File usedSessions) throws Exception {
+/** Internal; apps enter through ProofVerifier.computeAndVerify, which holds the lease. */
+final class ApprovedPrivateAlignment {
+    // This circuit reveals the score before anyone compares it with the approval. The session is
+    // therefore spent before the participant starts, whatever happens afterwards: a second attempt
+    // would let the peer try another model against ours.
+    static String run(String[] command, File circuit, File privateCache, String trustedCircuitDigest,
+                      File publicPackage, String trustedKeyHash, byte[][] trustedOwners,
+                      String privateBits, File privateFiles, AlignmentQueryLease lease) throws Exception {
         File snapshot = Files.createTempDirectory(privateCache.toPath(), "approved-alignment-").toFile();
         try {
             for (String name : new String[]{"verifying_key.bin", "proof.bin", "public_inputs.bin", "owner0.sig", "owner1.sig"}) {
@@ -30,19 +27,25 @@ public final class ApprovedPrivateAlignment {
             if (!hash.toString().equals(trustedKeyHash)) throw new SecurityException("untrusted verifying key");
             OwnerAuthentication.verify(snapshot, trustedKeyHash, trustedOwners);
             byte[] inputs = OwnerAuthentication.readBounded(new File(snapshot, "public_inputs.bin"), 224);
-            if (usedSessions != null && usedSessions.exists()) {
+            byte[] session = java.util.Arrays.copyOfRange(inputs, 32, 64);
+            session[31] = inputs[64];
+            // Sessions the proof verifier has consumed. It writes this ledger itself, after the computation.
+            File usedSessions = new File(privateFiles, "zk_sessions.bin");
+            if (usedSessions.exists()) {
                 byte[] prior = OwnerAuthentication.readBounded(usedSessions, 131072);
                 if (prior.length % 32 != 0) throw new SecurityException("invalid session ledger");
-                byte[] session = java.util.Arrays.copyOfRange(inputs, 32, 64);
-                session[31] = inputs[64];
                 byte[] tag = MessageDigest.getInstance("SHA-256").digest(session);
                 for (int offset = 0; offset < prior.length; offset += 32)
                     if (MessageDigest.isEqual(tag, java.util.Arrays.copyOfRange(prior, offset, offset + 32)))
                         throw new SecurityException("replayed session");
                 if (prior.length == 131072) throw new SecurityException("session ledger capacity reached");
             }
-            return PrivateParticipant.runPinnedCircuit(command, circuit, privateCache, trustedCircuitDigest, privateBits,
-                inputs);
+            ComputationSessions.checkAvailable(privateFiles, session, lease);
+            return PrivateParticipant.runPinnedStatement(command, circuit, privateCache, trustedCircuitDigest, privateBits,
+                inputs, () -> {
+                    ComputationSessions.reserve(privateFiles, session, lease);
+                    return null;
+                });
         } finally {
             File[] files = snapshot.listFiles();
             if (files != null) for (File file : files) Files.deleteIfExists(file.toPath());

@@ -910,8 +910,10 @@ fn a_revocation_counts_for_connections_that_are_already_open() {
     let mut http = Channel::open(&server, &phone.key, None).unwrap();
     revoke(&a, "android-1");
     let url = server.url();
+    assert!(Channel::open(&server, &phone.key, None).is_ok(), "B does not know it yet");
     // B made no change since, so there is nothing newer to pull; the push goes first.
     ok(&["sync-url", "--dir", text(&a), "--url", &url, "--token", TOKEN, "--push", "true"]);
+    assert!(Channel::open(&server, &phone.key, None).is_err(), "no new channel for a revoked device");
     let request = trpt_request(&phone.key, &trpt.binding, &nonce(), &[]);
     let error = trpt.trpt(&request).expect("a revoked device must be refused");
     assert!(error.contains("revoked"), "{error}");

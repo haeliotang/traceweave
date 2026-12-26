@@ -218,12 +218,17 @@ The app only verifies. Owners sign outside it, with a key of usage `Approval`.
 
 Owner keys are encoded hybrid public keys. The two must differ. Older ECDSA approvals are refused.
 
+An approval is good for one computation. Before the participant starts, the app writes the session
+to `computation_sessions.bin` and syncs it. Both kinds of approval share this ledger. A failed or
+interrupted computation does not release the session. The SDK exports no way to compute without it.
+
 ## 9. Releases
 
 `traceweave-release-sign keygen | sign | verify` signs a manifest (`RELEASE_MANIFEST`) that lists
 name, size and SHA-256 of every artifact, the version and the commit. Verification needs the
 public key pinned in `security/release-key.pub`. Until the maintainer creates that key, the tool
-reports releases as *not signed*; it never treats a missing key as success. The APK signature
+reports releases as *not signed*; it never treats a missing key as success. The scripts accept an
+unsigned release only with `--allow-unsigned`; a signature that does not verify is never accepted. The APK signature
 itself is a platform boundary and stays classical.
 
 ## 10. Replacing an algorithm

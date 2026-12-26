@@ -13,6 +13,10 @@ A test fails if they differ. This page gives the reasons.
 
 Unknown means refused.
 
+`check_crypto.py` enforces this outside tests: no status permits a forbidden algorithm, a replaced
+certificate check, or an algorithm name in Rust outside the capability layer. Exceptions are listed
+there with a reason. "Deprecated" is accepted only for the readers of old data named there.
+
 ## Decisions
 
 | Topic | Decision | Reason |

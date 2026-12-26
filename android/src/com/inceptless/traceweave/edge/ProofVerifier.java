@@ -15,7 +15,7 @@ public final class ProofVerifier {
                                                String trustedCircuitDigest, String privateBits) throws Exception {
         try (AlignmentQueryLease lease = AlignmentQueryLease.acquire(context.getFilesDir())) {
             String output = ApprovedPrivateAlignment.run(command, circuit, context.getCacheDir(), trustedCircuitDigest,
-                publicPackage, trustedKeyHash, trustedOwners, privateBits, new File(context.getFilesDir(), "zk_sessions.bin"));
+                publicPackage, trustedKeyHash, trustedOwners, privateBits, context.getFilesDir(), lease);
             return verifyPrivateAlignment(context, publicPackage, trustedKeyHash, trustedOwners, output);
         }
     }

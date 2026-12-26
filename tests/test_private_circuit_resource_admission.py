@@ -120,6 +120,10 @@ public class Context {
             harness.write_text('''package com.inceptless.traceweave.edge;
 public class AdmissionTest {
     public static void main(String[] args) throws Exception {
+        // The only entry for other packages is the one that checks approvals and spends the session.
+        for (java.lang.reflect.Method method : UniformPrivateAlignment.class.getDeclaredMethods())
+            if (java.lang.reflect.Modifier.isPublic(method.getModifiers()) && !method.getName().equals("computeApproved"))
+                throw new AssertionError("exported without a session ledger: " + method);
         android.content.Context context = new android.content.Context();
         context.cache = new java.io.File(args[0]);
         java.io.File circuit = new java.io.File(context.cache,"bad-circuit.txt");
