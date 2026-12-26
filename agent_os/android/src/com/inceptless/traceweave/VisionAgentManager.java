@@ -35,34 +35,22 @@ public final class VisionAgentManager {
 
     private VisionAgentManager() {}
 
-    /**
-     * Analyzes visual scene elements to locate coordinates for user intent via Rust Core vision engine.
-     */
+    /** This build contains no scene analyser, so nothing is ever matched or tapped. */
     public JSONObject locateTarget(JSONObject sceneJson, String query) {
-        if (NativeAgentCore.isAvailable()) {
-            try {
-                String resp = NativeAgentCore.analyzeVisualScene(sceneJson.toString(), query);
-                return new JSONObject(resp);
-            } catch (Exception e) {
-                Log.e(TAG, "Native analyzeVisualScene failed", e);
-            }
-        }
-
-        // Fallback heuristic matcher
         JSONObject fb = new JSONObject();
         try {
             fb.put("matched", false);
             fb.put("action_type", "none");
             fb.put("tap_x", 0.0);
             fb.put("tap_y", 0.0);
-            fb.put("reasoning", "Native core unavailable for visual scene analysis");
+            fb.put("reasoning", "Visual scene analysis is not part of this build");
         } catch (Exception ignored) {}
         return fb;
     }
 
     /**
-     * Dumps the live on-screen view hierarchy and uses the Rust vision engine
-     * to locate the exact physical touch coordinates matching the user's intent.
+     * Dumps the live on-screen view hierarchy and asks {@link #locateTarget}
+     * for the exact physical touch coordinates matching the user's intent.
      */
     public JSONObject locateTargetOnScreen(String query) {
         AgentAccessibilityService a11y = AgentAccessibilityService.getInstance();
@@ -131,11 +119,11 @@ public final class VisionAgentManager {
 
             return locateTarget(scene, query);
         } catch (Exception e) {
-            Log.e(TAG, "Failed to analyze screen for query: " + query, e);
+            Log.e(TAG, "Failed to analyze the screen");
             JSONObject err = new JSONObject();
             try {
                 err.put("matched", false);
-                err.put("reasoning", "屏幕视觉层级解析异常: " + e.getMessage());
+                err.put("reasoning", "屏幕视觉层级解析异常");
             } catch (Exception ignored) {}
             return err;
         }
@@ -151,7 +139,7 @@ public final class VisionAgentManager {
             int tapY = (int) target.optDouble("tap_y", 0.0);
             AgentAccessibilityService a11y = AgentAccessibilityService.getInstance();
             if (a11y != null && tapX > 0 && tapY > 0) {
-                Log.i(TAG, "Dispatching programmatic click to target (" + tapX + ", " + tapY + ") for query: " + query);
+                Log.i(TAG, "Dispatching a programmatic click");
                 return a11y.performClickGesture(tapX, tapY);
             }
         }
@@ -174,15 +162,6 @@ public final class VisionAgentManager {
      * Parses physical camera / document OCR tokens into structured invoice/receipt memory.
      */
     public JSONObject parseDocument(JSONArray ocrTokens) {
-        if (NativeAgentCore.isAvailable()) {
-            try {
-                String resp = NativeAgentCore.parseVisualDocument(ocrTokens.toString());
-                return new JSONObject(resp);
-            } catch (Exception e) {
-                Log.e(TAG, "Native parseVisualDocument failed", e);
-            }
-        }
-
         JSONObject fb = new JSONObject();
         try {
             fb.put("doc_type", "unparsed");

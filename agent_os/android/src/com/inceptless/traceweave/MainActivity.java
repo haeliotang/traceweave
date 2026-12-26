@@ -99,6 +99,24 @@ public final class MainActivity extends Activity implements MemoryHost {
         updateSensorsCard();
         maybeRequestNotificationPermission(false);
         handleShortcutIntent(getIntent());
+        showDroppedPairings();
+    }
+
+    /** Pairings of the old protocol were removed by the upgrade; shown until the user confirms. */
+    private void showDroppedPairings() {
+        int dropped = store.droppedPairings();
+        if (dropped == 0) return;
+        boolean en = isEnglish();
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setView(Ui.dialogBody(this, T.s("pair.dropped_title", en), T.format("pair.dropped_message", en, dropped), 13))
+            .setPositiveButton(T.s("common.close", en), (inner, which) -> store.acknowledgeDroppedPairings())
+            .setNegativeButton(T.s("settingspanel.5", en), (inner, which) -> {
+                store.acknowledgeDroppedPairings();
+                showPairingDialog();
+            })
+            .create();
+        dialog.show();
+        Ui.themeDialog(dialog, this);
     }
 
     @Override
@@ -312,17 +330,17 @@ public final class MainActivity extends Activity implements MemoryHost {
         if (requestCode == CREATE_ARCHIVE_REQUEST) {
             char[] passphrase = pendingExportPassphrase;
             pendingExportPassphrase = null;
+            if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+                clear(passphrase);
+                setBusy(false, T.s("archive.export_cancelled", isEnglish()));
+                return;
+            }
             if (passphrase == null) {
                 // The activity was recreated while the document picker was open, so the
                 // passphrase typed before the picker no longer exists. Ask again instead of
                 // failing the export with an exception message.
                 pendingExportUri = data.getData();
                 promptExportPassphrase();
-                return;
-            }
-            if (resultCode != RESULT_OK || data == null || data.getData() == null) {
-                clear(passphrase);
-                setBusy(false, T.s("archive.export_cancelled", isEnglish()));
                 return;
             }
             writeArchive(data.getData(), passphrase);
@@ -450,16 +468,8 @@ public final class MainActivity extends Activity implements MemoryHost {
             diagnosticsToggle.setText(T.s(showing ? "ui.diagnostics_closed" : "ui.diagnostics_open", en));
         });
 
-        TextView rustBadge = IconFactory.createBadge(this, NativeAgentCore.isAvailable() ? "RUST NATIVE" : "JAVA FALLBACK",
-                NativeAgentCore.isAvailable() ? 0xFFDCFCE7 : 0xFFFEF3C7,
-                NativeAgentCore.isAvailable() ? 0xFF166534 : 0xFF92400E);
-        statusRow.addView(rustBadge);
-
         TextView daemonBadge = IconFactory.createBadge(this, "DAEMON DISABLED", 0xFFFEF3C7, 0xFF92400E);
-        LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        dLp.setMargins(dp(6), 0, 0, 0);
-        statusRow.addView(daemonBadge, dLp);
+        statusRow.addView(daemonBadge);
 
         TextView deviceBadge = IconFactory.createBadge(this, "PIXEL 6A", 0xFFF1F5F9, 0xFF475569);
         LinearLayout.LayoutParams devLp = new LinearLayout.LayoutParams(
@@ -490,27 +500,6 @@ public final class MainActivity extends Activity implements MemoryHost {
         hwInfo.setTextColor(Ui.body(this));
         hwInfo.setPadding(0, dp(4), 0, 0);
         hwCard.addView(hwInfo);
-
-        hwCard.setOnClickListener(v -> {
-            try {
-                String resJson = NativeAgentCore.tceExecuteBenchmark(0, 36.0f, 88.0f);
-                org.json.JSONObject resObj = new org.json.JSONObject(resJson);
-                org.json.JSONObject breakdown = resObj.getJSONObject("placement_breakdown");
-                int cpu = breakdown.optInt("CPU_NEON", 0);
-                int gpu = breakdown.optInt("GPU_VULKAN", 0);
-                int tpu = breakdown.optInt("EDGE_TPU", 0);
-                long latencyUs = resObj.optLong("total_latency_us", 0);
-                double tflops = resObj.optDouble("effective_tflops", 0.0);
-
-                hwInfo.setText((T.s("ui.scheduler_simulation_n", en))
-                    + "GPU(" + gpu + ") TPU(" + tpu + ") CPU(" + cpu + ")\n"
-                    + String.format(Locale.US, "%.2f simulated TFLOPS (%dμs)", tflops, latencyUs));
-                Toast.makeText(this, (T.s("ui.synthetic_tce_simulation", en))
-                    + "GPU:" + gpu + " TPU:" + tpu + " NEON:" + cpu + " (" + latencyUs + "μs)", Toast.LENGTH_SHORT).show();
-            } catch (Exception ex) {
-                Toast.makeText(this, "TCE: " + ex.getMessage(), Toast.LENGTH_SHORT).show();
-            }
-        });
 
         LinearLayout primaryRow = createGridRow(page);
         LinearLayout slmCard = createGridCard(primaryRow, IconFactory.IconType.BRAIN, T.s("ui.local_planner", en), Ui.cardAccent(this));
@@ -752,7 +741,7 @@ public final class MainActivity extends Activity implements MemoryHost {
     void showPairingList() {
         final boolean en = isEnglish();
         try {
-            final java.util.List<AgentStore.Pairing> active = store.activePairings();
+            final java.util.List<AgentStore.Pairing> active = store.listPairings();
             if (active.isEmpty()) {
                 showMessage(T.s("ui.no_paired_devices", en));
                 return;
@@ -765,9 +754,8 @@ public final class MainActivity extends Activity implements MemoryHost {
                     ? T.s("pair.never_synced", en)
                     : DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
                         .format(new Date(cursor.lastSyncedAt)) + " · " + SyncResultText.describe(cursor.lastResult, en);
-                String binding = T.s(pairing.p256Bound() ? "pairing.p256_bound" : "pairing.p256_unbound", en);
-                labels[index] = pairing.deviceId + "\n" + pairing.fingerprint.substring(0, 16) + "…\n"
-                    + last + " · " + binding;
+                labels[index] = pairing.shortId() + "…\n"
+                    + (pairing.usable() ? last : T.s("pair.damaged", en));
             }
             new AlertDialog.Builder(this)
                 .setTitle(T.s("ui.paired_devices", en))
@@ -775,7 +763,7 @@ public final class MainActivity extends Activity implements MemoryHost {
                     final AgentStore.Pairing pairing = active.get(which);
                     AlertDialog revokeDialog = new AlertDialog.Builder(this)
                         .setView(Ui.dialogBody(this, T.s("ui.revoke_pairing", en),
-                            T.format("pair.revoke_message", en, pairing.deviceId), 13))
+                            T.format("pair.revoke_message", en, pairing.shortId() + "…"), 13))
                         .setNegativeButton(T.s("ui.cancel", en), null)
                         .setPositiveButton(T.s("ui.revoke", en), (inner, ignored) -> {
                             try {
@@ -799,11 +787,6 @@ public final class MainActivity extends Activity implements MemoryHost {
         syncPanel.showPairingDialog();
     }
 
-    private String syncSeed() {
-        // The seed is Keystore-wrapped; the UI must not mint or store a plaintext copy.
-        return SyncTransport.seed(this);
-    }
-
     private final SyncPanel syncPanel = new SyncPanel(this);
     private final MemoryDetailPanel memoryPanel = new MemoryDetailPanel(this);
     private final SettingsPanel settingsPanel = new SettingsPanel(this);
@@ -819,7 +802,6 @@ public final class MainActivity extends Activity implements MemoryHost {
     public void toast(String message) { showMessage(message); }
     public void failWith(Exception error) { showError(error); }
     public void refreshAfterSync() { refreshTasks(); refreshMemories(); }
-    String seedValue() { return syncSeed(); }
 
     private void showSettingsDialog() {
         settingsPanel.show();
@@ -827,7 +809,7 @@ public final class MainActivity extends Activity implements MemoryHost {
 
     private void showCrashHistory() {
         boolean en = isEnglish();
-        java.util.ArrayList<CrashLog.Entry> entries = CrashLog.history(this);
+        java.util.ArrayList<CrashHistory.Entry> entries = CrashLog.history(this);
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(20), dp(8), dp(20), dp(8));
@@ -835,7 +817,7 @@ public final class MainActivity extends Activity implements MemoryHost {
             body.addView(Ui.meta(this, T.s("crash.history_empty", en)));
         } else {
             java.text.SimpleDateFormat stamp = new java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.ROOT);
-            for (CrashLog.Entry entry : entries) {
+            for (CrashHistory.Entry entry : entries) {
                 TextView line = new TextView(this);
                 line.setText(stamp.format(new java.util.Date(entry.occurredAt)) + " · " + entry.label());
                 line.setTextSize(12);
@@ -1020,50 +1002,6 @@ public final class MainActivity extends Activity implements MemoryHost {
 
         root.addView(diagBtnRow2);
 
-        LinearLayout diagBtnRow3 = new LinearLayout(this);
-        diagBtnRow3.setOrientation(LinearLayout.HORIZONTAL);
-        diagBtnRow3.setPadding(0, dp(2), 0, dp(4));
-
-        Button testTceBtn = createCompactActionButton(T.s("ui.tce_graph", en), 0xFFF8FAFC, 0xFF475569, v -> {
-            try {
-                String resJson = NativeAgentCore.tceExecuteBenchmark(0, 35.0f, 90.0f);
-                org.json.JSONObject resObj = new org.json.JSONObject(resJson);
-                org.json.JSONObject breakdown = resObj.getJSONObject("placement_breakdown");
-                int cpu = breakdown.optInt("CPU_NEON", 0);
-                int gpu = breakdown.optInt("GPU_VULKAN", 0);
-                int tpu = breakdown.optInt("EDGE_TPU", 0);
-                long latencyUs = resObj.optLong("total_latency_us", 0);
-                double tflops = resObj.optDouble("effective_tflops", 0.0);
-                Toast.makeText(this, (T.s("ui.tce_nominal", en))
-                        + "GPU(" + gpu + ") TPU(" + tpu + ") CPU(" + cpu + ") · "
-                        + String.format(Locale.US, "%.2f TFLOPS (%dμs)", tflops, latencyUs), Toast.LENGTH_LONG).show();
-            } catch (Exception ex) {
-                Toast.makeText(this, "TCE error: " + ex.getMessage(), Toast.LENGTH_SHORT).show();
-            }
-        });
-        diagBtnRow3.addView(testTceBtn, new LinearLayout.LayoutParams(0, dp(32), 1.0f));
-
-        Button testThermalShedBtn = createCompactActionButton(T.s("ui.thermal_shed", en), 0xFFF8FAFC, 0xFF475569, v -> {
-            try {
-                String resJson = NativeAgentCore.tceExecuteBenchmark(0, 44.5f, 30.0f);
-                org.json.JSONObject resObj = new org.json.JSONObject(resJson);
-                org.json.JSONObject breakdown = resObj.getJSONObject("placement_breakdown");
-                int cpu = breakdown.optInt("CPU_NEON", 0);
-                int gpu = breakdown.optInt("GPU_VULKAN", 0);
-                int tpu = breakdown.optInt("EDGE_TPU", 0);
-                long delay = resObj.optLong("pacing_delay_ms", 0);
-                Toast.makeText(this, T.s("ui.thermal_throttling", en)
-                        + T.format("ui.thermal_detail", en, cpu, gpu, tpu, delay), Toast.LENGTH_LONG).show();
-            } catch (Exception ex) {
-                Toast.makeText(this, "Thermal shed error: " + ex.getMessage(), Toast.LENGTH_SHORT).show();
-            }
-        });
-        LinearLayout.LayoutParams tsLp = new LinearLayout.LayoutParams(0, dp(32), 1.0f);
-        tsLp.setMargins(dp(4), 0, 0, 0);
-        diagBtnRow3.addView(testThermalShedBtn, tsLp);
-
-        root.addView(diagBtnRow3);
-
         scroll.addView(root);
         builder.setView(scroll);
         builder.setPositiveButton(T.s("ui.close", en), null);
@@ -1246,7 +1184,7 @@ public final class MainActivity extends Activity implements MemoryHost {
             int memories = store.countMemories();
             int tasks = store.countTasks();
             int unreadable = store.skippedUndecryptable;
-            String peers = T.format("summary.peers", en, store.listPairings().size());
+            String peers = T.format("summary.peers", en, store.pairingCount());
             String line = T.format("summary.line", en, memories, tasks) + "\n" + peers;
             if (unreadable > 0) line += "\n" + T.format("summary.unreadable", en, unreadable);
             bottomSummary.setText(line);
@@ -2008,9 +1946,7 @@ public final class MainActivity extends Activity implements MemoryHost {
         EditText second = passwordField(T.s("archive.passphrase_again", isEnglish()));
         fields.addView(first);
         if (retryUri == null) fields.addView(second);
-        String exportNote = isEnglish()
-            ? "Use and retain a passphrase of at least 12 characters. To restore this archive, the destination must run Agent OS 0.6.0 or later."
-            : T.s("archive.passphrase_note", false);
+        String exportNote = T.s("archive.passphrase_note", isEnglish());
         fields.addView(Ui.title(this, T.s("archive.export_title", isEnglish())), 0);
         TextView exportNoteView = new TextView(this);
         exportNoteView.setText(exportNote);
@@ -2103,7 +2039,7 @@ public final class MainActivity extends Activity implements MemoryHost {
                     showMessage(T.s("ui.enter_the_archive_passphrase", en));
                     return;
                 }
-                reviewArchive(uri, passphrase);
+                reviewArchive(uri, passphrase, false);
             })
             .setOnCancelListener(dialog -> setBusy(false, T.s("ui.import_cancelled", en)))
             .create();
@@ -2145,20 +2081,49 @@ public final class MainActivity extends Activity implements MemoryHost {
         });
     }
 
-    private void reviewArchive(Uri uri, char[] passphrase) {
+    /** Old archives have a weaker key derivation; the user decides whether to open one. */
+    private void confirmLegacyArchive(Uri uri, char[] passphrase, int version) {
+        boolean en = isEnglish();
+        final boolean[] decided = {false};
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setView(Ui.dialogBody(this, T.s("archive.legacy_title", en), T.format("archive.legacy_message", en, version), 13))
+            .setNegativeButton(T.s("ui.cancel", en), null)
+            .setPositiveButton(T.s("archive.legacy_open", en), (inner, which) -> {
+                decided[0] = true;
+                reviewArchive(uri, passphrase, true);
+            })
+            .setOnDismissListener(inner -> {
+                if (decided[0]) return;
+                clear(passphrase);
+                setBusy(false, T.s("ui.import_cancelled", en));
+            })
+            .create();
+        dialog.show();
+        Ui.themeDialog(dialog, this);
+    }
+
+    private void reviewArchive(Uri uri, char[] passphrase, boolean legacyConfirmed) {
         setBusy(true, T.s("archive.unlocking", isEnglish()));
         io.execute(() -> {
             AgentStore.ArchiveReview review = null;
             Exception failure = null;
             try (InputStream input = getContentResolver().openInputStream(uri)) {
                 if (input == null) throw new java.io.IOException(T.s("archive.cannot_open_file", isEnglish()));
-                review = store.reviewArchive(input, passphrase);
+                review = store.reviewArchive(input, passphrase, legacyConfirmed);
             } catch (Exception error) { failure = error; }
-            finally { clear(passphrase); }
+            // The confirmation dialog still needs it.
+            if (!(failure instanceof ArchiveContainer.LegacyException)) clear(passphrase);
             AgentStore.ArchiveReview result = review;
             Exception error = failure;
             mainHandler.post(() -> {
-                if (destroyed) return;
+                if (destroyed) {
+                    clear(passphrase);
+                    return;
+                }
+                if (error instanceof ArchiveContainer.LegacyException) {
+                    confirmLegacyArchive(uri, passphrase, ((ArchiveContainer.LegacyException) error).version);
+                    return;
+                }
                 if (error != null) {
                     setBusy(false, "");
                     settingsPanel.setRecoveryMessage("");
@@ -2454,8 +2419,7 @@ public final class MainActivity extends Activity implements MemoryHost {
     }
 
     private void showError(Exception error) {
-        String message = error.getMessage() == null ? T.s("common.operation_failed", isEnglish()) : error.getMessage();
-        showMessage(message);
+        showMessage(ErrorText.describe(error, isEnglish()));
     }
 
     private void showMessage(String message) {

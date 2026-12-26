@@ -58,7 +58,8 @@ final class SyncRecords {
             store.mergeSyncRecords(decode(request));
             return encode(store.exportSyncRecords());
         } catch (Exception error) {
-            throw new IllegalStateException("sync exchange failed: " + error.getMessage(), error);
+            // The message could quote a memory; the audit event says that the session failed.
+            throw new IllegalStateException("The sync request was not answered");
         }
     }
 

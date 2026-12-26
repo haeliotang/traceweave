@@ -75,7 +75,7 @@ public final class AgentAccessibilityService extends AccessibilityService {
                 }
             }
         } catch (Exception e) {
-            Log.w(TAG, "Failed to query getWindows: " + e.getMessage());
+            Log.w(TAG, "Failed to query getWindows");
         }
 
         if (queue.isEmpty()) {
@@ -137,7 +137,7 @@ public final class AgentAccessibilityService extends AccessibilityService {
                     }
                 }
             } catch (Exception e) {
-                Log.w(TAG, "Error serializing accessibility node: " + e.getMessage());
+                Log.w(TAG, "Error serializing accessibility node");
             } finally {
                 node.recycle();
             }
@@ -174,12 +174,12 @@ public final class AgentAccessibilityService extends AccessibilityService {
         return dispatchGesture(builder.build(), new GestureResultCallback() {
             @Override
             public void onCompleted(GestureDescription gestureDescription) {
-                Log.i(TAG, "Gesture tap completed at (" + x + ", " + y + ")");
+                Log.i(TAG, "Gesture tap completed");
             }
 
             @Override
             public void onCancelled(GestureDescription gestureDescription) {
-                Log.w(TAG, "Gesture tap cancelled at (" + x + ", " + y + ")");
+                Log.w(TAG, "Gesture tap cancelled");
             }
         }, null);
     }

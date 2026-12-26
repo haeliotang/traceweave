@@ -38,6 +38,78 @@ class CiWorkflowTests(unittest.TestCase):
         self.assertIn("ci_android.py", self.text)
         self.assertIn("unittest", (ROOT / "agent_os/scripts/ci_android.py").read_text())
 
+    def jobs(self):
+        """{job: its text}. No YAML package: this runs with the standard library."""
+        body = self.text.split("\njobs:\n", 1)[1]
+        parts = re.split(r"(?m)^  ([a-z0-9-]+):\n", body)
+        return dict(zip(parts[1::2], parts[2::2]))
+
+    def test_actions_are_pinned_and_permissions_are_minimal(self):
+        uses = re.findall(r"uses:\s*(\S+)", self.text)
+        self.assertTrue(uses)
+        for action in uses:
+            self.assertRegex(action, r"^[\w./-]+@[0-9a-f]{40}$", "pin actions by commit")
+        self.assertEqual(re.findall(r"(?m)^\s*permissions:.*(?:\n\s+[a-z-]+: .*)*", self.text),
+                         ["\npermissions:\n  contents: read"], "one read-only permission block")
+        self.assertEqual(self.text.count("persist-credentials: false"), len(uses))
+        self.assertNotIn("pull_request_target", self.text)
+        self.assertNotIn("secrets.", self.text)
+        self.assertNotIn("continue-on-error", self.text)
+
+    def test_every_security_gate_is_a_job(self):
+        jobs = self.jobs()
+        for job, commands in {
+                "advisories": ["scripts/ci/cargo_deny_all.sh advisories"],
+                "policy": ["security/check_crypto.py", "test_check_crypto.py", "gitleaks\" git ", "gitleaks\" dir ",
+                           "sha256sum --check"],
+                "crypto": ["--features tls,rng-fault-injection", "--test malformed", "agent_os/crypto_jni",
+                           "TRACEWEAVE_REQUIRE_TOOLS=1", "test_release_signature.py"],
+                "rust-core": ["agent_os/core"],
+                "sync-transport": ["agent_os/sync", "cargo test --locked"],
+                "portable-core": ["agent_os/portable", "agent_os/node", "cargo test --locked"],
+                "android-host": ["build_sync_library_android.py", "--sync-runtime", "ndk;26.3.11579264"],
+                "license": ["scripts/ci/cargo_deny_all.sh\n", "lint"],
+                "edge-approvals": ["run_required_tests.py", "test_private_computation_approval.py",
+                                   "test_approved_private_alignment.py", "test_computation_session_reservation.py"],
+                "python-suites": ["run_required_tests.py", "test_edge_encrypted_archive.py", "python3 -m pytest"]}.items():
+            for command in commands:
+                with self.subTest(job=job, command=command):
+                    self.assertIn(command, jobs[job])
+        for job in ("crypto", "sync-transport", "portable-core"):
+            self.assertIn("os: [ubuntu-24.04, macos-15]", jobs[job])
+
+    def test_only_the_advisory_scan_runs_on_the_schedule(self):
+        self.assertRegex(self.text, r'(?m)^  schedule:\n    - cron: "\d+ \d+ \* \* \*"$')
+        conditions = {name: re.findall(r"(?m)^    if: (.*)$", text) for name, text in self.jobs().items()}
+        self.assertEqual([name for name, found in conditions.items() if not found], ["advisories"])
+        for name, found in conditions.items():
+            if name != "advisories":
+                self.assertEqual(found, ["github.event_name != 'schedule'"], name)
+        self.assertNotRegex(self.text, r"(?m)^ {6,}if:", "no step may be skipped by a condition")
+
+    def test_tools_and_packages_are_locked(self):
+        for line in re.findall(r"(?m)^.*pip\" install.*$", self.text):
+            self.assertIn("--require-hashes", line)
+        for line in re.findall(r"(?m)^.*cargo (?:install|test|build|check|clippy).*$", self.text):
+            self.assertIn("--locked", line)
+            self.assertIn("rustup run 1.94.0 cargo", line)
+        for name in ("tests", "reuse"):
+            text = (ROOT / f"scripts/ci/requirements-{name}.txt").read_text()
+            blocks = re.findall(r"(?m)^[a-z0-9].*(?:\n[ ]+.*)*", text)
+            self.assertGreater(len(blocks), 5)
+            for block in blocks:
+                self.assertRegex(block, r"^[a-z0-9-]+(?:\[[^\]]+\])?==\S+")
+                self.assertIn("--hash=sha256:", block)
+
+    def test_every_lock_file_is_covered(self):
+        """The script asks git, so a new crate cannot be forgotten in a list."""
+        script = (ROOT / "scripts/ci/cargo_deny_all.sh").read_text()
+        self.assertIn("ls-files -- 'Cargo.lock' '*/Cargo.lock'", script)
+        self.assertIn("deny.toml advisories bans licenses sources", script)
+        policy = (ROOT / "deny.toml").read_text()
+        for setting in ('unknown-registry = "deny"', 'unknown-git = "deny"', '{ crate = "libp2p-noise"', '{ crate = "ring"'):
+            self.assertIn(setting, policy)
+
 
 if __name__ == "__main__":
     unittest.main()

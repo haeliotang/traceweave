@@ -7,8 +7,6 @@ import android.content.Context;
 
 import java.io.File;
 import java.io.FileOutputStream;
-import java.io.PrintWriter;
-import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 
 /** Keeps the last crash on disk so the user can export it on purpose. Never uploads. */
@@ -20,39 +18,45 @@ final class CrashLog {
 
     private CrashLog() {}
 
+    /**
+     * Types and frames only. Exception messages can quote record text, file names or addresses,
+     * so they are never written to disk.
+     */
     static String format(Throwable error) {
-        if (error == null) return "";
-        StringWriter buffer = new StringWriter();
-        error.printStackTrace(new PrintWriter(buffer));
-        String text = buffer.toString();
-        return text.length() > MAX_BYTES ? text.substring(0, MAX_BYTES) : text;
+        StringBuilder text = new StringBuilder();
+        Throwable current = error;
+        for (int depth = 0; current != null && depth < 8; depth++, current = current.getCause()) {
+            text.append(depth == 0 ? "" : "Caused by: ").append(current.getClass().getName()).append('\n');
+            for (StackTraceElement frame : current.getStackTrace()) {
+                if (text.length() > MAX_BYTES) return text.substring(0, MAX_BYTES);
+                text.append("\tat ").append(frame).append('\n');
+            }
+        }
+        return text.toString();
     }
 
+    private static final java.util.regex.Pattern TYPE = java.util.regex.Pattern.compile(
+        "((?:Caused by: |Suppressed: )?(?:[a-z][A-Za-z0-9_]*\\.)+[A-Za-z_$][A-Za-z0-9_$.]*)(?::.*)?");
+    private static final java.util.regex.Pattern FRAME = java.util.regex.Pattern.compile(
+        "at [A-Za-z0-9_$.<>/@-]+\\([A-Za-z0-9_$. ]*(?::\\d+)?\\)|\\.\\.\\. \\d+ more|\\d{1,19}");
+
     /**
-     * Strips the parts of a stack trace that most often carry user content: the exception
-     * message (which can quote parsed JSON, file names or record text) and absolute paths.
-     * The summary keeps the exception type and the top frame, which is what actually helps.
+     * Keeps the lines that are known to be free of content: types, frames, the time stamp. All
+     * other lines are dropped, so that a file of an older version cannot leak a message either.
      */
-    static String sanitize(String summary) {
-        if (summary == null || summary.isEmpty()) return "";
-        String[] lines = summary.split("\n");
+    static String sanitize(String text) {
+        if (text == null || text.isEmpty()) return "";
         StringBuilder clean = new StringBuilder();
-        for (String line : lines) {
-            String text = line.trim();
-            if (text.isEmpty()) continue;
-            int colon = text.indexOf(':');
-            // "java.lang.IllegalStateException: <user content>" -> keep the type only.
-            if (colon > 0 && text.substring(0, colon).matches("[A-Za-z_$][A-Za-z0-9_$.]*")) {
-                text = text.substring(0, colon);
-            }
-            // Absolute paths can name the user's directories or files.
-            text = text.replaceAll("(/[A-Za-z0-9._-]+){2,}", "<path>");
-            clean.append(text).append('\n');
+        for (String line : text.split("\n")) {
+            String trimmed = line.trim();
+            java.util.regex.Matcher type = TYPE.matcher(trimmed);
+            if (type.matches()) clean.append(type.group(1)).append('\n');
+            else if (FRAME.matcher(trimmed).matches()) clean.append(trimmed).append('\n');
         }
         return clean.toString().trim();
     }
 
-    /** Short, human-readable summary: exception type, message and the first few frames. */
+    /** Short, human-readable summary: exception type and the first few frames. */
     static String summarize(String raw) {
         if (raw == null || raw.isEmpty()) return "";
         String[] lines = raw.split("\n");
@@ -86,37 +90,38 @@ final class CrashLog {
             output.write((System.currentTimeMillis() + "\n" + raw).getBytes(StandardCharsets.UTF_8));
         } catch (Exception ignored) {
         }
-        appendHistory(context, error, raw);
+        String type = error == null ? "unknown" : error.getClass().getName();
+        writeHistory(context, CrashHistory.prepend(history(context),
+            new CrashHistory.Entry(System.currentTimeMillis(), type), HISTORY_LIMIT));
     }
 
-    /** One line per crash so the diagnostics page can show a trend instead of a single event. */
-    private static void appendHistory(Context context, Throwable error, String raw) {
-        String type = error == null ? "unknown" : error.getClass().getName();
-        String message = error == null || error.getMessage() == null ? "" : error.getMessage();
-        if (message.length() > 200) message = message.substring(0, 200);
-        java.util.ArrayList<CrashHistory.Entry> existing = new java.util.ArrayList<>();
-        for (CrashLog.Entry entry : history(context))
-            existing.add(new CrashHistory.Entry(entry.occurredAt, entry.type, entry.message));
-        java.util.ArrayList<CrashHistory.Entry> entries = CrashHistory.prepend(existing,
-            new CrashHistory.Entry(System.currentTimeMillis(), type, message), HISTORY_LIMIT);
+    private static void writeHistory(Context context, java.util.List<CrashHistory.Entry> entries) {
         try (FileOutputStream output = new FileOutputStream(new File(context.getFilesDir(), HISTORY_NAME))) {
             output.write(CrashHistory.format(entries).getBytes(StandardCharsets.UTF_8));
         } catch (Exception ignored) {
         }
     }
 
-    static java.util.ArrayList<CrashLog.Entry> history(Context context) {
-        java.util.ArrayList<CrashLog.Entry> entries = new java.util.ArrayList<>();
-        File file = new File(context.getFilesDir(), HISTORY_NAME);
-        if (!file.exists()) return entries;
-        try {
-            String text = new String(java.nio.file.Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
-            for (CrashHistory.Entry entry : CrashHistory.parse(text)) {
-                entries.add(new Entry(entry.occurredAt, entry.type, entry.message, ""));
-            }
+    /** Files of older versions contain exception messages. */
+    private static void removeOldMessages(Context context) {
+        if (new File(context.getFilesDir(), HISTORY_NAME).exists()) writeHistory(context, history(context));
+        File file = new File(context.getFilesDir(), FILE_NAME);
+        if (!file.exists()) return;
+        String clean = read(context);
+        try (FileOutputStream output = new FileOutputStream(file)) {
+            output.write(clean.getBytes(StandardCharsets.UTF_8));
         } catch (Exception ignored) {
         }
-        return entries;
+    }
+
+    static java.util.ArrayList<CrashHistory.Entry> history(Context context) {
+        File file = new File(context.getFilesDir(), HISTORY_NAME);
+        if (!file.exists()) return new java.util.ArrayList<>();
+        try {
+            return CrashHistory.parse(new String(java.nio.file.Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8));
+        } catch (Exception ignored) {
+            return new java.util.ArrayList<>();
+        }
     }
 
     static void clearHistory(Context context) {
@@ -124,34 +129,14 @@ final class CrashLog {
         if (file.exists()) file.delete();
     }
 
-    static final class Entry {
-        final long occurredAt;
-        final String type;
-        final String message;
-        final String summary;
-
-        Entry(long occurredAt, String type, String message, String summary) {
-            this.occurredAt = occurredAt;
-            this.type = type;
-            this.message = message == null ? "" : message;
-            this.summary = summary == null ? "" : summary;
-        }
-
-        /** "java.lang.IllegalStateException: bad state" without the package prefix. */
-        String label() {
-            int dot = type.lastIndexOf('.');
-            String shortType = dot >= 0 ? type.substring(dot + 1) : type;
-            return message.isEmpty() ? shortType : shortType + ": " + message;
-        }
-    }
-
+    /** The last crash without any message. */
     static String read(Context context) {
         File file = new File(context.getFilesDir(), FILE_NAME);
         if (!file.exists()) return "";
         try {
             byte[] data = java.nio.file.Files.readAllBytes(file.toPath());
             String text = new String(data, StandardCharsets.UTF_8);
-            return text.length() > MAX_BYTES ? text.substring(0, MAX_BYTES) : text;
+            return sanitize(text.length() > MAX_BYTES ? text.substring(0, MAX_BYTES) : text);
         } catch (Exception error) {
             return "";
         }
@@ -164,6 +149,7 @@ final class CrashLog {
 
     /** Installs a handler that records the crash once and then delegates to the previous one. */
     static void install(Context context) {
+        removeOldMessages(context);
         final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
             record(context, error);

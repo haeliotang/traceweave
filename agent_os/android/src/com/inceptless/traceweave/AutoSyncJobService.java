@@ -20,7 +20,7 @@ public final class AutoSyncJobService extends JobService {
             try {
                 result = AutoSync.runOnce(this);
             } catch (Exception error) {
-                result = "error: " + error.getMessage();
+                result = "failed: " + SyncFailure.reason(error);
             }
             final String outcome = result;
             handler.post(() -> {

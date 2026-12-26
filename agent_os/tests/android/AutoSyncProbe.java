@@ -7,14 +7,9 @@ import android.app.Activity;
 import android.os.Bundle;
 import android.util.Log;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.util.Locale;
-
 /**
- * Test-only probe: stands up a second libp2p identity inside this process, pairs
- * with it, then runs the real AutoSync path so the dial, merge, cursor and audit
- * can be checked without a second device.
+ * Test-only probe: a second device in this process is paired with the app, then the real
+ * AutoSync path runs, so that session, merge, cursor and audit can be checked with one device.
  */
 public final class AutoSyncProbe extends Activity {
     private static final String TAG = "AgentOsAutoSyncProbe";
@@ -33,49 +28,32 @@ public final class AutoSyncProbe extends Activity {
     }
 
     private String run() throws Exception {
-        AgentStore store = new AgentStore(this);
-        try {
+        try (AgentStore store = new AgentStore(this)) {
             if (!SyncTransport.available()) return "sync runtime unavailable";
-            String appSeed = SyncTransport.seed(this);
-            String appPeer = SyncTransport.nativePeerId(appSeed);
-            String serverSeed = sha256("auto-sync-probe-server");
-            String serverPeer = SyncTransport.nativePeerId(serverSeed);
-            String serverFingerprint = sha256("fingerprint:" + serverSeed);
-            String appFingerprint = sha256("fingerprint:" + appSeed);
+            for (AgentStore.Pairing existing : store.listPairings()) SyncPairing.revoke(store, existing.deviceId);
+            byte[] appKey = DeviceIdentity.openOrCreate(this, 0).publicKey();
+            SyncProbe.SoftwareKey other = new SyncProbe.SoftwareKey();
+            AgentStore.Pairing peer = store.savePairing(other.publicKey(), "sync_session_accepted:test");
+            store.recordSyncCursor(peer.deviceId, 0L, "127.0.0.1", SyncTransport.SYNC_PORT, "seeded");
 
-            for (AgentStore.Pairing existing : store.listPairings())
-                SyncPairing.revoke(store, existing.deviceId);
-            SyncPairing.confirm(store, appFingerprint, serverFingerprint,
-                "probe-" + serverFingerprint.substring(0, 16), serverPeer, "000000", "000000");
-            store.recordSyncCursor("probe-" + serverFingerprint.substring(0, 16), 0L, "127.0.0.1", 47960, "seeded");
-
-            // The server needs a record too so the transport accepts the client.
             Thread server = new Thread(() -> {
                 try {
-                    SyncTransport.nativeServeOnce(serverSeed, 47960, appPeer,
-                        request -> SyncRecords.handle(store, request));
-                } catch (Throwable ignored) {
+                    SyncTransport.serve(other, SyncTransport.SYNC_PORT, appKey,
+                        request -> SyncRecords.handle(store, request), 20_000);
+                } catch (Exception ignored) {
+                    // The outcome of the dialling side is what counts.
                 }
             }, "auto-sync-probe-server");
             server.start();
             Thread.sleep(1500);
 
             String outcome = AutoSync.runOnce(this);
-            server.interrupt();
+            server.join(25_000);
             String cursor = "none";
-            AgentStore.SyncCursor row = store.syncCursor("probe-" + serverFingerprint.substring(0, 16));
-            if (row != null) cursor = row.lastAddress + ":" + row.lastPort + " " + row.lastResult;
-            return "outcome=" + outcome + " cursor=" + cursor + " appPeer=" + appPeer.substring(0, 8)
-                + " serverPeer=" + serverPeer.substring(0, 8);
-        } finally {
-            store.close();
+            AgentStore.SyncCursor row = store.syncCursor(peer.deviceId);
+            if (row != null) cursor = row.lastResult;
+            SyncPairing.revoke(store, peer.deviceId);
+            return "outcome=" + outcome + " cursor=" + cursor;
         }
-    }
-
-    private static String sha256(String value) throws Exception {
-        byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
-        StringBuilder builder = new StringBuilder();
-        for (byte item : digest) builder.append(String.format(Locale.ROOT, "%02x", item & 255));
-        return builder.toString();
     }
 }

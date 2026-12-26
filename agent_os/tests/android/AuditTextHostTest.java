@@ -35,6 +35,22 @@ public final class AuditTextHostTest {
         check(unknownTask.equals("Step 2 started") || unknownTask.contains("executor_step_3_started"),
             "unknown executor event falls back to its name, got: " + unknownTask);
 
+        // Every event of the sync channel and the storage has its own words and keeps its detail.
+        for (String event : new String[]{"sync_session_accepted:dial:0123456789abcdef:applied=2",
+                "sync_session_rejected:serve:untrusted", "sync_session_failed:dial:timeout",
+                "sync_session_refused:serve:proof=1", "pairings_dropped:2", "audit_anchor_migrated:verified",
+                "audit_anchors_rebuilt:chain_truncated", "storage_upgraded:unreadable=0", "archive_imported:taos4",
+                "archive_imported_legacy:taos1"}) {
+            String detail = event.substring(event.indexOf(':') + 1);
+            for (boolean en : new boolean[]{true, false}) {
+                String text = AuditText.describe(event, en);
+                check(!text.contains(event.substring(0, event.indexOf(':'))) && text.contains(detail),
+                    "worded with its detail, got: " + text);
+            }
+        }
+        check(!AuditText.describe("audit_history_missing", true).contains("_"), "missing history is worded");
+        check(!AuditText.describe("device_identity_replaced:pairings=1", true).contains("_identity_"), "replaced identity is worded");
+
         check(AuditText.describe("", true).isEmpty(), "empty event renders empty");
         check(AuditText.describe(null, true).isEmpty(), "null event renders empty");
         check(AuditText.describe("weird_event_without_colon", true).equals("weird_event_without_colon"),

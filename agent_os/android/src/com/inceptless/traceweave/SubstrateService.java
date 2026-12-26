@@ -151,7 +151,7 @@ public class SubstrateService extends Service {
                 response.put("timestamp", now);
                 return response.toString();
             } catch (Exception e) {
-                Log.e(TAG, "registerAgent failed", e);
+                Log.e(TAG, "registerAgent failed: " + e.getClass().getSimpleName());
                 return errorResponse(e);
             }
         }
@@ -220,7 +220,7 @@ public class SubstrateService extends Service {
                     && approval.approved && approval.resolved.get();
                 if (approved) {
                     broker.grant(session.agentIdentity, effectiveTaskId, capability, scope);
-                    Log.i(TAG, "User approved capability " + capability + " for " + session.agentIdentity);
+                    Log.i(TAG, "User approved a capability");
                     return true;
                 }
                 broker.deny(session.agentIdentity, effectiveTaskId, capability, scope);
@@ -231,7 +231,7 @@ public class SubstrateService extends Service {
                 return false;
             } catch (Exception e) {
                 broker.deny(session.agentIdentity, effectiveTaskId, capability, scope);
-                Log.w(TAG, "Capability approval failed: " + e.getMessage());
+                Log.w(TAG, "Capability approval failed: " + e.getClass().getSimpleName());
                 return false;
             } finally {
                 PENDING_APPROVALS.remove(approval.id, approval);
@@ -247,7 +247,7 @@ public class SubstrateService extends Service {
             try {
                 return broker.invoke(session.agentIdentity, effectiveTaskId, capability, scope);
             } catch (Exception e) {
-                Log.e(TAG, "Invoke failed: " + e.getMessage());
+                Log.e(TAG, "Invoke failed: " + e.getClass().getSimpleName());
                 throw new RemoteException(e.getMessage());
             }
         }

@@ -1,0 +1,75 @@
+# SPDX-FileCopyrightText: 2026 Inceptless <support@inceptless.com>
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+"""The app's storage, identity, archive, pairing and sync code, run on the host.
+
+The Android key store is replaced by software keys and a crash is a killed SQLite process; see
+android_host.py. What a real phone does is covered by the device checks only.
+"""
+import re
+import unittest
+
+import android_host
+
+
+class AndroidCryptoTests(unittest.TestCase):
+    def check(self, output, name):
+        self.assertRegex(output, r"(?m)^PASS %s checks=\d+$" % name)
+
+    def test_rules(self):
+        self.check(android_host.run_main("CryptoRulesHostTest"), "CryptoRulesHostTest")
+
+    def test_store(self):
+        self.check(android_host.run_main("StoreHostTest"), "StoreHostTest")
+
+    def test_sessions_with_the_native_library(self):
+        archive = android_host.ROOT / "agent_os/tests/data/legacy-0.6.14-memory.taos"
+        self.check(android_host.run_main("SessionHostTest", str(archive), native=True), "SessionHostTest")
+
+    def test_the_device_checks_still_compile(self):
+        android_host.compile_device_checks()
+
+
+class SourceRuleTests(unittest.TestCase):
+    """Rules of security/CRYPTO-ARCHITECTURE.md that can be read off the sources."""
+
+    def setUp(self):
+        self.sources = {path.name: path.read_text(encoding="utf-8") for path in android_host.SRC.glob("*.java")}
+
+    def users(self, pattern):
+        return {name for name, text in self.sources.items() if re.search(pattern, text)}
+
+    def test_only_one_class_talks_to_the_key_store(self):
+        self.assertEqual(self.users(r"AndroidKeyStore|KeyGenParameterSpec"), {"KeystoreKeys.java"})
+
+    def test_the_old_archive_format_has_no_writer(self):
+        self.assertEqual(self.users(r"PBKDF2|PBEKeySpec"), {"LegacyArchiveReader.java"})
+        self.assertNotIn("ENCRYPT_MODE", self.sources["LegacyArchiveReader.java"])
+
+    def test_ciphers_are_used_in_the_storage_layer_only(self):
+        self.assertEqual(self.users(r"Cipher\.getInstance"),
+                         {"SealedBlob.java", "LegacyArchiveReader.java", "StoreUpgrade.java"})
+        self.assertNotIn("ENCRYPT_MODE", self.sources["StoreUpgrade.java"])
+
+    def test_storage_keys_have_an_explicit_size(self):
+        self.assertIn("setKeySize(AES_BITS)", self.sources["KeystoreKeys.java"])
+        self.assertIn("AES_BITS = 256", self.sources["KeystoreKeys.java"])
+
+    def test_every_native_method_exists_in_the_library(self):
+        library = "".join(path.read_text(encoding="utf-8") for path in (
+            android_host.ROOT / "agent_os/sync/src/jni_bridge.rs", android_host.ROOT / "agent_os/crypto_jni/src/lib.rs"))
+        sources = dict(self.sources)
+        sources["NativeCrypto.java"] = (
+            android_host.CRYPTO / "com/inceptless/traceweave/crypto/NativeCrypto.java").read_text(encoding="utf-8")
+        declared = set()
+        for name, text in sources.items():
+            package = "_crypto" if name == "NativeCrypto.java" else ""
+            for method in re.findall(r"\bnative\s+[\w\[\].]+\s+(\w+)\s*\(", text):
+                declared.add("Java_com_inceptless_traceweave%s_%s_%s" % (package, name[:-5], method))
+        exported = set(re.findall(r"\bJava_com_inceptless_traceweave_\w+", library))
+        allowed = {name for name in declared if "_LocalModelRuntime_" in name}
+        self.assertEqual(declared - allowed, exported)
+
+
+if __name__ == "__main__":
+    unittest.main()

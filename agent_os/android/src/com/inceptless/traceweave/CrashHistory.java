@@ -7,7 +7,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Crash history lines are one per crash: timestamp, type, message, tab separated.
+ * Crash history lines are one per crash: timestamp and type, tab separated. A third column with
+ * the message, as older versions wrote it, is dropped.
  * Parsing lives here so the format can be tested without an Android context.
  */
 public final class CrashHistory {
@@ -17,9 +18,7 @@ public final class CrashHistory {
         StringBuilder out = new StringBuilder();
         for (Entry entry : entries) {
             out.append(entry.occurredAt).append('\t')
-                .append(entry.type == null ? "" : entry.type).append('\t')
-                .append((entry.message == null ? "" : entry.message).replace('\t', ' ').replace('\n', ' '))
-                .append('\n');
+                .append(entry.type.replace('\t', ' ').replace('\n', ' ')).append('\n');
         }
         return out.toString();
     }
@@ -30,9 +29,9 @@ public final class CrashHistory {
         for (String line : text.split("\n")) {
             if (line.isEmpty()) continue;
             String[] parts = line.split("\t", 3);
-            if (parts.length < 3) continue;
+            if (parts.length < 2) continue;
             try {
-                entries.add(new Entry(Long.parseLong(parts[0]), parts[1].trim(), parts[2].trim()));
+                entries.add(new Entry(Long.parseLong(parts[0]), parts[1].trim()));
             } catch (NumberFormatException ignored) {
                 // A damaged line is skipped instead of hiding the rest of the history.
             }
@@ -54,19 +53,15 @@ public final class CrashHistory {
     public static final class Entry {
         public final long occurredAt;
         public final String type;
-        public final String message;
 
-        public Entry(long occurredAt, String type, String message) {
+        public Entry(long occurredAt, String type) {
             this.occurredAt = occurredAt;
             this.type = type == null ? "" : type;
-            this.message = message == null ? "" : message;
         }
 
-        /** "IllegalStateException: bad state" without the package prefix. */
+        /** The type without its package. */
         public String label() {
-            int dot = type.lastIndexOf('.');
-            String shortType = dot >= 0 ? type.substring(dot + 1) : type;
-            return message.isEmpty() ? shortType : shortType + ": " + message;
+            return type.substring(type.lastIndexOf('.') + 1);
         }
     }
 }

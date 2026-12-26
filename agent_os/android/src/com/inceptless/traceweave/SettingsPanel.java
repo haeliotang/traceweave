@@ -88,7 +88,12 @@ final class SettingsPanel {
                 .setMessage(T.s("settings.reset_database_confirm", en))
                 .setNegativeButton(T.s("common.cancel", en), null)
                 .setPositiveButton(T.s("settings.reset_database", en), (dialog, which) -> {
-                    host.storeRef().resetLocalDatabase();
+                    try {
+                        host.storeRef().resetLocalDatabase();
+                    } catch (IllegalStateException error) {
+                        host.failWith(error);
+                        return;
+                    }
                     host.restartForReset();
                 })
                 .show());
@@ -136,7 +141,7 @@ final class SettingsPanel {
         LinearLayout pairingRow = new LinearLayout(host);
         pairingRow.setOrientation(LinearLayout.HORIZONTAL);
         TextView pairingState = new TextView(host);
-        int paired = host.storeRef().listPairings().size();
+        int paired = host.storeRef().pairingCount();
         pairingState.setText(T.format("settings.paired_count", en, paired));
         pairingState.setTextSize(11);
         pairingState.setTextColor(Ui.muted(host));
@@ -145,6 +150,14 @@ final class SettingsPanel {
         host.addActionButton(pairingRow, T.s("settingspanel.5", en), view -> host.showPairingDialog());
         host.addActionButton(pairingRow, T.s("settingspanel.6", en), view -> host.showPairingList());
         root.addView(pairingRow);
+
+        if (host.storeRef().droppedPairings() > 0) {
+            TextView dropped = new TextView(host);
+            dropped.setText(T.format("pair.dropped_message", en, host.storeRef().droppedPairings()));
+            dropped.setTextSize(12);
+            dropped.setTextColor(0xFFB45309);
+            root.addView(dropped);
+        }
 
         root.addView(host.syncPanelRef().settingsSection(en));
 
@@ -263,6 +276,8 @@ final class SettingsPanel {
         cloudModelStatus.setText(config.enabled
             ? T.format("settings.cloud_configured", en, config.modelName)
             : (T.s("settings.cloud_planning_is_disabled_task_planni", en)));
+        if (CloudModelConfig.needsApiKeyAgain(host))
+            cloudModelStatus.append("\n" + T.s("settings.api_key_again", en));
     }
 
     void promptCloudModelConfig() {
@@ -283,8 +298,13 @@ final class SettingsPanel {
 
         final EditText keyInput = Ui.input(host, T.s("settingspanel.28", en));
         keyInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        keyInput.setText(current.apiKey);
+        // The stored key is never put back on screen.
+        final boolean keyStored = !current.apiKey.isEmpty();
+        if (keyStored) keyInput.setHint(T.s("settings.api_key_kept", en));
         fields.addView(keyInput);
+        final android.widget.CheckBox removeKey = new android.widget.CheckBox(host);
+        removeKey.setText(T.s("settings.api_key_remove", en));
+        if (keyStored) fields.addView(removeKey);
 
         final boolean[] keyVisible = {false};
         final Button toggleKeyVisBtn = new Button(host);
@@ -322,10 +342,18 @@ final class SettingsPanel {
                     host.toast(T.s("settings.use_https_for_cloud_endpoints_http_is", en));
                     return;
                 }
+                String apiKey = keyInput.getText().toString().trim();
+                keyInput.setText("");
+                boolean keyDropped = false;
+                if (apiKey.isEmpty() && keyStored && !removeKey.isChecked()) {
+                    if (EndpointName.same(CloudModelClient.normalizeEndpointUrl(endpointUrl),
+                            CloudModelClient.normalizeEndpointUrl(current.endpointUrl))) apiKey = current.apiKey;
+                    else keyDropped = true;
+                }
                 CloudModelConfig updated = new CloudModelConfig(
                     enabledCheck.isChecked(),
                     endpointUrl,
-                    keyInput.getText().toString(),
+                    apiKey,
                     modelInput.getText().toString(),
                     CloudModelConfig.DEFAULT_TIMEOUT_MILLIS,
                     CloudModelConfig.DEFAULT_TEMPERATURE
@@ -335,7 +363,7 @@ final class SettingsPanel {
                     return;
                 }
                 refreshCloud();
-                host.toast(T.s("settingspanel.36", en));
+                host.toast(T.s(keyDropped ? "settings.api_key_not_moved" : "settingspanel.36", en));
             })
             .create();
         cloudDialog.show();

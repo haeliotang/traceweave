@@ -53,7 +53,10 @@ public final class ArchiveAudit {
             for (Row row : rows) {
                 if (!previous.equals(row.prevHash == null ? "" : row.prevHash))
                     return new Verdict(false, "archive_chain_broken");
-                String expected = row.digestVersion >= AuditChain.DIGEST_VERSION_LENGTH_PREFIXED
+                if (row.digestVersion != AuditChain.DIGEST_VERSION_LEGACY
+                        && row.digestVersion != AuditChain.DIGEST_VERSION_LENGTH_PREFIXED)
+                    return new Verdict(false, "archive_digest_version_unknown");
+                String expected = row.digestVersion == AuditChain.DIGEST_VERSION_LENGTH_PREFIXED
                     ? AuditChain.digestV2(previous, row.id, row.taskId, row.occurredAt, row.event)
                     : AuditChain.digestV1(previous, row.id, row.taskId, row.occurredAt, row.event);
                 if (!expected.equals(row.hash)) return new Verdict(false, "archive_hash_mismatch");

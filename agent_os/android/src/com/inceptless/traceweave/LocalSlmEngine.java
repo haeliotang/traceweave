@@ -87,97 +87,6 @@ final class LocalSlmEngine implements ReasoningEngine {
                              List<AgentStore.Memory> memories, boolean en) {
         String goal = userGoal == null ? "" : userGoal.trim();
 
-        if (NativeAgentCore.isAvailable()) {
-            try {
-                org.json.JSONArray memArr = new org.json.JSONArray();
-                if (memories != null) {
-                    for (AgentStore.Memory m : memories) {
-                        if (m != null && m.content != null && !m.content.isEmpty()) {
-                            memArr.put(m.content);
-                        }
-                    }
-                }
-
-                org.json.JSONArray capsArr = new org.json.JSONArray();
-                if (availableCaps != null) {
-                    for (CapabilityDescriptor desc : availableCaps) {
-                        org.json.JSONObject capObj = new org.json.JSONObject();
-                        capObj.put("capability", desc.capability);
-                        capObj.put("scope", desc.scope);
-                        capObj.put("description", desc.description);
-                        capsArr.put(capObj);
-                    }
-                }
-
-                String planJson = NativeAgentCore.edgeSlmPlan(
-                        taskId,
-                        goal,
-                        memArr.toString(),
-                        capsArr.toString(),
-                        0L
-                );
-
-                if (planJson != null && !planJson.isEmpty()) {
-                    org.json.JSONObject outObj = new org.json.JSONObject(planJson);
-                    org.json.JSONObject planObj = outObj.optJSONObject("plan");
-                    if (planObj != null) {
-                        org.json.JSONArray stepsArr = planObj.optJSONArray("steps");
-                        if (stepsArr != null && stepsArr.length() > 0) {
-                            Set<String> supportedCaps = new HashSet<>();
-                            if (availableCaps != null) {
-                                for (CapabilityDescriptor desc : availableCaps) {
-                                    if (desc != null && desc.capability != null) {
-                                        supportedCaps.add(desc.capability);
-                                    }
-                                }
-                            }
-
-                            List<ExecutionPlan.Step> steps = new ArrayList<>();
-                            for (int i = 0; i < stepsArr.length(); i++) {
-                                org.json.JSONObject sObj = stepsArr.getJSONObject(i);
-                                String cap = sObj.optString("capability", CapabilityBroker.DEMO_NOTE_CAPABILITY);
-                                if (!supportedCaps.isEmpty() && !supportedCaps.contains(cap)) {
-                                    continue;
-                                }
-                                steps.add(new ExecutionPlan.Step(
-                                        steps.size(),
-                                        sObj.optString("title", "步骤 " + (steps.size() + 1)),
-                                        cap,
-                                        sObj.optString("scope", CapabilityBroker.DEMO_NOTE_SCOPE),
-                                        "本地规则规划",
-                                        ExecutionPlan.STEP_PENDING,
-                                        "",
-                                        0L
-                                ));
-                            }
-                            boolean hasSynthesis = false;
-                            for (ExecutionPlan.Step s : steps) {
-                                if ("builtin.synthesis".equals(s.capability)) {
-                                    hasSynthesis = true;
-                                    break;
-                                }
-                            }
-                            if (!hasSynthesis) {
-                                steps.add(new ExecutionPlan.Step(
-                                        steps.size(),
-                                        T.s("step.synthesis.title", en),
-                                        "builtin.synthesis",
-                                        "local_inference",
-                                        T.s("step.synthesis.desc", en),
-                                        ExecutionPlan.STEP_PENDING,
-                                        "",
-                                        0L
-                                ));
-                            }
-                            return new ExecutionPlan(taskId, goal, steps, System.currentTimeMillis(), 0);
-                        }
-                    }
-                }
-            } catch (Exception e) {
-                // Fallback to Java heuristic on failure
-            }
-        }
-
         float[] logits = inferIntentLogits(goal, memories);
 
         Set<String> supportedCaps = new HashSet<>();
@@ -324,45 +233,9 @@ final class LocalSlmEngine implements ReasoningEngine {
     }
 
     /**
-     * Computes quantized neural logit predictions across the 6 capability classes using Zero-Copy JNI.
-     */
-    static void inferIntentLogitsZeroCopy(String goal, String[] memories, float[] outLogits) {
-        if (NativeAgentCore.isAvailable()) {
-            NativeAgentCore.inferZeroCopy(goal, memories, outLogits);
-            return;
-        }
-        List<AgentStore.Memory> memList = null;
-        if (memories != null && memories.length > 0) {
-            memList = new ArrayList<>();
-            for (int i = 0; i < memories.length; i++) {
-                memList.add(new AgentStore.Memory("m-" + i, "fact", memories[i], "test", "", 0, 0));
-            }
-        }
-        float[] res = computeJavaLogits(goal, memList);
-        System.arraycopy(res, 0, outLogits, 0, Math.min(res.length, outLogits.length));
-    }
-
-    /**
      * Computes quantized neural logit predictions across the 6 capability classes.
      */
     static float[] inferIntentLogits(String goal, List<AgentStore.Memory> memories) {
-        if (NativeAgentCore.isAvailable()) {
-            try {
-                float[] nativeLogits = new float[NUM_CAPABILITY_CLASSES];
-                String[] memStrs = null;
-                if (memories != null && !memories.isEmpty()) {
-                    memStrs = new String[memories.size()];
-                    for (int i = 0; i < memories.size(); i++) {
-                        memStrs[i] = memories.get(i).content;
-                    }
-                }
-                NativeAgentCore.inferZeroCopy(goal, memStrs, nativeLogits);
-                return nativeLogits;
-            } catch (Throwable t) {
-                // Graceful fallback to Java quantized feed-forward projection on exception
-            }
-        }
-
         return computeJavaLogits(goal, memories);
     }
 

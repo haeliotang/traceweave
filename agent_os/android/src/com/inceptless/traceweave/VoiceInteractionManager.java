@@ -136,12 +136,11 @@ public final class VoiceInteractionManager {
 
             // DirectByteBuffer for zero-copy JNI transfer
             final ByteBuffer directBuf = ByteBuffer.allocateDirect(BYTES_PER_FRAME).order(ByteOrder.nativeOrder());
-            final float[] metrics = new float[3]; // [isSpeech, energyRms, zcr]
             final short[] pcmCopyBuf = new short[SAMPLES_PER_FRAME];
 
             mCaptureThread = new Thread(() -> {
                 try {
-                    captureLoop(activeRecord, directBuf, metrics, pcmCopyBuf);
+                    captureLoop(activeRecord, directBuf, pcmCopyBuf);
                 } finally {
                     finishCapture(activeRecord);
                 }
@@ -153,12 +152,12 @@ public final class VoiceInteractionManager {
             Log.i(TAG, "Continuous 16kHz AudioRecord pipeline activated on Pixel 6a");
             return true;
         } catch (SecurityException se) {
-            Log.e(TAG, "Audio recording security exception: permission not granted", se);
+            Log.e(TAG, "Audio recording permission not granted");
             releaseFailedStart();
             notifyError("RECORD_AUDIO 运行时权限未授予");
             return false;
         } catch (Exception e) {
-            Log.e(TAG, "Failed to start AudioRecord", e);
+            Log.e(TAG, "Failed to start AudioRecord");
             releaseFailedStart();
             notifyError("录音启动失败: " + e.getMessage());
             return false;
@@ -182,7 +181,7 @@ public final class VoiceInteractionManager {
     /**
      * Background audio loop processing 20ms frames at real-time NEON SIMD speed.
      */
-    private void captureLoop(AudioRecord record, ByteBuffer directBuf, float[] metrics, short[] pcmCopyBuf) {
+    private void captureLoop(AudioRecord record, ByteBuffer directBuf, short[] pcmCopyBuf) {
         boolean inSpeech = false;
         int speechFrameCount = 0;
         int silentFrameCount = 0;
@@ -206,24 +205,10 @@ public final class VoiceInteractionManager {
             directBuf.position(0);
             directBuf.asShortBuffer().get(pcmCopyBuf);
 
-            // 1. Rust NEON SIMD DSP Zero-Copy Analysis
-            boolean isSpeech = false;
-            float energyRms = 0.0f;
-            float zcr = 0.0f;
-
-            if (NativeAgentCore.isAvailable()) {
-                boolean ok = NativeAgentCore.analyzeVoiceDirect(directBuf, 0, SAMPLES_PER_FRAME, metrics);
-                if (ok) {
-                    isSpeech = metrics[0] > 0.5f;
-                    energyRms = metrics[1];
-                    zcr = metrics[2];
-                }
-            } else {
-                // Java fallback calculation
-                energyRms = calculateJavaRms(pcmCopyBuf);
-                zcr = calculateJavaZcr(pcmCopyBuf);
-                isSpeech = energyRms > 0.02f && zcr > 0.01f;
-            }
+            // 1. Speech detection from energy and zero crossings
+            float energyRms = calculateJavaRms(pcmCopyBuf);
+            float zcr = calculateJavaZcr(pcmCopyBuf);
+            boolean isSpeech = isSpeech(energyRms, zcr);
 
             // 2. Physical Sensorium In-Pocket Gating
             boolean isGated = false;
@@ -301,17 +286,7 @@ public final class VoiceInteractionManager {
                                 offset += SAMPLES_PER_FRAME;
                             }
 
-                            // Classify offline intent in background
-                            String recognizedIntent = "speech_burst";
-                            try {
-                                if (NativeAgentCore.isAvailable()) {
-                                    // Keyword spotting / phonetic intent
-                                    JSONObject cls = classifyIntent("任务");
-                                    recognizedIntent = cls.optString("intent", "speech_burst");
-                                }
-                            } catch (Exception ignored) {}
-
-                            final String finalIntent = recognizedIntent;
+                            final String finalIntent = "speech_burst";
                             mMainHandler.post(() -> {
                                 VoiceListener l = mListener;
                                 if (l != null) l.onSpeechEnd(fullSpeech, finalIntent);
@@ -415,27 +390,19 @@ public final class VoiceInteractionManager {
         return (float) zc / (float) samples.length;
     }
 
-    // =========================================================================
-    // STATIC TEST & INTENT SPOTTER HELPERS
-    // =========================================================================
-
+    /** The same detection as the capture loop, for the test button. */
     public static JSONObject processPcmFrame(short[] samples) {
+        float energy = calculateJavaRms(samples);
+        JSONObject result = new JSONObject();
         try {
-            String json = NativeAgentCore.analyzeVoicePcm(samples);
-            return new JSONObject(json);
-        } catch (Exception e) {
-            Log.e(TAG, "Failed to analyze voice PCM: " + e.getMessage());
-            return new JSONObject();
+            result.put("is_speech", isSpeech(energy, calculateJavaZcr(samples))).put("energy_rms", energy);
+        } catch (org.json.JSONException impossible) {
+            Log.e(TAG, "Voice test failed");
         }
+        return result;
     }
 
-    public static JSONObject classifyIntent(String transcript) {
-        try {
-            String json = NativeAgentCore.classifyVoiceIntent(transcript);
-            return new JSONObject(json);
-        } catch (Exception e) {
-            Log.e(TAG, "Failed to classify voice intent: " + e.getMessage());
-            return new JSONObject();
-        }
+    private static boolean isSpeech(float energy, float zcr) {
+        return energy > 0.02f && zcr > 0.01f;
     }
 }

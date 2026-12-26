@@ -39,6 +39,17 @@ public final class AuditChainHostTest {
         tampered.set(0, new AuditChain.Row("a", "other", 1, "task_created", "", firstHash));
         check(AuditChain.firstBrokenIndex(tampered) == 0, "tampered row detected");
 
+        // A version this app does not know is never checked by the rules of another one.
+        for (int version : new int[]{0, 3, 255}) {
+            List<AuditChain.Row> unknown = new ArrayList<>(rows);
+            unknown.set(1, new AuditChain.Row("b", "task", 2, "task_succeeded", firstHash, secondHash, version));
+            check(AuditChain.firstBrokenIndex(unknown) == 1, "unknown digest version " + version);
+        }
+        List<AuditChain.Row> downgraded = new ArrayList<>(rows);
+        downgraded.set(1, new AuditChain.Row("b", "task", 2, "task_succeeded", firstHash, secondHash,
+            AuditChain.DIGEST_VERSION_LEGACY));
+        check(AuditChain.firstBrokenIndex(downgraded) == 1, "a row relabelled as version 1");
+
         // Empty chain is intact.
         check(AuditChain.firstBrokenIndex(new ArrayList<>()) == -1, "empty chain");
 

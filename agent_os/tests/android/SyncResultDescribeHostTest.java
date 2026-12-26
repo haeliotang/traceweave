@@ -7,10 +7,10 @@ public final class SyncResultDescribeHostTest {
     public static void main(String[] args) {
         expect("", "尚未同步", "Never synced");
         expect("ok:3", "已同步 · 3 条变更", "Synced · 3 changes");
-        expect("paired", "已配对，尚未同步", "Paired, not synced yet");
-        expect("no response", "对端不在线", "Peer offline");
-        expect("skipped: no paired device", "已跳过", "Skipped");
-        expect("error: boom", "失败", "Failed");
+        expect("ok", "已同步", "Synced");
+        expect("failed:network", "对端不在线", "Peer offline");
+        expect("failed:timeout", "对端不在线", "Peer offline");
+        expect("failed:untrusted", "失败", "Failed");
         System.out.println("SYNC_DESCRIBE_OK");
     }
 

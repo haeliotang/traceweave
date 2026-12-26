@@ -6,41 +6,23 @@ package com.inceptless.traceweave;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.nio.CharBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
-import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 
-import javax.crypto.AEADBadTagException;
-import javax.crypto.Cipher;
-import javax.crypto.Mac;
-import javax.crypto.spec.GCMParameterSpec;
-import javax.crypto.spec.SecretKeySpec;
-
+/** The records inside an archive. {@link ArchiveContainer} protects them. */
 final class MemoryArchive {
     private static final String FORMAT = ArchiveCompat.FORMAT;
     private static final int SCHEMA_VERSION = 6;
-    private static final int ENCRYPTION_VERSION = 3;
-    private static final int PBKDF2_ITERATIONS = 600000;
-    private static final int SALT_BYTES = 16;
-    private static final int NONCE_BYTES = 12;
-    private static final int GCM_TAG_BITS = 128;
-    private static final int HEADER_BYTES = 4 + 1 + 4 + SALT_BYTES + NONCE_BYTES;
-    private static final int MAX_ARCHIVE_BYTES = 32 * 1024 * 1024;
     static final int MAX_RECORDS = 20000;
-    private static final byte[] MAGIC = new byte[]{'T', 'A', 'O', 'S'};
-    private static final SecureRandom RANDOM = new SecureRandom();
 
     static final class Data {
         final ArrayList<AgentStore.Task> tasks = new ArrayList<>();
@@ -48,6 +30,8 @@ final class MemoryArchive {
         final ArrayList<AgentStore.AuditEvent> audit = new ArrayList<>();
         final ArrayList<AgentStore.Tombstone> tombstones = new ArrayList<>();
         long exportedAt;
+        /** Version of the container this came from; 1 to 3 are the old formats. */
+        int containerVersion = ArchiveContainer.CURRENT;
         /** Chain head of the audit rows inside this archive, so an outside copy can be checked. */
         String auditHead = "";
         int auditCount;
@@ -62,142 +46,27 @@ final class MemoryArchive {
     private MemoryArchive() {}
 
     static byte[] encrypt(Data data, char[] passphrase) throws Exception {
-        validatePassphrase(passphrase, true);
         long recordCount = (long) data.tasks.size() + data.memories.size() + data.audit.size() + data.tombstones.size();
         if (recordCount > MAX_RECORDS) throw new IllegalArgumentException("The archive contains too many records");
         byte[] plaintext = toJson(data).getBytes(StandardCharsets.UTF_8);
-        if (plaintext.length + HEADER_BYTES + GCM_TAG_BITS / 8 > MAX_ARCHIVE_BYTES) {
-            Arrays.fill(plaintext, (byte) 0);
-            throw new IllegalArgumentException("The archive is larger than the 32 MiB limit");
-        }
-
-        byte[] keyBytes = null;
         try {
-            byte[] salt = new byte[SALT_BYTES];
-            byte[] nonce = new byte[NONCE_BYTES];
-            RANDOM.nextBytes(salt);
-            RANDOM.nextBytes(nonce);
-            byte[] header = header(salt, nonce);
-            keyBytes = deriveKey(passphrase, salt);
-            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(keyBytes, "AES"),
-                new GCMParameterSpec(GCM_TAG_BITS, nonce));
-            cipher.updateAAD(header);
-            byte[] ciphertext = cipher.doFinal(plaintext);
-            return ByteBuffer.allocate(header.length + ciphertext.length).put(header).put(ciphertext).array();
-        } finally {
-            if (keyBytes != null) Arrays.fill(keyBytes, (byte) 0);
-            Arrays.fill(plaintext, (byte) 0);
-        }
-    }
-
-    static Data decrypt(InputStream input, char[] passphrase) throws Exception {
-        validatePassphrase(passphrase, false);
-        byte[] archive = readBounded(input);
-        if (archive.length < HEADER_BYTES + GCM_TAG_BITS / 8)
-            throw new IOException("This is not a complete Agent OS memory archive");
-        if (archive.length > MAX_ARCHIVE_BYTES) throw new IOException("The archive is larger than the 32 MiB limit");
-
-        ByteBuffer headerBuffer = ByteBuffer.wrap(archive, 0, HEADER_BYTES).order(ByteOrder.BIG_ENDIAN);
-        for (byte magicByte : MAGIC) {
-            if (headerBuffer.get() != magicByte) throw new IOException("This is not an Agent OS memory archive");
-        }
-        int version = headerBuffer.get() & 0xff;
-        int iterations = headerBuffer.getInt();
-        if (version < 1 || version > ENCRYPTION_VERSION) throw new IOException("Unsupported archive encryption version");
-        if (iterations != PBKDF2_ITERATIONS) throw new IOException("Unsupported archive key derivation parameters");
-        byte[] salt = new byte[SALT_BYTES];
-        byte[] nonce = new byte[NONCE_BYTES];
-        headerBuffer.get(salt);
-        headerBuffer.get(nonce);
-        byte[] header = Arrays.copyOfRange(archive, 0, HEADER_BYTES);
-        byte[] ciphertext = Arrays.copyOfRange(archive, HEADER_BYTES, archive.length);
-        byte[] keyBytes = deriveKey(passphrase, salt);
-        byte[] plaintext;
-        try {
-            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(keyBytes, "AES"),
-                new GCMParameterSpec(GCM_TAG_BITS, nonce));
-            cipher.updateAAD(header);
-            plaintext = cipher.doFinal(ciphertext);
-        } catch (AEADBadTagException error) {
-            throw new SecurityException("The passphrase is incorrect or the archive is damaged");
-        } finally {
-            Arrays.fill(keyBytes, (byte) 0);
-            Arrays.fill(ciphertext, (byte) 0);
-            Arrays.fill(archive, (byte) 0);
-        }
-        try {
-            return fromJson(decodeUtf8(plaintext));
+            return ArchiveContainer.seal(plaintext, passphrase);
         } finally {
             Arrays.fill(plaintext, (byte) 0);
         }
     }
 
-    private static byte[] header(byte[] salt, byte[] nonce) {
-        return ByteBuffer.allocate(HEADER_BYTES).order(ByteOrder.BIG_ENDIAN)
-            .put(MAGIC)
-            .put((byte) ENCRYPTION_VERSION)
-            .putInt(PBKDF2_ITERATIONS)
-            .put(salt)
-            .put(nonce)
-            .array();
-    }
-
-    private static byte[] readBounded(InputStream input) throws IOException {
-        ByteArrayOutputStream output = new ByteArrayOutputStream();
-        byte[] buffer = new byte[8192];
-        int count;
-        while ((count = input.read(buffer)) != -1) {
-            if (count == 0) {
-                int oneByte = input.read();
-                if (oneByte == -1) break;
-                if (output.size() + 1 > MAX_ARCHIVE_BYTES)
-                    throw new IOException("The archive is larger than the 32 MiB limit");
-                output.write(oneByte);
-            } else {
-                if (output.size() + count > MAX_ARCHIVE_BYTES)
-                    throw new IOException("The archive is larger than the 32 MiB limit");
-                output.write(buffer, 0, count);
-            }
-        }
-        return output.toByteArray();
-    }
-
-    static byte[] deriveKey(char[] passphrase, byte[] salt) throws Exception {
-        ByteBuffer encoded = StandardCharsets.UTF_8.newEncoder()
-            .onMalformedInput(CodingErrorAction.REPORT)
-            .onUnmappableCharacter(CodingErrorAction.REPORT)
-            .encode(CharBuffer.wrap(passphrase));
-        byte[] password = new byte[encoded.remaining()];
-        encoded.get(password);
-        Mac mac = Mac.getInstance("HmacSHA256");
+    /** @param legacyConfirmed the user agreed to read an archive in one of the old formats */
+    static Data decrypt(InputStream input, char[] passphrase, boolean legacyConfirmed) throws Exception {
+        byte[] archive = ArchiveContainer.read(input);
+        byte[] plaintext = ArchiveContainer.open(archive, passphrase, legacyConfirmed);
         try {
-            mac.init(new SecretKeySpec(password, "HmacSHA256"));
-            byte[] firstBlock = ByteBuffer.allocate(salt.length + 4).order(ByteOrder.BIG_ENDIAN)
-                .put(salt).putInt(1).array();
-            byte[] current = mac.doFinal(firstBlock);
-            byte[] result = current.clone();
-            for (int iteration = 1; iteration < PBKDF2_ITERATIONS; iteration++) {
-                byte[] next = mac.doFinal(current);
-                Arrays.fill(current, (byte) 0);
-                current = next;
-                for (int index = 0; index < result.length; index++) result[index] ^= current[index];
-            }
-            Arrays.fill(current, (byte) 0);
-            Arrays.fill(firstBlock, (byte) 0);
-            return result;
+            Data data = fromJson(decodeUtf8(plaintext));
+            data.containerVersion = ArchiveContainer.version(archive);
+            return data;
         } finally {
-            Arrays.fill(password, (byte) 0);
+            Arrays.fill(plaintext, (byte) 0);
         }
-    }
-
-    private static void validatePassphrase(char[] passphrase, boolean requireStrength) {
-        if (passphrase == null || passphrase.length == 0) throw new IllegalArgumentException("Enter the archive passphrase");
-        int characters = Character.codePointCount(passphrase, 0, passphrase.length);
-        if (characters > 256) throw new IllegalArgumentException("The passphrase is limited to 256 characters");
-        if (requireStrength && characters < 12)
-            throw new IllegalArgumentException("Use a passphrase with at least 12 characters");
     }
 
     private static String toJson(Data data) throws Exception {

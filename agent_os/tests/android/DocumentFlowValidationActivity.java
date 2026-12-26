@@ -193,7 +193,9 @@ public final class DocumentFlowValidationActivity extends Activity {
     }
 
     private void clearFixture(AgentStore store) {
-        for (String table : java.util.Arrays.asList("audit", "tasks", "memories", "tombstones")) store.getWritableDatabase().delete(table, null, null);
+        for (String table : java.util.Arrays.asList("audit", "tasks", "memories", "tombstones", "memory_versions", "memory_candidates", "memory_history")) store.getWritableDatabase().delete(table, null, null);
+        // Rows were removed behind the back of the audit trail; accept that as the user would.
+        store.rebuildAnchors();
     }
 
     private void memoryBoundary(AgentStore store) throws Exception {
@@ -220,7 +222,7 @@ public final class DocumentFlowValidationActivity extends Activity {
         store.savePlan(task.id, new ExecutionPlan(task.id, task.title, java.util.Collections.emptyList(), 1, 0).withContext(context.toString()));
         byte[] archive = store.exportArchive(ARCHIVE_PASSWORD.toCharArray());
         clearFixture(store);
-        store.importArchive(new java.io.ByteArrayInputStream(archive), ARCHIVE_PASSWORD.toCharArray());
+        store.importArchive(new java.io.ByteArrayInputStream(archive), ARCHIVE_PASSWORD.toCharArray(), false);
         AgentStore.Task imported = store.getTask(task.id);
         check(imported != null && TaskContext.localOnly(imported.plan), "maximum snapshot imports readably with local-only policy");
         check(padding.toString().equals(new org.json.JSONObject(imported.plan.context).getString("padding")), "maximum snapshot import preserves content without truncation");
@@ -638,21 +640,40 @@ public final class DocumentFlowValidationActivity extends Activity {
         return builder.toString();
     }
 
-    private static final String SYNC_SEED_A = "6f1d2c3b4a5968778695a4b3c2d1e0f00112233445566778899aabbccddeeff0";
-    private static final String SYNC_SEED_B = "0f1e2d3c4b5a69788796a5b4c3d2e1f000112233445566778899aabbccddeeff";
+    private static final int SYNC_NODE_PORT = 47911;
+    private static final int SYNC_NODE_PAIR_PORT = 47913;
+    /** Carries the digits that the two users read to each other. */
+    private static final int SYNC_NODE_USERS_PORT = 47914;
+    private static final long SYNC_WAIT_MS = 40_000;
     private static final String SYNC_NODE_A_MEMORY = "SYNTHETIC sync node A memory";
     private static final String SYNC_NODE_B_MEMORY = "SYNTHETIC sync node B memory";
 
     private void seedSyncNode(AgentStore store, String marker, String actor) throws Exception {
         if (getSharedPreferences("document_validation", 0).getBoolean("sync_seeded_" + actor, false)) return;
-        AgentStore.Memory memory = store.createMemory(AgentStore.MEMORY_FACT, marker);
+        AgentStore.Memory memory = memoryWithoutVersion(store, marker);
         store.mergeMemoryVersions(memory.id,
-            java.util.Collections.singletonList(mergeVersion(actor, 1, shortHash(marker), false)));
-        if ("node-a".equals(actor)) {
-            store.savePairing("node-b", shortHash("node-b-fingerprint"), SyncProbe.nativePeerId(SYNC_SEED_B),
-                SyncPairing.STATUS_ACTIVE);
-        }
+            java.util.Collections.singletonList(mergeVersion(actor, 1, store.contentMac(marker), false)));
         getSharedPreferences("document_validation", 0).edit().putBoolean("sync_seeded_" + actor, true).commit();
+    }
+
+    /** The checks of the merge rules set every version themselves. */
+    private AgentStore.Memory memoryWithoutVersion(AgentStore store, String content) throws Exception {
+        AgentStore.Memory memory = store.createMemory(AgentStore.MEMORY_FACT, content);
+        store.getWritableDatabase().delete("memory_versions", "memory_id=?", new String[]{memory.id});
+        return memory;
+    }
+
+    /** The device that this node paired with in the first round, or null. */
+    private AgentStore.Pairing syncNodePeer(AgentStore store) {
+        return store.pairing(getSharedPreferences("document_validation", 0).getString("sync_peer", ""));
+    }
+
+    private void rememberSyncNodePeer(AgentStore.Pairing pairing) {
+        getSharedPreferences("document_validation", 0).edit().putString("sync_peer", pairing.deviceId).commit();
+    }
+
+    private boolean syncNodeWasPaired() {
+        return getSharedPreferences("document_validation", 0).contains("sync_peer");
     }
 
     private AgentStore.Memory sharedMemory(AgentStore store) throws Exception {
@@ -766,24 +787,36 @@ public final class DocumentFlowValidationActivity extends Activity {
     }
 
     private void syncRevokeNodeB(AgentStore store) throws Exception {
-        check(SyncPairing.isActive(store, "node-b", shortHash("node-b-fingerprint")), "node B is paired before revocation");
-        SyncPairing.revoke(store, "node-b");
-        check(!SyncPairing.isActive(store, "node-b", shortHash("node-b-fingerprint")), "node B is revoked");
+        AgentStore.Pairing peer = syncNodePeer(store);
+        check(peer != null && peer.usable(), "node B is paired before revocation");
+        SyncPairing.revoke(store, peer.deviceId);
+        check(syncNodePeer(store) == null, "node B is revoked");
     }
 
     private void syncExpectRevoked(AgentStore store) throws Exception {
-        byte[] request = SyncExchange.encode(store.exportSyncRecords());
-        byte[] response = SyncProbe.nativeDialOnce(SYNC_SEED_B, 47911, SyncProbe.nativePeerId(SYNC_SEED_A), request);
-        String text = response == null ? "" : new String(response, java.nio.charset.StandardCharsets.UTF_8);
-        check(text.contains("revoked"), "revoked device is refused at the next request");
-        check(!store.listMemories().isEmpty(), "the refused exchange changed nothing locally");
+        AgentStore.Pairing peer = syncNodePeer(store);
+        check(peer != null, "this node still knows node A");
+        int memories = store.listMemories().size();
+        String reason = "none";
+        try {
+            SyncProbe.dialing(() -> SyncRunner.dial(store, DeviceIdentity.open(this, store.pairingCount()), peer,
+                "127.0.0.1", SYNC_NODE_PORT, SYNC_WAIT_MS));
+        } catch (Exception error) {
+            reason = SyncFailure.reason(error);
+        }
+        check(SyncFailure.rejected(reason) || "closed".equals(reason), "revoked device is refused at the next session: " + reason);
+        check(memories > 0 && store.listMemories().size() == memories, "the refused exchange changed nothing locally");
     }
 
     private void syncDialUnreachable(AgentStore store) throws Exception {
-        String peerA = SyncProbe.nativePeerId(SYNC_SEED_A);
-        byte[] request = SyncExchange.encode(store.exportSyncRecords());
-        byte[] response = SyncProbe.nativeDialOnce(SYNC_SEED_B, 47912, peerA, request);
-        check(response == null, "dialling without a listener fails instead of hanging or succeeding");
+        String reason = "none";
+        try {
+            SyncTransport.dial(new SyncProbe.SoftwareKey(), "127.0.0.1", 47912, new SyncProbe.SoftwareKey().publicKey(),
+                SyncRecords.encode(store.exportSyncRecords()), 5_000);
+        } catch (Exception error) {
+            reason = SyncFailure.reason(error);
+        }
+        check("network".equals(reason), "dialling without a listener fails instead of hanging or succeeding: " + reason);
     }
 
     private void syncEdit(AgentStore store, String actor, String content) throws Exception {
@@ -794,7 +827,7 @@ public final class DocumentFlowValidationActivity extends Activity {
                 new java.util.TreeMap<>(java.util.Collections.singletonMap(actor, 2L)), shortHash(content), false)));
         boolean recorded = false;
         for (MemoryMerge.Version version : store.listMemoryVersions(memory.id))
-            if (shortHash(content).equals(version.contentHash)) recorded = true;
+            if (store.contentMac(content).equals(version.contentHash)) recorded = true;
         check(recorded, "local edit is recorded as a version");
     }
 
@@ -811,7 +844,7 @@ public final class DocumentFlowValidationActivity extends Activity {
         AgentStore.Memory memory = sharedMemory(store);
         check(memory != null, "shared memory is present before resolution");
         java.util.List<MemoryMerge.Version> reviewed = store.listMemoryVersions(memory.id);
-        String targetHash = shortHash("SYNTHETIC sync B edit");
+        String targetHash = store.contentMac("SYNTHETIC sync B edit");
         MemoryMerge.Version chosen = null;
         for (MemoryMerge.Version version : reviewed) if (targetHash.equals(version.contentHash)) chosen = version;
         check(chosen != null && reviewed.size() == 2, "the peer edit is one of the reviewed candidates");
@@ -854,27 +887,38 @@ public final class DocumentFlowValidationActivity extends Activity {
 
     private void syncNodeServe(AgentStore store) throws Exception {
         seedSyncNode(store, SYNC_NODE_A_MEMORY, "node-a");
-        String peerB = SyncProbe.nativePeerId(SYNC_SEED_B);
-        String result = SyncProbe.nativeServeOnce(SYNC_SEED_A, 47911, peerB, request -> {
-            boolean active;
-            try {
-                active = SyncPairing.isActive(store, "node-b", shortHash("node-b-fingerprint"));
-            } catch (Exception error) {
-                active = false;
-            }
-            if (!active) return "{\"error\":\"revoked\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            return SyncExchange.handle(store, request);
-        });
-        check(result != null && result.startsWith("OK"), "sync node A served one exchange: " + result);
+        DeviceIdentity key = DeviceIdentity.openOrCreate(this, store.pairingCount());
+        if (!syncNodeWasPaired()) rememberSyncNodePeer(SyncPairing.serve(store, key, SYNC_NODE_PAIR_PORT,
+            SyncProbe.user(SYNC_NODE_USERS_PORT, true), SYNC_WAIT_MS));
+        AgentStore.Pairing peer = syncNodePeer(store);
+        if (peer != null) {
+            check(SyncRunner.serve(store, key, peer, SYNC_NODE_PORT, SYNC_WAIT_MS) == 1, "sync node A served one exchange");
+            return;
+        }
+        // Node B was revoked: this node now waits for another device only.
+        AgentStore.Pairing another = store.savePairing(new SyncProbe.SoftwareKey().publicKey(), "sync_session_accepted:test");
+        String reason = "none";
+        try {
+            SyncRunner.serve(store, key, another, SYNC_NODE_PORT, 20_000);
+        } catch (Exception error) {
+            reason = SyncFailure.reason(error);
+        }
+        SyncPairing.revoke(store, another.deviceId);
+        check("timeout".equals(reason), "nobody else was served: " + reason);
+        boolean refused = false;
+        for (AgentStore.AuditEvent event : store.listRecentAuditEvents(10))
+            if (event.event.startsWith("sync_session_refused:serve:")) refused = true;
+        check(refused, "the refused session of node B is recorded");
     }
 
     private void syncNodeExchange(AgentStore store) throws Exception {
         seedSyncNode(store, SYNC_NODE_B_MEMORY, "node-b");
-        String peerA = SyncProbe.nativePeerId(SYNC_SEED_A);
-        byte[] request = SyncExchange.encode(store.exportSyncRecords());
-        byte[] response = SyncProbe.nativeDialOnce(SYNC_SEED_B, 47911, peerA, request);
-        check(response != null && response.length > 0, "peer returned its records");
-        SyncExchange.mergeResponse(store, response);
+        DeviceIdentity key = DeviceIdentity.openOrCreate(this, store.pairingCount());
+        if (!syncNodeWasPaired()) rememberSyncNodePeer(SyncProbe.dialing(() -> SyncPairing.dial(store, key,
+            new AddressParser.Address("127.0.0.1", SYNC_NODE_PAIR_PORT), SyncProbe.user(SYNC_NODE_USERS_PORT, false), SYNC_WAIT_MS)));
+        int applied = SyncProbe.dialing(() -> SyncRunner.dial(store, key, syncNodePeer(store), "127.0.0.1",
+            SYNC_NODE_PORT, SYNC_WAIT_MS));
+        check(applied >= 0, "peer returned its records");
         check(store.listMemories().size() >= 1, "the exchange left at least the peer memory");
     }
 
@@ -897,9 +941,9 @@ public final class DocumentFlowValidationActivity extends Activity {
 
     private void syncRecordApply(AgentStore store) throws Exception {
         clearFixture(store);
-        AgentStore.Memory memory = store.createMemory(AgentStore.MEMORY_FACT, "SYNTHETIC sync v1");
+        AgentStore.Memory memory = memoryWithoutVersion(store, "SYNTHETIC sync v1");
         store.mergeMemoryVersions(memory.id,
-            java.util.Collections.singletonList(mergeVersion("device-a", 1, shortHash("SYNTHETIC sync v1"), false)));
+            java.util.Collections.singletonList(mergeVersion("device-a", 1, store.contentMac("SYNTHETIC sync v1"), false)));
         int applied = store.mergeSyncRecords(java.util.Collections.singletonList(
             syncRecord(memory.id, "SYNTHETIC sync v2", "device-a", 2, false)));
         check(applied == 1, "newer remote record is applied");
@@ -921,9 +965,9 @@ public final class DocumentFlowValidationActivity extends Activity {
 
     private void syncRecordConcurrent(AgentStore store) throws Exception {
         clearFixture(store);
-        AgentStore.Memory memory = store.createMemory(AgentStore.MEMORY_FACT, "SYNTHETIC base");
+        AgentStore.Memory memory = memoryWithoutVersion(store, "SYNTHETIC base");
         store.mergeMemoryVersions(memory.id,
-            java.util.Collections.singletonList(mergeVersion("device-a", 1, shortHash("SYNTHETIC base"), false)));
+            java.util.Collections.singletonList(mergeVersion("device-a", 1, store.contentMac("SYNTHETIC base"), false)));
         int applied = store.mergeSyncRecords(java.util.Collections.singletonList(
             syncRecord(memory.id, "SYNTHETIC other", "device-b", 1, false)));
         check(applied == 0, "concurrent record is kept as a candidate, not applied");
@@ -933,9 +977,9 @@ public final class DocumentFlowValidationActivity extends Activity {
 
     private void syncRecordRoundtrip(AgentStore store) throws Exception {
         clearFixture(store);
-        AgentStore.Memory memory = store.createMemory(AgentStore.MEMORY_FACT, "SYNTHETIC roundtrip");
+        AgentStore.Memory memory = memoryWithoutVersion(store, "SYNTHETIC roundtrip");
         store.mergeMemoryVersions(memory.id,
-            java.util.Collections.singletonList(mergeVersion("device-a", 4, shortHash("SYNTHETIC roundtrip"), false)));
+            java.util.Collections.singletonList(mergeVersion("device-a", 4, store.contentMac("SYNTHETIC roundtrip"), false)));
         java.util.List<AgentStore.SyncRecord> exported = store.exportSyncRecords();
         check(exported.size() == 1, "one versioned record is exported");
         store.getWritableDatabase().delete("memories", null, null);
@@ -946,185 +990,210 @@ public final class DocumentFlowValidationActivity extends Activity {
     }
 
     private void syncHandlerExchange(AgentStore store) throws Exception {
-        final String seedA = shortHash("sync-install-a");
-        final String seedB = shortHash("sync-install-b");
-        String peerA = SyncProbe.nativePeerId(seedA);
-        String peerB = SyncProbe.nativePeerId(seedB);
-        check(peerA != null && peerB != null && !peerA.equals(peerB), "two distinct peers derived from seeds");
-        final String[] serverResult = new String[1];
-        Thread server = new Thread(() -> serverResult[0] = SyncProbe.nativeServeOnce(seedA, 47901, peerB,
-            request -> {
-                byte[] prefix = "ack:".getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                byte[] reply = new byte[prefix.length + request.length];
-                System.arraycopy(prefix, 0, reply, 0, prefix.length);
-                System.arraycopy(request, 0, reply, prefix.length, request.length);
-                return reply;
-            }), "sync-server");
-        server.start();
-        Thread.sleep(900);
-        byte[] response = SyncProbe.nativeDialOnce(seedB, 47901, peerA,
-            "hello".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        SyncProbe.SoftwareKey keyA = new SyncProbe.SoftwareKey(), keyB = new SyncProbe.SoftwareKey();
+        byte[] publicA = keyA.publicKey(), publicB = keyB.publicKey();
+        check(!java.util.Arrays.equals(publicA, publicB), "two distinct devices");
+        final Object[] served = new Object[1];
+        Thread server = serving(served, () -> SyncTransport.serve(keyA, 47901, publicB, request -> {
+            byte[] prefix = "ack:".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            byte[] reply = java.util.Arrays.copyOf(prefix, prefix.length + request.length);
+            System.arraycopy(request, 0, reply, prefix.length, request.length);
+            return reply;
+        }, SYNC_WAIT_MS));
+        byte[] response = SyncProbe.dialing(() -> SyncTransport.dial(keyB, "127.0.0.1", 47901, publicA,
+            "hello".getBytes(java.nio.charset.StandardCharsets.UTF_8), SYNC_WAIT_MS));
         server.join(30000);
-        check(response != null, "dial returned a response");
         check("ack:hello".equals(new String(response, java.nio.charset.StandardCharsets.UTF_8)),
             "server handler response arrived over the transport");
-        check(serverResult[0] != null && serverResult[0].startsWith("OK"), "server finished the session");
+        check(Integer.valueOf(1).equals(served[0]), "server finished the session: " + served[0]);
+    }
+
+    /** Runs the listening side; {@code result} gets its value or its error. */
+    private static Thread serving(Object[] result, java.util.concurrent.Callable<?> body) {
+        Thread server = new Thread(() -> {
+            try {
+                result[0] = body.call();
+            } catch (Exception error) {
+                result[0] = error;
+            }
+        }, "sync-server");
+        server.start();
+        return server;
     }
 
     private void syncUnpairedRejected(AgentStore store) throws Exception {
-        final String seedA = shortHash("sync-install-a");
-        final String seedC = shortHash("sync-install-c");
-        String peerC = SyncProbe.nativePeerId(seedC);
-        final String[] serverResult = new String[1];
-        Thread server = new Thread(() -> serverResult[0] = SyncProbe.nativeServeOnce(seedA, 47902, peerC,
-            request -> request), "sync-server-unpaired");
-        server.start();
-        Thread.sleep(900);
-        byte[] response = SyncProbe.nativeDialOnce(shortHash("sync-install-d"), 47902, SyncProbe.nativePeerId(seedA),
-            "hello".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        SyncProbe.SoftwareKey keyA = new SyncProbe.SoftwareKey();
+        byte[] publicA = keyA.publicKey(), publicC = new SyncProbe.SoftwareKey().publicKey();
+        final Object[] served = new Object[1];
+        final boolean[] asked = new boolean[1];
+        Thread server = serving(served, () -> SyncTransport.serve(keyA, 47902, publicC, request -> {
+            asked[0] = true;
+            return request;
+        }, 8_000));
+        boolean refused = false;
+        try {
+            SyncProbe.dialing(() -> SyncTransport.dial(new SyncProbe.SoftwareKey(), "127.0.0.1", 47902, publicA,
+                "hello".getBytes(java.nio.charset.StandardCharsets.UTF_8), 8_000));
+        } catch (java.io.IOException | SecurityException error) {
+            refused = true;
+        }
         server.join(30000);
-        check(response == null, "an unpaired peer receives no response");
+        check(refused && !asked[0], "an unpaired peer receives no response");
+        check(served[0] instanceof Exception, "the listener served nobody");
     }
 
     private void pairUiRevoked(AgentStore store) throws Exception {
-        check(store.activePairings().isEmpty(), "revoking from the settings list leaves no active device");
-        AgentStore.Pairing rotated = store.pairing("rotate-2");
-        check(rotated != null && SyncPairing.STATUS_REVOKED.equals(rotated.status), "revoked device keeps a revoked record");
+        check(store.listPairings().isEmpty(), "revoking from the settings list leaves no paired device");
+        boolean recorded = false;
+        for (AgentStore.AuditEvent event : store.listRecentAuditEvents(50))
+            if (event.event.startsWith("pair_revoked:")) recorded = true;
+        check(recorded, "the revocation is recorded");
+    }
+
+    /** Pairs a new synthetic device as the pairing session would; returns its public key. */
+    private byte[] pairSynthetic(AgentStore store, String name) throws Exception {
+        byte[] publicKey = new SyncProbe.SoftwareKey().publicKey();
+        AgentStore.Pairing pairing = store.savePairing(publicKey, "sync_session_accepted:test");
+        getSharedPreferences("document_validation", 0).edit().putString("pair_" + name, pairing.deviceId).commit();
+        return publicKey;
+    }
+
+    private AgentStore.Pairing syntheticPairing(AgentStore store, String name) {
+        return store.pairing(getSharedPreferences("document_validation", 0).getString("pair_" + name, ""));
     }
 
     private void pairRevoke(AgentStore store) throws Exception {
         store.getWritableDatabase().delete("pairings", null, null);
-        DeviceIdentity.create();
-        String local = DeviceIdentity.fingerprint();
-        String remote = shortHash("revoke-remote");
-        SyncPairing.pairOutOfBand(store, local, remote, "revoke-1", "peer-1", remote);
-        check(SyncPairing.isActive(store, "revoke-1", remote), "fresh pairing is active");
-        SyncPairing.revoke(store, "revoke-1");
-        check(!SyncPairing.isActive(store, "revoke-1", remote), "revoked pairing is inactive");
-        check(store.activePairings().isEmpty(), "revoked device leaves the active allow-list");
-        check(store.pairing("revoke-1") != null, "revocation keeps the record for audit");
+        pairSynthetic(store, "revoke");
+        AgentStore.Pairing pairing = syntheticPairing(store, "revoke");
+        check(pairing != null && pairing.usable(), "fresh pairing is active");
+        SyncPairing.revoke(store, pairing.deviceId);
+        check(syntheticPairing(store, "revoke") == null, "revoked pairing is gone");
+        check(store.listPairings().isEmpty(), "revoked device leaves the allow-list");
+        check(store.listRecentAuditEvents(1).get(0).event.equals("pair_revoked:" + pairing.shortId()),
+            "revocation is kept in the audit trail");
     }
 
     private void pairReentry(AgentStore store) throws Exception {
-        boolean rejected = false;
-        try {
-            SyncPairing.revoke(store, "unknown-device");
-        } catch (IllegalArgumentException error) {
-            rejected = true;
-        }
-        check(rejected, "revoking an unknown device is rejected");
-        boolean inactive = !SyncPairing.isActive(store, "revoke-1", shortHash("revoke-remote"));
-        check(inactive, "old device cannot reuse its revoked binding");
-        check(!SyncPairing.isActive(store, "revoke-1", shortHash("other-fingerprint")),
-            "a changed fingerprint is not accepted for the revoked device");
+        int events = store.listRecentAuditEvents(100).size();
+        SyncPairing.revoke(store, "unknown-device");
+        check(store.listRecentAuditEvents(100).size() == events, "revoking an unknown device changes and records nothing");
+        check(syntheticPairing(store, "revoke") == null, "old device cannot reuse its revoked pairing");
     }
 
     private void pairRotate(AgentStore store) throws Exception {
-        DeviceIdentity.create();
-        String local = DeviceIdentity.fingerprint();
-        String fresh = shortHash("rotated-remote");
-        SyncPairing.pairOutOfBand(store, local, fresh, "rotate-2", "peer-2", fresh);
-        java.util.List<AgentStore.Pairing> active = store.activePairings();
-        check(active.size() == 1 && "rotate-2".equals(active.get(0).deviceId), "only the rotated device stays active");
-        check(SyncPairing.STATUS_REVOKED.equals(store.pairing("revoke-1").status), "old device stays revoked after rotation");
+        pairSynthetic(store, "rotated");
+        java.util.List<AgentStore.Pairing> pairings = store.listPairings();
+        check(pairings.size() == 1 && pairings.get(0).deviceId.equals(syntheticPairing(store, "rotated").deviceId),
+            "only the rotated device is paired");
+        check(syntheticPairing(store, "revoke") == null, "old device stays revoked after rotation");
     }
 
     private void pairUiVerify(AgentStore store) throws Exception {
-        String expected = shortHash("ui-remote-device");
         boolean found = false;
-        for (AgentStore.Pairing pairing : store.listPairings())
-            if (expected.equals(pairing.fingerprint) && SyncPairing.STATUS_ACTIVE.equals(pairing.status)) found = true;
+        for (AgentStore.Pairing pairing : store.listPairings()) {
+            boolean synthetic = false;
+            for (Object id : getSharedPreferences("document_validation", 0).getAll().values())
+                if (pairing.deviceId.equals(id)) synthetic = true;
+            if (!synthetic && pairing.usable()) found = true;
+        }
         check(found, "device paired through the settings dialog");
     }
 
     private void pairOffer(AgentStore store) throws Exception {
-        DeviceIdentity.create();
-        String local = DeviceIdentity.fingerprint();
-        String remote = shortHash("remote-device");
-        String card = PairingCard.encode(remote, "0011223344556677", "/ip4/192.168.1.20/tcp/45871");
-        PairingCard.Card parsed = PairingCard.parse(card);
-        check(remote.equals(parsed.fingerprint), "pairing card carries the fingerprint");
-        check("0011223344556677".equals(parsed.peerId), "pairing card carries the sync id");
-        check("/ip4/192.168.1.20/tcp/45871".equals(parsed.address), "pairing card carries the address");
+        SyncProbe.SoftwareKey one = new SyncProbe.SoftwareKey(), two = new SyncProbe.SoftwareKey();
+        final Object[] served = new Object[1];
+        Thread server = serving(served, () -> SyncTransport.pairServe(one, 47903, SyncProbe.user(47904, true), SYNC_WAIT_MS));
+        byte[] seen = SyncProbe.dialing(() -> SyncTransport.pairDial(two, "127.0.0.1", 47903,
+            SyncProbe.user(47904, false), SYNC_WAIT_MS));
+        server.join(30000);
+        check(java.util.Arrays.equals(one.publicKey(), seen), "pairing gives the key of the other device");
+        check(served[0] instanceof byte[] && java.util.Arrays.equals(two.publicKey(), (byte[]) served[0]), "on both sides");
+        // The user types the digits that are on the same screen.
+        final Object[] refused = new Object[1];
+        server = serving(refused, () -> SyncTransport.pairServe(one, 47905, (shown, left) -> shown, 15_000));
         boolean rejected = false;
         try {
-            PairingCard.parse(card.replace("192.168.1.20", "192.168.1.21"));
-        } catch (IllegalArgumentException error) {
+            SyncProbe.dialing(() -> SyncTransport.pairDial(two, "127.0.0.1", 47905, (shown, left) -> shown, 15_000));
+        } catch (java.io.IOException | SecurityException error) {
             rejected = true;
         }
-        check(rejected, "an edited pairing card fails its checksum");
-        rejected = false;
-        try {
-            PairingCard.parse(PairingCard.MAGIC + "\nfingerprint=" + local + "\n");
-        } catch (IllegalArgumentException error) {
-            rejected = true;
-        }
-        check(rejected, "a truncated pairing card is rejected");
+        server.join(30000);
+        check(rejected && refused[0] instanceof Exception, "the digits of this device do not pair it");
+        check(SyncPairing.validCode("012345") && !SyncPairing.validCode("01234") && !SyncPairing.validCode("01234a"),
+            "a code is six digits");
     }
 
     private void pairCreate(AgentStore store) throws Exception {
         store.getWritableDatabase().delete("pairings", null, null);
-        DeviceIdentity.create();
-        String local = DeviceIdentity.fingerprint();
-        String remote = shortHash("remote-device");
-        SyncPairing.pairOutOfBand(store, local, remote, "remote-1", "peer-1", remote);
+        byte[] remote = pairSynthetic(store, "created");
         java.util.List<AgentStore.Pairing> pairings = store.listPairings();
-        check(pairings.size() == 1 && remote.equals(pairings.get(0).fingerprint)
-            && SyncPairing.STATUS_ACTIVE.equals(pairings.get(0).status), "pairing record stored");
+        check(pairings.size() == 1 && java.util.Arrays.equals(remote, pairings.get(0).publicKey()), "pairing record stored");
         boolean rejected = false;
         try {
-            SyncPairing.pairOutOfBand(store, local, remote, "remote-2", "peer-2", shortHash("other-p256"));
-        } catch (IllegalArgumentException error) {
+            store.savePairing(java.util.Arrays.copyOf(remote, remote.length - 1), "sync_session_accepted:test");
+        } catch (SecurityException error) {
             rejected = true;
         }
-        check(rejected, "a verified fingerprint that is not the P-256 identity is rejected");
+        check(rejected, "a cut public key is rejected");
         rejected = false;
         try {
-            SyncPairing.pairOutOfBand(store, local, local, "remote-3", "peer-3", local);
-        } catch (IllegalStateException error) {
+            store.savePairing(new byte[65], "sync_session_accepted:test");
+        } catch (SecurityException error) {
             rejected = true;
         }
-        check(rejected, "self pairing is rejected");
+        check(rejected, "something that is not a device key is rejected");
         check(store.listPairings().size() == 1, "rejected pairings do not add records");
     }
 
     private void pairPersist(AgentStore store) throws Exception {
-        boolean found = false;
-        for (AgentStore.Pairing pairing : store.listPairings())
-            if ("remote-1".equals(pairing.deviceId) && SyncPairing.STATUS_ACTIVE.equals(pairing.status)) found = true;
-        check(found, "pairing survives a process restart");
+        AgentStore.Pairing pairing = syntheticPairing(store, "created");
+        check(pairing != null && pairing.usable(), "pairing survives a process restart");
     }
 
     private void syncNativeLoopback(AgentStore store) throws Exception {
-        String result = SyncProbe.nativeLoopback(47841);
-        check(result != null && result.startsWith("PASS"), "native loopback session passed: " + result);
+        check(SyncTransport.available(), "the native library is part of this app");
+        SyncProbe.SoftwareKey keyA = new SyncProbe.SoftwareKey(), keyB = new SyncProbe.SoftwareKey();
+        byte[] publicA = keyA.publicKey(), publicB = keyB.publicKey();
+        final Object[] served = new Object[1];
+        Thread server = serving(served, () -> SyncTransport.serve(keyA, 47841, publicB, request -> request, SYNC_WAIT_MS));
+        byte[] large = new byte[600_000];
+        new java.util.Random(5).nextBytes(large);
+        byte[] echo = SyncProbe.dialing(() -> SyncTransport.dial(keyB, "127.0.0.1", 47841, publicA, large, SYNC_WAIT_MS));
+        server.join(30000);
+        check(java.util.Arrays.equals(large, echo), "native loopback session passed");
     }
 
     private void syncBindingP256(AgentStore store) throws Exception {
-        DeviceIdentity.create();
-        byte[] publicKey = DeviceIdentity.publicKey();
-        byte[] digest = java.security.MessageDigest.getInstance("SHA-256").digest(publicKey);
-        byte[] deviceId = java.util.Arrays.copyOf(digest, 16);
-        byte[] peerId = new byte[38];
-        new java.util.Random(7).nextBytes(peerId);
-        byte[] nonce = new byte[32];
-        new java.util.Random(9).nextBytes(nonce);
-        byte[] transcript = SyncProbe.nativeTranscript(deviceId, peerId, nonce);
-        check(transcript != null && transcript.length > 0, "native binding transcript generated");
-        byte[] signature = DeviceIdentity.sign(transcript);
-        check(SyncProbe.nativeVerifyP256(transcript, signature, publicKey), "keystore P-256 signature verifies natively");
-        byte[] tampered = transcript.clone();
-        tampered[0] ^= 1;
-        check(!SyncProbe.nativeVerifyP256(tampered, signature, publicKey), "tampered transcript is rejected");
-        byte[] otherPeer = peerId.clone();
-        otherPeer[0] ^= 1;
-        check(!java.util.Arrays.equals(transcript, SyncProbe.nativeTranscript(deviceId, otherPeer, nonce)),
-            "different peer id produces a different transcript");
+        DeviceIdentity identity = DeviceIdentity.openOrCreate(this, store.pairingCount());
+        java.security.KeyStore keys = java.security.KeyStore.getInstance("AndroidKeyStore");
+        keys.load(null);
+        java.security.PublicKey half = keys.getCertificate(DeviceIdentity.SIGNER_ALIAS).getPublicKey();
+        check(java.util.Arrays.equals(identity.p256(), DeviceKeyRecord.point((java.security.interfaces.ECPublicKey) half)),
+            "the identity holds the point of the Keystore key");
+        byte[] message = "SYNTHETIC session transcript".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] signature = identity.sign(message);
+        java.security.Signature verifier = java.security.Signature.getInstance("SHA256withECDSA");
+        verifier.initVerify(half);
+        verifier.update(message);
+        check(verifier.verify(signature), "keystore P-256 signature verifies");
+        message[0] ^= 1;
+        verifier.initVerify(half);
+        verifier.update(message);
+        check(!verifier.verify(signature), "a changed message is rejected");
+        // A session proves both halves, so it fails if either of them does not fit the key.
+        SyncProbe.SoftwareKey other = new SyncProbe.SoftwareKey();
+        byte[] publicKey = identity.publicKey(), publicOther = other.publicKey();
+        final Object[] served = new Object[1];
+        Thread server = serving(served, () -> SyncTransport.serve(other, 47906, publicKey, request -> request, SYNC_WAIT_MS));
+        byte[] echo = SyncProbe.dialing(() -> SyncTransport.dial(identity, "127.0.0.1", 47906, publicOther, new byte[]{42}, SYNC_WAIT_MS));
+        server.join(30000);
+        check(echo.length == 1 && echo[0] == 42, "the device key proves itself in a session");
     }
 
     private void mergeCausal(AgentStore store) throws Exception {
         clearFixture(store);
-        AgentStore.Memory memory = store.createMemory(AgentStore.MEMORY_FACT, "SYNTHETIC merge base");
+        AgentStore.Memory memory = memoryWithoutVersion(store, "SYNTHETIC merge base");
         store.mergeMemoryVersions(memory.id, java.util.Collections.singletonList(mergeVersion("device-a", 1, shortHash("one"), false)));
         store.mergeMemoryVersions(memory.id, java.util.Collections.singletonList(mergeVersion("device-a", 2, shortHash("two"), false)));
         java.util.List<MemoryMerge.Version> versions = store.listMemoryVersions(memory.id);
@@ -1134,7 +1203,7 @@ public final class DocumentFlowValidationActivity extends Activity {
 
     private void mergeConcurrent(AgentStore store) throws Exception {
         clearFixture(store);
-        AgentStore.Memory memory = store.createMemory(AgentStore.MEMORY_FACT, "SYNTHETIC concurrent base");
+        AgentStore.Memory memory = memoryWithoutVersion(store, "SYNTHETIC concurrent base");
         store.mergeMemoryVersions(memory.id, java.util.Collections.singletonList(mergeVersion("device-a", 1, shortHash("a"), false)));
         store.mergeMemoryVersions(memory.id, java.util.Collections.singletonList(mergeVersion("device-b", 1, shortHash("b"), false)));
         java.util.List<MemoryMerge.Version> versions = store.listMemoryVersions(memory.id);
@@ -1145,7 +1214,7 @@ public final class DocumentFlowValidationActivity extends Activity {
 
     private void mergeTombstone(AgentStore store) throws Exception {
         clearFixture(store);
-        AgentStore.Memory memory = store.createMemory(AgentStore.MEMORY_FACT, "SYNTHETIC doomed");
+        AgentStore.Memory memory = memoryWithoutVersion(store, "SYNTHETIC doomed");
         store.mergeMemoryVersions(memory.id, java.util.Collections.singletonList(mergeVersion("device-a", 1, shortHash("a"), false)));
         store.mergeMemoryVersions(memory.id, java.util.Collections.singletonList(mergeVersion("device-b", 1, shortHash("b"), true)));
         check(store.listMemories().isEmpty(), "tombstone removes the memory even against a concurrent edit");
@@ -1159,7 +1228,7 @@ public final class DocumentFlowValidationActivity extends Activity {
 
     private void mergeReplayLimit(AgentStore store) throws Exception {
         clearFixture(store);
-        AgentStore.Memory memory = store.createMemory(AgentStore.MEMORY_FACT, "SYNTHETIC replay");
+        AgentStore.Memory memory = memoryWithoutVersion(store, "SYNTHETIC replay");
         MemoryMerge.Version version = mergeVersion("device-a", 3, shortHash("x"), false);
         store.mergeMemoryVersions(memory.id, java.util.Collections.singletonList(version));
         store.mergeMemoryVersions(memory.id, java.util.Collections.singletonList(version));
@@ -1178,13 +1247,13 @@ public final class DocumentFlowValidationActivity extends Activity {
 
     private void mergeResolve(AgentStore store) throws Exception {
         clearFixture(store);
-        AgentStore.Memory memory = store.createMemory(AgentStore.MEMORY_FACT, "SYNTHETIC resolve base");
-        store.mergeMemoryVersions(memory.id, java.util.Collections.singletonList(mergeVersion("device-a", 1, shortHash("SYNTHETIC resolve base"), false)));
-        store.mergeMemoryVersions(memory.id, java.util.Collections.singletonList(mergeVersion("device-b", 1, shortHash("SYNTHETIC resolved content"), false)));
+        AgentStore.Memory memory = memoryWithoutVersion(store, "SYNTHETIC resolve base");
+        store.mergeMemoryVersions(memory.id, java.util.Collections.singletonList(mergeVersion("device-a", 1, store.contentMac("SYNTHETIC resolve base"), false)));
+        store.mergeMemoryVersions(memory.id, java.util.Collections.singletonList(mergeVersion("device-b", 1, store.contentMac("SYNTHETIC resolved content"), false)));
         java.util.List<MemoryMerge.Version> reviewed = store.listMemoryVersions(memory.id);
         check(reviewed.size() == 2, "two candidates are available for review");
         MemoryMerge.Version chosen = null;
-        for (MemoryMerge.Version version : reviewed) if (shortHash("SYNTHETIC resolved content").equals(version.contentHash)) chosen = version;
+        for (MemoryMerge.Version version : reviewed) if (store.contentMac("SYNTHETIC resolved content").equals(version.contentHash)) chosen = version;
         boolean staleRejected = false;
         try {
             store.resolveMemoryVersion(memory.id, java.util.Collections.singletonList(reviewed.get(0)), chosen,
@@ -1236,7 +1305,7 @@ public final class DocumentFlowValidationActivity extends Activity {
             "no automatic replay after the reboot");
         byte[] archive = read(new java.io.File(getFilesDir(), "reboot-archive.taos"));
         MemoryArchive.Data data = MemoryArchive.decrypt(new java.io.ByteArrayInputStream(archive),
-            ARCHIVE_PASSWORD.toCharArray());
+            ARCHIVE_PASSWORD.toCharArray(), false);
         boolean found = false;
         for (AgentStore.Memory memory : data.memories)
             if ("SYNTHETIC reboot archive".equals(memory.content)) found = true;
@@ -1347,7 +1416,7 @@ public final class DocumentFlowValidationActivity extends Activity {
         java.io.File exported = new java.io.File(getFilesDir(), "exported.taos");
         check(exported.length() > 0, "exported archive was copied back for verification");
         MemoryArchive.Data data = MemoryArchive.decrypt(new java.io.ByteArrayInputStream(read(exported)),
-            ARCHIVE_PASSWORD.toCharArray());
+            ARCHIVE_PASSWORD.toCharArray(), false);
         boolean memoryFound = false;
         for (AgentStore.Memory memory : data.memories) if ("SYNTHETIC export UI memory".equals(memory.content)) memoryFound = true;
         boolean taskFound = false;
@@ -1395,17 +1464,17 @@ public final class DocumentFlowValidationActivity extends Activity {
         data.tombstones.add(new AgentStore.Tombstone("memory", memory.id, System.currentTimeMillis()));
         data.tombstones.add(new AgentStore.Tombstone("task", task.id, System.currentTimeMillis()));
         byte[] archive = MemoryArchive.encrypt(data, ARCHIVE_PASSWORD.toCharArray());
-        AgentStore.ArchiveReview review = store.reviewArchive(new java.io.ByteArrayInputStream(archive), ARCHIVE_PASSWORD.toCharArray());
+        AgentStore.ArchiveReview review = store.reviewArchive(new java.io.ByteArrayInputStream(archive), ARCHIVE_PASSWORD.toCharArray(), false);
         check(review.localMemoryDeletions == 1 && review.localTaskDeletions == 1, "preview counts local deletion targets");
         store.reviseMemory(memory, "SYNTHETIC edited after preview", 0);
         rejects(() -> store.importReviewedArchive(review, java.util.Collections.emptyMap()), "changed deletion target must invalidate archive review");
         check(store.listMemories().size() == 1 && "SYNTHETIC edited after preview".equals(store.listMemories().get(0).content),
             "stale deletion leaves the edited memory intact");
-        AgentStore.ArchiveReview taskReview = store.reviewArchive(new java.io.ByteArrayInputStream(archive), ARCHIVE_PASSWORD.toCharArray());
+        AgentStore.ArchiveReview taskReview = store.reviewArchive(new java.io.ByteArrayInputStream(archive), ARCHIVE_PASSWORD.toCharArray(), false);
         store.appendTaskEvent(task.id, "SYNTHETIC audit after preview");
         rejects(() -> store.importReviewedArchive(taskReview, java.util.Collections.emptyMap()), "changed task audit invalidates deletion review");
         check(store.getTask(task.id) != null && store.listMemories().size() == 1, "stale task review rolls back all deletions");
-        AgentStore.ArchiveReview fresh = store.reviewArchive(new java.io.ByteArrayInputStream(archive), ARCHIVE_PASSWORD.toCharArray());
+        AgentStore.ArchiveReview fresh = store.reviewArchive(new java.io.ByteArrayInputStream(archive), ARCHIVE_PASSWORD.toCharArray(), false);
         store.importReviewedArchive(fresh, java.util.Collections.emptyMap());
         check(store.getTask(task.id) == null && store.listMemories().isEmpty(), "freshly reviewed deletion is applied");
         clearFixture(store);
@@ -1415,9 +1484,9 @@ public final class DocumentFlowValidationActivity extends Activity {
         deletion.tombstones.add(new AgentStore.Tombstone("memory", future.id, System.currentTimeMillis()));
         byte[] deletionArchive = MemoryArchive.encrypt(deletion, ARCHIVE_PASSWORD.toCharArray());
         clearFixture(store);
-        AgentStore.ArchiveReview absent = store.reviewArchive(new java.io.ByteArrayInputStream(deletionArchive), ARCHIVE_PASSWORD.toCharArray());
+        AgentStore.ArchiveReview absent = store.reviewArchive(new java.io.ByteArrayInputStream(deletionArchive), ARCHIVE_PASSWORD.toCharArray(), false);
         check(absent.localMemoryDeletions == 0, "preview excludes absent deletion target");
-        store.importArchive(new java.io.ByteArrayInputStream(oldData), ARCHIVE_PASSWORD.toCharArray());
+        store.importArchive(new java.io.ByteArrayInputStream(oldData), ARCHIVE_PASSWORD.toCharArray(), false);
         rejects(() -> store.importReviewedArchive(absent, java.util.Collections.emptyMap()), "new deletion target invalidates preview");
         check(store.listMemories().size() == 1, "concurrently imported target is retained on stale review");
     }
@@ -1429,7 +1498,7 @@ public final class DocumentFlowValidationActivity extends Activity {
         MemoryArchive.Data identical = new MemoryArchive.Data();
         identical.memories.add(first);
         byte[] sameArchive = MemoryArchive.encrypt(identical, ARCHIVE_PASSWORD.toCharArray());
-        AgentStore.ArchiveReview sameReview = store.reviewArchive(new java.io.ByteArrayInputStream(sameArchive), ARCHIVE_PASSWORD.toCharArray());
+        AgentStore.ArchiveReview sameReview = store.reviewArchive(new java.io.ByteArrayInputStream(sameArchive), ARCHIVE_PASSWORD.toCharArray(), false);
         check(sameReview.conflicts.isEmpty(), "identical memory does not require a conflict decision");
         AgentStore.ImportResult sameResult = store.importReviewedArchive(sameReview, java.util.Collections.emptyMap());
         check(sameResult.memoryConflicts == 0 && sameResult.memoriesReplaced == 0, "identical import does not count as conflict or replacement");
@@ -1440,7 +1509,7 @@ public final class DocumentFlowValidationActivity extends Activity {
         data.memories.add(new AgentStore.Memory(first.id, first.kind, "SYNTHETIC archive first", first.createdAt, first.updatedAt));
         data.memories.add(new AgentStore.Memory(second.id, second.kind, "SYNTHETIC archive second", second.createdAt, second.updatedAt));
         byte[] archive = MemoryArchive.encrypt(data, ARCHIVE_PASSWORD.toCharArray());
-        AgentStore.ArchiveReview review = store.reviewArchive(new java.io.ByteArrayInputStream(archive), ARCHIVE_PASSWORD.toCharArray());
+        AgentStore.ArchiveReview review = store.reviewArchive(new java.io.ByteArrayInputStream(archive), ARCHIVE_PASSWORD.toCharArray(), false);
         check(review.conflicts.size() == 2, "two conflicts are reviewable");
         java.util.Map<String, Boolean> choices = new java.util.HashMap<>();
         choices.put(first.id, true); choices.put(second.id, false);
@@ -1448,7 +1517,7 @@ public final class DocumentFlowValidationActivity extends Activity {
         java.util.Map<String, String> values = new java.util.HashMap<>();
         for (AgentStore.Memory memory : store.listMemories()) values.put(memory.id, memory.content);
         check("SYNTHETIC archive first".equals(values.get(first.id)) && "SYNTHETIC local second".equals(values.get(second.id)), "individual choices applied");
-        AgentStore.ArchiveReview stale = store.reviewArchive(new java.io.ByteArrayInputStream(archive), ARCHIVE_PASSWORD.toCharArray());
+        AgentStore.ArchiveReview stale = store.reviewArchive(new java.io.ByteArrayInputStream(archive), ARCHIVE_PASSWORD.toCharArray(), false);
         AgentStore.Memory current = null;
         for (AgentStore.Memory memory : store.listMemories()) if (second.id.equals(memory.id)) current = memory;
         store.reviseMemory(current, "SYNTHETIC changed during review", 0);
@@ -1459,7 +1528,7 @@ public final class DocumentFlowValidationActivity extends Activity {
         choices.remove(second.id);
         rejects(() -> store.importReviewedArchive(stale, choices), "missing decision is rejected");
         choices.put(second.id, false);
-        AgentStore.ArchiveReview beforeDeletion = store.reviewArchive(new java.io.ByteArrayInputStream(archive), ARCHIVE_PASSWORD.toCharArray());
+        AgentStore.ArchiveReview beforeDeletion = store.reviewArchive(new java.io.ByteArrayInputStream(archive), ARCHIVE_PASSWORD.toCharArray(), false);
         store.deleteMemory(first.id);
         rejects(() -> store.importReviewedArchive(beforeDeletion, choices), "deletion invalidates reviewed conflict set");
         check(store.listMemories().size() == 1, "stale reviewed import cannot restore deleted memory");
@@ -1486,7 +1555,7 @@ public final class DocumentFlowValidationActivity extends Activity {
                 ids.put("uiFile", task.id);
         }
         byte[] archive = store.exportArchive(ARCHIVE_PASSWORD.toCharArray());
-        MemoryArchive.Data decoded = MemoryArchive.decrypt(new java.io.ByteArrayInputStream(archive), ARCHIVE_PASSWORD.toCharArray());
+        MemoryArchive.Data decoded = MemoryArchive.decrypt(new java.io.ByteArrayInputStream(archive), ARCHIVE_PASSWORD.toCharArray(), false);
         for (AgentStore.Task task : decoded.tasks) {
             if (task.id.equals(file.id)) {
                 org.json.JSONObject receipt = new org.json.JSONObject(task.plan.steps.get(0).observation);
@@ -1505,14 +1574,14 @@ public final class DocumentFlowValidationActivity extends Activity {
         for (String table : java.util.Arrays.asList("audit", "tasks", "memories", "tombstones")) store.getWritableDatabase().delete(table, null, null);
         byte[] archive = read(new java.io.File(getFilesDir(), "synthetic-migration.taos"));
         org.json.JSONObject ids = new org.json.JSONObject(new String(read(new java.io.File(getFilesDir(), "migration-ids.json")), "UTF-8"));
-        MemoryArchive.Data original = MemoryArchive.decrypt(new java.io.ByteArrayInputStream(archive), ARCHIVE_PASSWORD.toCharArray());
+        MemoryArchive.Data original = MemoryArchive.decrypt(new java.io.ByteArrayInputStream(archive), ARCHIVE_PASSWORD.toCharArray(), false);
         AgentStore.Memory conflict = null;
         for (AgentStore.Memory memory : original.memories) if (memory.id.equals(ids.getString("selected"))) conflict = memory;
         check(conflict != null, "source selection was exported");
         MemoryArchive.Data existing = new MemoryArchive.Data();
         existing.memories.add(new AgentStore.Memory(conflict.id, conflict.kind, "SYNTHETIC target local conflict", conflict.createdAt, conflict.updatedAt));
         existing.memories.add(new AgentStore.Memory(ids.getString("deleted"), AgentStore.MEMORY_FACT, "SYNTHETIC old deleted content", 1, 1));
-        store.importArchive(new java.io.ByteArrayInputStream(MemoryArchive.encrypt(existing, ARCHIVE_PASSWORD.toCharArray())), ARCHIVE_PASSWORD.toCharArray());
+        store.importArchive(new java.io.ByteArrayInputStream(MemoryArchive.encrypt(existing, ARCHIVE_PASSWORD.toCharArray())), ARCHIVE_PASSWORD.toCharArray(), false);
         store.importArchive(new java.io.ByteArrayInputStream(archive), ARCHIVE_PASSWORD.toCharArray(), false);
         boolean kept = false;
         for (AgentStore.Memory memory : store.listMemories()) if (memory.id.equals(conflict.id)) kept = "SYNTHETIC target local conflict".equals(memory.content);

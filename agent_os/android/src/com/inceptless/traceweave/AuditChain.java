@@ -73,9 +73,12 @@ public final class AuditChain {
         for (int index = 0; index < rows.size(); index++) {
             Row row = rows.get(index);
             if (!previous.equals(row.prevHash)) return index;
-            String expected = row.digestVersion >= DIGEST_VERSION_LENGTH_PREFIXED
-                ? digestV2(previous, row.id, row.taskId, row.occurredAt, row.event)
-                : digestV1(previous, row.id, row.taskId, row.occurredAt, row.event);
+            String expected;
+            if (row.digestVersion == DIGEST_VERSION_LENGTH_PREFIXED)
+                expected = digestV2(previous, row.id, row.taskId, row.occurredAt, row.event);
+            else if (row.digestVersion == DIGEST_VERSION_LEGACY)
+                expected = digestV1(previous, row.id, row.taskId, row.occurredAt, row.event);
+            else return index;
             if (!expected.equals(row.hash)) return index;
             previous = row.hash;
         }

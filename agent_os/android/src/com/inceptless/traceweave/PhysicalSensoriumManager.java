@@ -158,22 +158,13 @@ public final class PhysicalSensoriumManager implements SensorEventListener {
             telemetry.put("light_lux", reading(mLightLux, light)).put("proximity_cm", reading(mProximityCm, proximity));
             telemetry.put("light_age_ms", light ? now - mLightAt : JSONObject.NULL);
             telemetry.put("temperature_c", reading(mTemperatureC, true)).put("battery_level", reading(mBatteryLevel, true));
-            if (NativeAgentCore.isAvailable() && accel && gyro && light && proximity && !Float.isNaN(mTemperatureC) && !Float.isNaN(mBatteryLevel)) {
-                JSONObject result = new JSONObject(NativeAgentCore.processSensorTelemetry(telemetry.toString()));
-                java.util.Iterator<String> keys = telemetry.keys();
-                while (keys.hasNext()) { String key = keys.next(); result.put(key, telemetry.get(key)); }
-                result.put("monitoring", true).put("engine", "native_sensor_fusion");
-                result.put("native_motion_estimate", result.optString("motion_state", "Unknown"));
-                mLastContext = result;
-            } else {
-                mLastContext = SensorContext.fallback(telemetry, mIsMonitoring);
-            }
+            mLastContext = SensorContext.fallback(telemetry, mIsMonitoring);
             JSONObject change = mMotionWindow.lastChange();
             mLastContext.put("motion_state", accel && gyro ? mMotionWindow.state(now) : "Unknown")
                 .put("motion_sample_count", mMotionWindow.sampleCount(now))
                 .put("motion_method", "three_second_rule_window")
                 .put("motion_change", change == null ? JSONObject.NULL : change);
-        } catch (Exception error) { Log.e(TAG, "Sensor context unavailable", error); mLastContext = new JSONObject(); }
+        } catch (Exception error) { Log.e(TAG, "Sensor context unavailable"); mLastContext = new JSONObject(); }
         return mLastContext;
     }
 

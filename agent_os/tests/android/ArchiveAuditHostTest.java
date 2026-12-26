@@ -56,6 +56,15 @@ public final class ArchiveAuditHostTest {
         ArchiveAudit.Verdict forgedVerdict = ArchiveAudit.verify(previous, forged.size(), forged);
         check(!forgedVerdict.verified, "forged row rejected even with hashes present");
 
+        for (int version : new int[]{0, 3}) {
+            List<ArchiveAudit.Row> unknown = new ArrayList<>(exact);
+            unknown.set(1, new ArchiveAudit.Row("b", "task-1", 2000, "status_active", exact.get(1).prevHash,
+                exact.get(1).hash, version));
+            ArchiveAudit.Verdict verdict = ArchiveAudit.verify(previous, unknown.size(), unknown);
+            check(!verdict.verified && "archive_digest_version_unknown".equals(verdict.reason),
+                "unknown digest version " + version);
+        }
+
         check("".equals(ArchiveAudit.head(new ArrayList<>())), "no rows means no head");
         check(ArchiveAudit.matches("", new ArrayList<>()), "empty archive without a head is fine");
         System.out.println("PASS archive_audit checks=" + checks);

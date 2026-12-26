@@ -135,6 +135,8 @@ public final class WorkflowValidationActivity extends Activity {
 
     private void reset(AgentStore store) {
         for (String table : new String[]{"audit", "tasks", "memories", "tombstones"}) store.getWritableDatabase().delete(table, null, null);
+        // Rows were removed behind the back of the audit trail; accept that as the user would.
+        store.rebuildAnchors();
     }
     private void sensorContext() throws Exception {
         PhysicalSensoriumManager sensors = PhysicalSensoriumManager.getInstance(this);
@@ -226,7 +228,7 @@ public final class WorkflowValidationActivity extends Activity {
         byte[] ids = java.nio.file.Files.readAllBytes(new java.io.File(getFilesDir(), "migration-ids.json").toPath());
         JSONObject metadata = new JSONObject(new String(ids, java.nio.charset.StandardCharsets.UTF_8));
         try (java.io.FileInputStream input = openFileInput("synthetic-migration.taos")) {
-            store.importArchive(input, "synthetic-memory-lifecycle".toCharArray());
+            store.importArchive(input, "synthetic-memory-lifecycle".toCharArray(), false);
         }
         AgentStore.Memory memory = memoryById(store, metadata.getString("memoryId"));
         check(memory.expiresAt == metadata.getLong("expiresAt"), "new installation restores expiration");
@@ -266,7 +268,7 @@ public final class WorkflowValidationActivity extends Activity {
         rejects(() -> store.confirmSensorObservation(event, "SYNTHETIC duplicate", expires), "same observation cannot be saved twice");
         byte[] archive = store.exportArchive("synthetic-memory-lifecycle".toCharArray());
         reset(store);
-        store.importArchive(new java.io.ByteArrayInputStream(archive), "synthetic-memory-lifecycle".toCharArray());
+        store.importArchive(new java.io.ByteArrayInputStream(archive), "synthetic-memory-lifecycle".toCharArray(), false);
         check(memoryById(store, confirmed.id).expiresAt == expires && memoryById(store, original.id).isExpired(System.currentTimeMillis())
             && memoryById(store, original.id).userEdited, "archive restores expiry and user edit provenance");
         check(TaskContext.memories(store.getTask(historical.id).plan).get(0).expiresAt == expires, "archive preserves historical snapshot expiry");
@@ -279,7 +281,7 @@ public final class WorkflowValidationActivity extends Activity {
         store.deleteMemoriesReviewed(Collections.singletonList(latest));
         check(store.listMemories().size() == 1 && store.listMemories().get(0).id.equals(original.id), "reviewed deletion removes only selected source records");
         byte[] deleted = store.exportArchive("synthetic-memory-lifecycle".toCharArray());
-        check(MemoryArchive.decrypt(new java.io.ByteArrayInputStream(deleted), "synthetic-memory-lifecycle".toCharArray()).tombstones.size() == 1,
+        check(MemoryArchive.decrypt(new java.io.ByteArrayInputStream(deleted), "synthetic-memory-lifecycle".toCharArray(), false).tombstones.size() == 1,
             "reviewed deletion exports a tombstone");
         AgentStore.Memory expiredWorkflow = store.createMemory(AgentStore.MEMORY_WORKFLOW,
             new WorkflowTemplate("SYNTHETIC expired workflow", "Plan {{input}}").encode(), AgentStore.MEMORY_SOURCE_USER, "", System.currentTimeMillis() - 1);
@@ -293,7 +295,7 @@ public final class WorkflowValidationActivity extends Activity {
         badData.tasks.add(new AgentStore.Task(saved.id, saved.title, saved.status, saved.createdAt, saved.updatedAt,
             saved.jobId, saved.executionVersion, saved.executionStep, saved.checkpointNote, saved.result, badPlan));
         byte[] badArchive = MemoryArchive.encrypt(badData, "synthetic-memory-lifecycle".toCharArray());
-        rejects(() -> MemoryArchive.decrypt(new java.io.ByteArrayInputStream(badArchive), "synthetic-memory-lifecycle".toCharArray()),
+        rejects(() -> MemoryArchive.decrypt(new java.io.ByteArrayInputStream(badArchive), "synthetic-memory-lifecycle".toCharArray(), false),
             "malformed v6 snapshot is rejected before import");
     }
     private void check(boolean value, String message) { checks++; if (!value) throw new IllegalStateException(message); }
@@ -409,7 +411,7 @@ public final class WorkflowValidationActivity extends Activity {
         check(AgentStore.OUTCOME_UNKNOWN.equals(store.getTask(child.id).status), "escaped share content can be confirmed without duplicate handoff");
         byte[] archive = store.exportArchive("synthetic-escaped-share".toCharArray());
         reset(store);
-        store.importArchive(new java.io.ByteArrayInputStream(archive), "synthetic-escaped-share".toCharArray());
+        store.importArchive(new java.io.ByteArrayInputStream(archive), "synthetic-escaped-share".toCharArray(), false);
         check(AgentStore.OUTCOME_UNKNOWN.equals(store.getTask(child.id).status), "escaped share task survives archive restore");
     }
 
@@ -466,7 +468,7 @@ public final class WorkflowValidationActivity extends Activity {
     }
     private void memoryBranchTargetEdit(AgentStore store) throws Exception {
         reset(store);
-        store.importArchive(new java.io.ByteArrayInputStream(branchFile("branch-initial.taos")), BRANCH_PASSWORD.toCharArray());
+        store.importArchive(new java.io.ByteArrayInputStream(branchFile("branch-initial.taos")), BRANCH_PASSWORD.toCharArray(), false);
         JSONObject ids = branchIds();
         store.reviseMemory(memoryById(store, ids.getString("conflict")), "SYNTHETIC target offline edit", 0);
         check(store.listMemories().size() == 2, "target imported baseline and edited while offline");
@@ -480,24 +482,24 @@ public final class WorkflowValidationActivity extends Activity {
     }
     private void memoryBranchTargetResolve(AgentStore store) throws Exception {
         JSONObject ids = branchIds(); String conflict = ids.getString("conflict"), deleted = ids.getString("deleted");
-        AgentStore.ArchiveReview review = store.reviewArchive(new java.io.ByteArrayInputStream(branchFile("branch-source.taos")), BRANCH_PASSWORD.toCharArray());
+        AgentStore.ArchiveReview review = store.reviewArchive(new java.io.ByteArrayInputStream(branchFile("branch-source.taos")), BRANCH_PASSWORD.toCharArray(), false);
         check(review.conflicts.size() == 1 && review.conflicts.containsKey(conflict), "offline edits are presented for explicit choice");
         check("SYNTHETIC source offline edit".equals(review.conflicts.get(conflict).incoming.content)
             && "SYNTHETIC target offline edit".equals(review.conflicts.get(conflict).local.content), "both alternatives are retained for review");
         store.importReviewedArchive(review, java.util.Collections.singletonMap(conflict, false));
         check("SYNTHETIC target offline edit".equals(memoryById(store, conflict).content) && store.listMemories().size() == 1, "chosen target edit survives and deletion propagates");
-        store.importArchive(new java.io.ByteArrayInputStream(branchFile("branch-initial.taos")), BRANCH_PASSWORD.toCharArray());
+        store.importArchive(new java.io.ByteArrayInputStream(branchFile("branch-initial.taos")), BRANCH_PASSWORD.toCharArray(), false);
         check(store.listMemories().size() == 1 && store.listMemories().get(0).id.equals(conflict), "old archive cannot revive deleted memory");
         writeBranchFile("branch-target.taos", store.exportArchive(BRANCH_PASSWORD.toCharArray()));
         check(!conflict.equals(deleted), "deleted record is distinct");
     }
     private void memoryBranchSourceResolve(AgentStore store) throws Exception {
         JSONObject ids = branchIds(); String conflict = ids.getString("conflict");
-        AgentStore.ArchiveReview review = store.reviewArchive(new java.io.ByteArrayInputStream(branchFile("branch-target.taos")), BRANCH_PASSWORD.toCharArray());
+        AgentStore.ArchiveReview review = store.reviewArchive(new java.io.ByteArrayInputStream(branchFile("branch-target.taos")), BRANCH_PASSWORD.toCharArray(), false);
         check(review.conflicts.size() == 1 && review.conflicts.containsKey(conflict), "source explicitly reviews target decision");
         store.importReviewedArchive(review, java.util.Collections.singletonMap(conflict, true));
         check("SYNTHETIC target offline edit".equals(memoryById(store, conflict).content) && store.listMemories().size() == 1, "source converges to reviewed target edit without restoring deletion");
-        store.importArchive(new java.io.ByteArrayInputStream(branchFile("branch-initial.taos")), BRANCH_PASSWORD.toCharArray());
+        store.importArchive(new java.io.ByteArrayInputStream(branchFile("branch-initial.taos")), BRANCH_PASSWORD.toCharArray(), false);
         check(store.listMemories().size() == 1, "source also rejects old deleted content");
     }
 
@@ -539,7 +541,7 @@ public final class WorkflowValidationActivity extends Activity {
         rejects(() -> DocumentAction.readVerifiedContent(getContentResolver(), saved), "modified file rejected before new share");
         byte[] archive = store.exportArchive("synthetic-share-migration".toCharArray());
         reset(store);
-        store.importArchive(new java.io.ByteArrayInputStream(archive), "synthetic-share-migration".toCharArray());
+        store.importArchive(new java.io.ByteArrayInputStream(archive), "synthetic-share-migration".toCharArray(), false);
         check(WorkflowTemplate.decode(memoryById(store, template.id)).shareFollowup, "archive restores share workflow recipe");
         AgentStore.Task imported = store.getTask(parent.id);
         check("share_draft".equals(new JSONObject(imported.plan.context).getJSONObject("workflow").getJSONArray("steps").getString(1)), "archive restores workflow snapshot");
@@ -565,7 +567,7 @@ public final class WorkflowValidationActivity extends Activity {
     private void importShareMigration(AgentStore store) throws Exception {
         reset(store);
         try (java.io.FileInputStream in = openFileInput("share-migration.taos")) {
-            store.importArchive(in, "synthetic-share-migration".toCharArray());
+            store.importArchive(in, "synthetic-share-migration".toCharArray(), false);
         }
         byte[] data = java.nio.file.Files.readAllBytes(new java.io.File(getFilesDir(), "share-migration-ids.json").toPath());
         JSONObject ids = new JSONObject(new String(data, java.nio.charset.StandardCharsets.UTF_8));
@@ -734,7 +736,7 @@ public final class WorkflowValidationActivity extends Activity {
         check(!hashes[0].equals(hashes[1]), "different parameters create different verified contents");
         byte[] archive = store.exportArchive("synthetic-workflow-archive".toCharArray());
         reset(store);
-        store.importArchive(new java.io.ByteArrayInputStream(archive), "synthetic-workflow-archive".toCharArray());
+        store.importArchive(new java.io.ByteArrayInputStream(archive), "synthetic-workflow-archive".toCharArray(), false);
         check(WorkflowTemplate.decode(memoryById(store, chainTemplate.id)).calendarFollowup,
             "ordered workflow recipe survives archive restore");
         check(new JSONObject(store.getTask(chainRun.id).plan.context).getJSONObject("workflow").getJSONArray("steps").length() == 2,
