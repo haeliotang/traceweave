@@ -17,7 +17,7 @@ Working file for the branch `security/pqc-migration` (base `1ca102d`). Not evide
 - [x] Phase 7: supply chain
 - [x] Phase 8: tests, fuzzing, performance
 - [x] Phase 9: CI gates
-- [ ] Phase 10: clean-tree verification, final reports
+- [x] Phase 10: clean-tree verification, final reports
 
 Rules for heavy jobs: one cargo build at a time, `-j4`; stop anything over 4 GB resident; check free disk.
 
