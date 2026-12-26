@@ -55,10 +55,12 @@ All network traffic between Traceweave devices uses `traceweave_crypto::tls`:
 - Both sides present a certificate whose ML-DSA-65 key is vouched for by the composite device
   key. A `PeerPolicy` decides during the handshake whether that device may connect.
 - `require_hybrid` checks the group that was actually negotiated.
-- Before any application data, or in the first application message, each side signs the TLS
-  exporter value (`channel_binding`) with its composite device key. This makes the live
-  authentication depend on both algorithms, not on ML-DSA alone.
-- Reads have deadlines and size limits before anything is allocated or parsed.
+- Before any application data each side sends `tls::proof(role)`: its composite signature over
+  `role u8 | channel_binding`, with a purpose for each protocol (`NODE_CHANNEL`, `SYNC_CHANNEL`).
+  The dialer goes first. This makes the live authentication depend on both algorithms, not on
+  ML-DSA alone.
+- Setup has one deadline for the whole of it, not for each read. Sizes are checked before anything
+  is allocated or parsed.
 
 There is no plaintext mode except an explicit `--insecure-loopback` on a loopback address, for
 local tests. Connections to services of others (cloud model APIs) use the platform's TLS and are
@@ -172,6 +174,26 @@ ships one `libtraceweave_sync.so`. `SyncTransport` declares:
 `interface PairPrompt { String ask(String shown, int attemptsLeft); }` returns the typed digits,
 or null to cancel. Pairing returns the peer's encoded public key. All throw `SecurityException`
 or `java.io.IOException`; the message is safe to show and to log.
+
+Details of this boundary:
+
+- `nativeServe` answers one session of the pinned peer, on all IPv4 interfaces, and returns the
+  number of requests it answered (at least 1). It goes on listening after failed connections.
+- `timeoutMs` is 1 to 3 600 000 and covers the whole call, including the time a user needs to type.
+- `host` is an IP address. Names are not resolved.
+- `nativeDiscover` returns a JSON array: `[{"name":"tw-<random>","host":"192.0.2.7","port":47912}]`.
+  Only a phone in `nativePairServe` announces itself. The caller holds a Wi-Fi `MulticastLock`.
+- `ask` runs on the calling thread. `shown` is six digits. Null, or an exception, cancels.
+- One call of `nativePairServe` shows one code. If that pairing fails, the call ends.
+- An exception message is `class: text`. `SecurityException` classes: `untrusted`, `handshake`,
+  `proof`, `protocol`, `limit`, `code`, `argument`, and `key` (our own key store or random source
+  failed). `IOException` classes: `timeout`, `network`, `closed`, `cancelled`, `handler`. A dialer
+  that the listener does not trust sees `handshake` or `closed`: TLS tells it only after its side
+  of the handshake is done. A message without a class means an internal error.
+- `static native String nativeRejections()` returns what the last `nativeServe` or
+  `nativePairServe` **on the same thread** refused, as a JSON object from reason to count, for the
+  audit log, and clears it: `{"untrusted":2,"handshake":1}`. Reasons are the classes above and
+  `busy`; `{}` means none. `announce` means that discovery did not start and only the address works.
 
 ## 7. Phone storage
 

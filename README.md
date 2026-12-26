@@ -34,8 +34,8 @@ It is a headless, cross-platform Rust node with the same state semantics on macO
 
 | Layer | What exists today |
 | :--- | :--- |
-| **PC-0 portable core** | canonical state v5, vector-clock memories with tombstones, task checkpoints, effect records, policy merge, SHA-256 audit chain — 39 tests |
-| **PC-1 reference node** | headless CLI, P-256 device identity, signed/sealed handoffs, loopback HTTP serve/sync, pinned device/identity/audit-head, effect reconciliation — 107 tests |
+| **PC-0 portable core** | canonical state v6, vector-clock memories with tombstones, task checkpoints, effect records, policy merge, SHA-256 audit chain — 39 tests |
+| **PC-1 reference node** | headless CLI, hybrid ML-DSA-65 + P-256 device identity, signed/sealed handoffs, loopback HTTP serve/sync, pinned device/identity/audit-head, effect reconciliation — 107 tests |
 | **PC-2 identity & recovery** | personal identity root separate from device keys, device enrollment/revocation, encrypted recovery that keeps history but drops grants |
 | **PC-3 task continuity** | checkpoints resume on another node without replaying external effects; a changed model needs its own grant |
 | **Proof H** | Android → macOS continuity passed (real Pixel archive, Keystore-signed handoff) |
@@ -150,7 +150,7 @@ Current status:
 | Workstream | Deliverable | Needs a second Android phone |
 | :--- | :--- | :--- |
 | **PC-0 portable core** | Started: [`agent_os/portable/`](agent_os/portable) — records, policy, checkpoints, audit, canonical state format v5 with identity, golden bytes, parity with the existing Rust core, identity + revocation + recovery simulation, 39 tests | No |
-| **PC-1 reference node** | Started: [`agent_os/node/`](agent_os/node) — headless one-shot node, P-256 device identity (file, macOS Keychain or non-exportable Keychain key via key agent), encrypted state exchange, post-restart recovery, recovery-secret rebuild, Agent Sessions, Linux Secret Service backend (verified on Linux), Android archive extraction, sealed signed handoffs, task-step export, end-to-end PC-3 with HTTP effects and capability negotiation, clipboard, Reminders, Calendar, local Ollama models, model-generated plans, plan execution with per-step payloads, canonical state v3, Android v3 handoffs, Argon2id envelopes, signed external adapters, Android step continuation, revocation-enforced imports, model-backed Android synthesis with scope-selected models with node-level strict synthesis, state-carried policies (v4), Android v5 handoffs with a policy option, real note reading, model allowlists, tombstones, two-way task continuity, import previews, audit inspection, signed audit segments, node summaries, deduplicated foreign audit segments, unresolved-effect and step-regression import guards with canonical conflict records (v5), adapter allowlists, policy history, TWPH3 Argon2id handoffs, offline envelope/handoff verification, TWPH1 signing, three-node coordination, mailbox sync, loopback HTTP transport, recovery drill, private passphrase/token sources, labeled multi-token serve, token-device binding, signed HTTP challenges, serving timeouts, body caps, concurrency, a shared node lock, reproducible HTTP audit and protocol negotiation, a connection cap and recovery checks, sealed HTTP pushes, clear errors and sealed recovery, richer status, remote head pinning, allowlist merge, adapter denies, policy-unset tombstones, policy summaries, effect reconciliation counts, HTTP pending view, protocol discovery, client checks and separated identity fingerprints, preview identity checks, identity pinning, pin files, pin validation and versioned pins, signed pin files and state-hash pins, an isolated Android TWPH3 device round-trip with synthetic data, handoff timestamp guards and pin max-age, 128 CLI acceptance tests, a one-command continuity demo (`agent_os/scripts/portable_continuity_demo.sh`); **Proof H v1–v12 passed**: real Pixel archive migration, Keystore-signed handoff, real-data signing, production-device-key signing, task continuation, and strict-synthesis Android v5 states verified on macOS ([record](docs/proof_h_heterogeneous_2026-11-13.md)) | No |
+| **PC-1 reference node** | Started: [`agent_os/node/`](agent_os/node) — headless one-shot node, hybrid ML-DSA-65 + P-256 device identity (file, macOS Keychain or non-exportable Keychain key via key agent), encrypted state exchange, post-restart recovery, recovery-secret rebuild, Agent Sessions, Linux Secret Service backend (verified on Linux), Android archive extraction, sealed signed handoffs, task-step export, end-to-end PC-3 with HTTP effects and capability negotiation, clipboard, Reminders, Calendar, local Ollama models, model-generated plans, plan execution with per-step payloads, canonical state v3, Android v3 handoffs, Argon2id envelopes, signed external adapters, Android step continuation, revocation-enforced imports, model-backed Android synthesis with scope-selected models with node-level strict synthesis, state-carried policies (v4), Android v5 handoffs with a policy option, real note reading, model allowlists, tombstones, two-way task continuity, import previews, audit inspection, signed audit segments, node summaries, deduplicated foreign audit segments, unresolved-effect and step-regression import guards with canonical conflict records (v5), adapter allowlists, policy history, TWPH3 Argon2id handoffs, offline envelope/handoff verification, TWPH1 signing, three-node coordination, mailbox sync, loopback HTTP transport, recovery drill, private passphrase/token sources, labeled multi-token serve, token-device binding, signed HTTP challenges, serving timeouts, body caps, concurrency, a shared node lock, reproducible HTTP audit and protocol negotiation, a connection cap and recovery checks, sealed HTTP pushes, clear errors and sealed recovery, richer status, remote head pinning, allowlist merge, adapter denies, policy-unset tombstones, policy summaries, effect reconciliation counts, HTTP pending view, protocol discovery, client checks and separated identity fingerprints, preview identity checks, identity pinning, pin files, pin validation and versioned pins, signed pin files and state-hash pins, an isolated Android TWPH3 device round-trip with synthetic data, handoff timestamp guards and pin max-age, 128 CLI acceptance tests, a one-command continuity demo (`agent_os/scripts/portable_continuity_demo.sh`); **Proof H v1–v12 passed**: real Pixel archive migration, Keystore-signed handoff, real-data signing, production-device-key signing, task continuation, and strict-synthesis Android v5 states verified on macOS ([record](docs/proof_h_heterogeneous_2026-11-13.md)) | No |
 | **PC-2 identity & recovery** | Design + host simulation: [portable_identity_recovery_design_2026-11-13.md](docs/portable_identity_recovery_design_2026-11-13.md) — PRS-rooted personal identity, device enrollment/revocation/rotation, recovery that clears grants, identity in the canonical envelope (10 identity/state tests) | Design and simulation only |
 | **PC-3 task continuity** | Started: [`agent_os/node/`](agent_os/node) task commands — resume across devices, reconcile unknown effects, never replay a succeeded effect, re-authorize on the receiving device; a **real `file.write`** effect ran exactly once, and an **engine swap** (native vs openssl) kept task identity/history with per-engine grants ([record](docs/pc3_task_continuity_2026-11-14.md)) | Real capability + engine swap; LLM inference still out of scope |
 
@@ -193,14 +193,14 @@ concern in Android-specific machinery, which is exactly what PC-0 and PC-1 must 
           v                v               v                v
 +-----------------------------------------------------------------------------------------+
 |                         ANDROID DEVICE ADAPTER (current prototype)                     |
-|  Keystore P-256 key | Java AgentStore + Android SQLite | CapabilityBroker + Binder      |
+|  Hybrid device key  | Java AgentStore + Android SQLite | CapabilityBroker + Binder      |
 |  Audit hash chain + Keystore anchor | JobScheduler execution | Android View UI          |
 +-----------------------------------------------------------------------------------------+
           |
           | Rust JNI boundary (sync transport only; agentosd remains disabled)
           v
 +-----------------------------------------------------------------------------------------+
-|  Rust components: libp2p/Noise sync transport, P-256 verification, task journal,        |
+|  Rust components: post-quantum TLS 1.3 sync, hybrid signatures, task journal,           |
 |  causal memory merge, agent-IR passes (all experimental, not a running daemon)          |
 +-----------------------------------------------------------------------------------------+
 ```
@@ -261,7 +261,7 @@ External-agent interoperability is a future direction. Current validation covers
 The repository contains the following experimental components. Their presence in source does not mean they are end-to-end device capabilities:
 
 1. **Multi-Level Agent-IR Compilation & Deterministic Security Gates**
-   - Inspired by MLIR multi-level intermediate representation, Traceweave lowers tasks through four formal compilation passes: `SemanticNormalizationPass`, `DataPrivacyRedactionPass` (PII masking across scopes), `CycleAndDeadlockDetectionPass` (Kahn topological sort preventing circular dependencies), and `ExecutionLoweringPass` (cryptographic SHA-256 seal preventing parameter tampering).
+   - Inspired by MLIR multi-level intermediate representation, Traceweave lowers tasks through four formal compilation passes: `SemanticNormalizationPass`, `DataPrivacyRedactionPass` (PII masking across scopes), `CycleAndDeadlockDetectionPass` (Kahn topological sort preventing circular dependencies), and `ExecutionLoweringPass` (deterministic lowering to a sorted execution plan).
 
 2. **Traceweave Compute Engine (TCE) Heterogeneous Scheduling**
    - Experimental scheduling and kernel code; GPU/Vulkan and Edge TPU execution, thermal policy, and the cited latency are not verified as an end-to-end device runtime.
@@ -273,7 +273,7 @@ The repository contains the following experimental components. Their presence in
    - DSP and audio-related code exists, but continuous microphone ingestion, latency, and recognition quality are not part of the Phase 1 device acceptance.
 
 5. **Encrypted Memory Archive and Experimental Sync Code**
-   - The Android app supports user-created encrypted archive import/export. Memory merge uses vector clocks, tombstone priority and explicit conflict candidates (device-tested). The Rust sync transport carries those records over libp2p/Noise; it is validated in isolated installs and is not exposed through a running daemon.
+   - The Android app supports user-created encrypted archive import/export. Memory merge uses vector clocks, tombstone priority and explicit conflict candidates (device-tested). The Rust sync transport carries those records over TLS 1.3 with X25519MLKEM768 (the earlier libp2p/Noise transport is gone); the new channel has been tested on a computer, not yet between two phones, and is not exposed through a running daemon.
 
 6. **Scrollable Prototype Interface and Optional Overlay**
    - The main screen scrolls. The overlay service is optional and requires Android overlay access; the telemetry cards show prototype state and synthetic simulation values, not measured hardware performance.
@@ -394,7 +394,7 @@ adb shell am start -n com.inceptless.traceweave.validation.target/com.inceptless
 We actively encourage community participation, issues, and security feedback:
 
 - **Issue Tracker**: Submit bugs, enhancement proposals, and architecture questions through [GitHub Issues](https://github.com/haeliotang/traceweave/issues).
-- **Bug Reports**: Please include the device model, OS build (for example, the tested Google Pixel 6a / GrapheneOS / Android 17 build), relevant `adb logcat` output (filtered by tags `AgentOsValidation`, `SubstrateService`, `AgentOS`, `NativeAgentCore`, `HardwarePeripheral`, `agentosd`), and deterministic reproduction steps.
+- **Bug Reports**: Please include the device model, OS build (for example, the tested Google Pixel 6a / GrapheneOS / Android 17 build), relevant `adb logcat` output (filtered by tags `AgentOsValidation`, `SubstrateService`, `AgentOS`, `HardwarePeripheral`, `agentosd`), and deterministic reproduction steps.
 - **Security Disclosures**: Report vulnerabilities privately to support@inceptless.com; see [SECURITY.md](SECURITY.md). Do not include credentials or personal device data in public issues.
 
 ---

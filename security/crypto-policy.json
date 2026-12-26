@@ -89,6 +89,7 @@
     "traceweave/tls/certificate/v1",
     "traceweave/audit/segment/v2",
     "traceweave/audit/anchor/v2",
+    "traceweave/node/channel/v2",
     "traceweave/sync/channel/v3",
     "traceweave/pin-file/v2",
     "traceweave/adapters/v2",
