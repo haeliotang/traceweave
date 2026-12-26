@@ -192,6 +192,37 @@ fn sealed_push_is_accepted() {
     }
 }
 
+/// Both nodes hold another text under the same clock, so each refuses the record of the other. The
+/// one that pushes learns what the peer left out.
+#[test]
+fn a_push_reports_what_the_peer_left_out() {
+    let sandbox = Sandbox::new("push-report");
+    let (a, b) = (sandbox.dir("a"), sandbox.dir("b"));
+    init(&a, "1000");
+    let mut phone = Phone::enroll(&a);
+    join(&a, &b, "1100");
+    for (dir, content) in [(&a, "one"), (&b, "two")] {
+        let file = sandbox.file("phone.twph");
+        std::fs::write(&file, phone.handoff(dir, 1200, &state_with_memory("mem", content))).unwrap();
+        ok(&import_args(dir, &file));
+    }
+    ok(&["add-memory", "--dir", text(&b), "--memory-id", "mem-b", "--content", "from B", "--at", "1300"]);
+    let server = Server::start(&a, &TLS);
+    let refused = serde_json::json!(["memory mem: invalid state: One clock identifies conflicting content"]);
+    let url = server.url();
+    let result = report(&["sync-url", "--dir", text(&b), "--url", &url, "--token", TOKEN, "--push", "true"]);
+    assert_eq!(result["imported"]["records_refused"], refused, "{result}");
+    assert_eq!(result["push_result"]["records_refused"], refused, "{result}");
+    assert_eq!(result["push_result"]["memories_merged"], 1, "{result}");
+    assert_eq!(show(&a)["memories"], 2);
+    drop(server);
+    ok(&["add-memory", "--dir", text(&a), "--memory-id", "mem-c", "--content", "x", "--at", "1400"]);
+    let server = Server::start(&a, &TLS);
+    let url = server.url();
+    let result = report(&["sync-url", "--dir", text(&b), "--url", &url, "--token", TOKEN]);
+    assert_eq!((&result["pushed"], &result["push_result"]), (&false.into(), &serde_json::Value::Null), "{result}");
+}
+
 // --- tokens ---
 
 #[test]

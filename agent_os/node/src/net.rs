@@ -966,6 +966,7 @@ pub fn command_sync_url(args: &Args) -> NodeResult<String> {
     };
     let imported = handoff::import(&mut node, &content, &expected)?;
 
+    let mut push_result = serde_json::Value::Null;
     if push {
         let mut channel = client.connect()?;
         let recipient = match (&channel.peer, &remote_device) {
@@ -979,11 +980,14 @@ pub fn command_sync_url(args: &Args) -> NodeResult<String> {
             None if channel.peer.is_some() => content.to_vec(),
             None => return Err("a push outside the encrypted channel needs --passphrase-env or --passphrase-file".to_string()),
         };
-        channel.exchange(&client.authority, "POST", "/handoff", &auth, &body, "push")?;
+        let answer = channel.exchange(&client.authority, "POST", "/handoff", &auth, &body, "push")?;
+        // The peer took the handoff, but it may have left out some of its records.
+        push_result = serde_json::from_slice(&answer).map_err(|error| format!("the answer to the push: {error}"))?;
     }
     Ok(serde_json::json!({
         "imported": imported,
         "pushed": push,
+        "push_result": push_result,
         "encrypted_channel": client.config.is_some(),
         "protocol_checked": protocol_checked,
         "protocol_pins": protocol_pins,

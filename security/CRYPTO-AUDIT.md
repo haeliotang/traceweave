@@ -6,8 +6,8 @@ SPDX-License-Identifier: Apache-2.0
 # Cryptographic audit
 
 Audited: revision `1ca102d`, 2026-12-26, by reading the code of node, sync, phone app, Edge, core,
-native programs, scripts and CI. Reviewed again: revision `f655b35`, 2026-12-27, by other
-reviewers who tried to break the new code. All reviewers were automated agents working from this
+native programs, scripts and CI. Reviewed again on 2026-12-27 by other
+reviewers who tried to break the new code: revisions `f655b35`, `016af76` and `53ca091`. All reviewers were automated agents working from this
 repository. **This is not an independent audit.**
 
 ## Result
@@ -71,6 +71,43 @@ and gaps in what they check. The ones for identity, node and phone storage now f
 defect is put back. Still weak: the tests that kill a process depend on timing, the test with a
 real Linux secret service runs only where one exists, and discovery needs a network with multicast.
 
+## Third review: the fixes themselves
+
+Four other reviewers tried to break the fixes at `016af76`. None of the 16 findings was high.
+
+| Area | Finding | Severity | Status now |
+| --- | --- | --- | --- |
+| node | One impossible counter from a hostile device made honest devices refuse each other's handoffs | medium | fixed: the record is left out and reported |
+| node | Handoffs without content could still use up the reserved space | medium | fixed: their audit entry counts |
+| node | An older copy brings back doubt about an attempt that failed here | low | kept on purpose, with a test: the attempts cannot be told apart, and asking again is safer than running twice |
+| node | A new task under an old id took over the effects of the old one | low | fixed: refused |
+| node | A step that was not at its position ran and could not be finished | low | fixed: such tasks are left out |
+| phone | A cut or tampered audit trail was exported and imported without a word | medium | fixed: the archive says why, and both users see it |
+| phone | One damaged local record blocked the archive that held its good copy | medium | fixed |
+| phone | After a failed clean-up every screen repeated it on the main thread | low | fixed |
+| phone | A failed audit note could lose a finished backup | low | fixed |
+| phone | A sync request locked the database while it decrypted everything | low | fixed |
+| phone | The dialing phone did not learn that both together are over the limit | low | partly: it shows a hint; see `RESIDUAL-RISKS.md` |
+| phone | Deletion markers count towards the limit and nobody said so | low | stated |
+| phone | A test ended before the check that it was meant to test | low | fixed |
+| CI | The inventory check did not see `"SHA-256"`, the Java spelling | low | fixed; 11 uses were added |
+| Edge | The recovery card of a migrated archive named the old keychain entry by default | low | fixed: the name is required |
+| CI | Four reasons in the inventory were wrong | low | fixed |
+
+## Last check
+
+Two more reviewers read the code at `53ca091`, one for the node and one for the phone.
+
+| Area | Finding | Severity | Status now |
+| --- | --- | --- | --- |
+| node | A push hid the records that the peer had refused | medium | fixed: the answer is part of the report, and the server writes a line |
+| node | A watching sync forgot refused records with the next run | medium | fixed: collected over all runs |
+| phone | A damaged task restored from an older archive offered an action again that had already been handed off, and revived a cancelled task | medium | fixed |
+| node | `migrate` took over the impossible counters and step numbers that a handoff may not bring | low | fixed: left out and reported |
+| docs | Recovery after an algorithm failure was called impossible; an option allows it with the same suite | low | fixed |
+| docs | A dependency version and the task list were out of date | low | fixed |
+
+These last fixes have tests that fail without them, but no further reviewer has read them.
 
 ## All findings of the first audit
 

@@ -139,17 +139,19 @@ pub fn command_migrate(args: &Args) -> NodeResult<String> {
     // The old format kept markers for removed policies. Here a marker is a decision made on this
     // node, and none was made.
     state.policies.retain(|name, _| !name.starts_with("policy_unset."));
+    let refused = handoff::leave_out_impossible(&mut state);
     let (memories, tasks, policies) = (state.memories.len(), state.tasks.len(), state.policies.len());
     // The migration itself added one entry.
     let audit_entries = state.audit.len() - 1;
     let pristine = is_pristine(&node.state);
-    let merged = if pristine {
+    let mut merged = if pristine {
         state.identity = node.state.identity.take();
         node.state = state;
         serde_json::json!({"memories_merged": memories, "tasks_added": tasks, "policies_not_applied": []})
     } else {
         handoff::merge_unsigned(&mut node.state, &state, "migrated", at)?
     };
+    merged["records_refused"] = serde_json::json!(refused);
     node.state.audit.append(format!("migrated:{}:v{from_version}:{source}", old.format).as_bytes());
     node.save()?;
     let mut dropped = vec![format!("{grants_dropped} grants: authorize again what is still needed")];

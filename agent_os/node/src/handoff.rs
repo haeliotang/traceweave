@@ -13,6 +13,7 @@ use super::{
     now_millis, policies_digest, read_file, secrets, system_now, write_file, Args, NodeResult, ZERO_HEAD,
 };
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use traceweave_crypto::encoding::{hex, Reader, Writer};
 use traceweave_crypto::envelope::{self, Unlock, MAX_CONTENT};
@@ -21,7 +22,7 @@ use traceweave_crypto::policy::purpose;
 use traceweave_crypto::sign::{MAX_COMPOSITE_SIGNATURE, MAX_PUBLIC_KEY};
 use traceweave_crypto::{KeyId, KeyUsage, PublicKey};
 use traceweave_portable::state::{MAX_STATE_BYTES, RESERVED_STATE_BYTES};
-use traceweave_portable::{AuditChain, ConflictRecord, KeyStatus, StepStatus, SubstrateState, Trust, Version};
+use traceweave_portable::{AuditChain, ConflictRecord, KeyStatus, StepStatus, SubstrateState, TaskCheckpoint, Trust, Version};
 use zeroize::Zeroizing;
 
 pub const FORMAT: &str = "TWPH4";
@@ -235,6 +236,10 @@ A newer identity log can still be taken over with identity-import"
     }
     node.local.handoffs.insert(handoff.sender_id.clone(), handoff.sequence);
     node.save()?;
+    // A server has no other place to say it. The names come from outside, so they are escaped.
+    for record in &merged.refused {
+        let _ = writeln!(std::io::stderr(), "handoff from {:?}: left out {record:?}", handoff.sender_id);
+    }
     let warning = obsolete.and_then(|key| node.delete_key(&key).err());
     Ok(serde_json::json!({
         "device_id": handoff.sender_id,
@@ -278,13 +283,45 @@ pub fn unused_counter() -> NodeResult<u64> {
     Ok(u64::from_le_bytes(random) % MAX_COUNTER + 1)
 }
 
+const IMPOSSIBLE_COUNTER: &str = "impossible counter";
+const WRONG_STEPS: &str = "its steps are not numbered in order";
+
+fn impossible_counter(versions: &[Version]) -> bool {
+    versions.iter().any(|version| version.clock.0.values().any(|counter| *counter > MAX_COUNTER))
+}
+
+/// Steps are found by position later, also after an effect has run.
+fn wrong_steps(checkpoint: &TaskCheckpoint) -> bool {
+    checkpoint.steps.iter().enumerate().any(|(position, step)| step.index as usize != position)
+}
+
+/// Take the records out of an old state that a handoff could not bring either, and name them.
+pub fn leave_out_impossible(state: &mut SubstrateState) -> Vec<String> {
+    let mut refused = Vec::new();
+    state.memories.retain(|id, versions| {
+        let bad = impossible_counter(versions);
+        if bad {
+            refused.push(format!("memory {id}: {IMPOSSIBLE_COUNTER}"));
+        }
+        !bad
+    });
+    state.tasks.retain(|id, checkpoint| {
+        let bad = wrong_steps(checkpoint);
+        if bad {
+            refused.push(format!("task {id}: {WRONG_STEPS}"));
+        }
+        !bad
+    });
+    refused
+}
+
 fn merge(state: &mut SubstrateState, handoff: &Handoff, accept_incoming: bool) -> NodeResult<Merged> {
     let from = &handoff.sender_id;
     // One bad record must not keep out the others: the sender may be honest and have it from elsewhere.
     let mut refused = Vec::new();
     for (memory_id, versions) in &handoff.state.memories {
-        let result = if versions.iter().any(|version| version.clock.0.values().any(|counter| *counter > MAX_COUNTER)) {
-            Err("impossible counter".to_string())
+        let result = if impossible_counter(versions) {
+            Err(IMPOSSIBLE_COUNTER.to_string())
         } else {
             state.merge_memory_from_device(from, memory_id, versions).map(drop).map_err(|error| error.to_string())
         };
@@ -308,9 +345,8 @@ fn merge_tasks(
 ) -> NodeResult<Merged> {
     let mut merged = Merged { memories: 0, tasks: 0, conflicts: 0, refused: Vec::new(), policies_kept: Vec::new() };
     for (task_id, checkpoint) in &incoming.tasks {
-        // Steps are found by position later, also after an effect has run.
-        if checkpoint.steps.iter().enumerate().any(|(position, step)| step.index as usize != position) {
-            merged.refused.push(format!("task {task_id}: its steps are not numbered in order"));
+        if wrong_steps(checkpoint) {
+            merged.refused.push(format!("task {task_id}: {WRONG_STEPS}"));
             continue;
         }
         if let Some(local) = state.tasks.get_mut(task_id).filter(|local| checkpoint.updated_at <= local.updated_at) {
@@ -609,6 +645,7 @@ fn sync_once(node: &mut Node, mailbox: &Path, passphrase: &str, accept_incoming:
         .collect();
     files.sort();
     let mut results = Vec::new();
+    let mut refused = Vec::new();
     let mut imported = 0;
     for path in files {
         let name = path.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_default();
@@ -633,6 +670,9 @@ fn sync_once(node: &mut Node, mailbox: &Path, passphrase: &str, accept_incoming:
             Ok(result) => {
                 seen.insert(digest);
                 imported += 1;
+                for record in result["records_refused"].as_array().into_iter().flatten() {
+                    refused.push(serde_json::json!({"file": name, "record": record}));
+                }
                 results.push(serde_json::json!({"file": name, "status": "imported", "result": result}));
             }
             Err(error) => results.push(serde_json::json!({"file": name, "status": "refused", "error": error})),
@@ -644,6 +684,7 @@ fn sync_once(node: &mut Node, mailbox: &Path, passphrase: &str, accept_incoming:
         "mailbox": mailbox.display().to_string(),
         "processed": results.len(),
         "imported": imported,
+        "records_refused": refused,
         "results": results,
     }))
 }
@@ -675,9 +716,15 @@ pub fn command_sync(args: &Args) -> NodeResult<String> {
     let max_runs: u64 = args.number("max-runs", 0)?;
     let mut last_published = None;
     let (mut runs, mut imported, mut published) = (0u64, 0u64, 0usize);
+    let mut refused = Vec::new();
     loop {
         let mut report = sync_once(&mut node, &mailbox, &passphrase, accept)?;
         imported += report["imported"].as_u64().unwrap_or(0);
+        // Only the last report is shown, but a refused record is named in one report alone. A watch
+        // without an end never returns; there the lines of `import` are the record.
+        if max_runs > 0 {
+            refused.extend(report["records_refused"].as_array().into_iter().flatten().cloned());
+        }
         // Without the audit chain: every import adds to it, and two watching nodes would answer
         // each other for ever.
         let mut visible = node.state.clone();
@@ -696,6 +743,7 @@ pub fn command_sync(args: &Args) -> NodeResult<String> {
             return Ok(serde_json::json!({
                 "runs": runs,
                 "imported": imported,
+                "records_refused": refused,
                 "published": published,
                 "last": report
             })

@@ -966,8 +966,8 @@ public final class T {
             "导出设备声明：其审计记录共 %d 条且已被截断，未说明原因。");
         add("archive.local_damaged", "This copy is damaged and can no longer be opened. The archive copy can replace it.",
             "此副本已损坏，无法再打开。可用档案中的副本替换。");
-        add("archive.damaged_tasks", "%d tasks on this device are damaged and can no longer be opened. The copies from the archive will replace them.",
-            "本机有 %d 个任务已损坏，无法再打开，将由档案中的副本替换。");
+        add("archive.damaged_tasks", "%d tasks on this device are damaged and can no longer be opened. The copies from the archive will replace them; newer progress is lost.",
+            "本机有 %d 个任务已损坏，无法再打开，将由档案中的副本替换；较新的进度会丢失。");
         add("audit.event.task_restored_from_archive", "Damaged task replaced by its copy from an archive",
             "损坏的任务已由档案中的副本替换");
         add("archive.readback_failed", "The new archive could not be opened again, so it was not saved. Please try the export again.",

@@ -21,6 +21,8 @@ Where keys live: `CRYPTO-ARCHITECTURE.md`, section 3.
 3. **Algorithm failure** (`AlgorithmFailure`). As in 2, but the new key must belong to a suite that
    does not contain the broken algorithm. The recovery key needs ML-DSA, ECDSA and SLH-DSA
    together, so a break of the lattice part does not let anyone forge a recovery.
+   This version has one approved suite only. `recover` therefore refuses this reason, unless the
+   user adds `--accept-same-suite true`: useful while the other half of the suite still holds.
 
 What recovery does not do: it restores no grants and no authorisations. Tasks wait until the owner
 authorises them again. Two different recoveries of one identity mean that the recovery code itself

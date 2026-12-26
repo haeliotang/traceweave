@@ -583,7 +583,7 @@ fn a_completed_step_cannot_simply_be_left_out() {
     // Nor by numbering the steps in another way.
     state.put_task(task("task-1", 1, "g", 3000)).unwrap();
     let file = write(&sandbox, "three.twph", &phone.handoff(&dir, 3200, &state));
-    assert_eq!(json(&ok(&import_args(&dir, &file)))["records_refused"].as_array().unwrap().len(), 1);
+    assert_eq!(report(&import_args(&dir, &file))["records_refused"].as_array().unwrap().len(), 1);
     let view = json(&ok(&["task", "--dir", text(&dir), "--task", "task-1"]));
     assert_eq!(view["open_steps"], serde_json::json!([0]), "{view}");
 }
@@ -642,7 +642,7 @@ fn absurd_numbers_in_a_handoff_do_no_harm() {
     state.merge_memory("bad-3", &[version("node-third", u64::MAX, None)]).unwrap();
     state.merge_memory("good", &[version("android-1", 1, Some("x"))]).unwrap();
     state.merge_memory("last", &[version(&own, last, Some("x"))]).unwrap();
-    let report = json(&ok(&import_args(&dir, &write(&sandbox, "all.twph", &phone.handoff(&dir, 3000, &state)))));
+    let report = report(&import_args(&dir, &write(&sandbox, "all.twph", &phone.handoff(&dir, 3000, &state))));
     let refused_records = report["records_refused"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect::<Vec<_>>();
     assert_eq!(refused_records, [
         "memory bad-1: impossible counter",
@@ -737,6 +737,29 @@ fn sync_watch_runs_bounded() {
     assert_eq!((&report["runs"], &report["imported"]), (&2.into(), &1.into()));
     assert_eq!(report["last"]["imported"], 0);
     assert_eq!(show(&b)["memories"], 1);
+}
+
+/// The run that finds a bad record is not the last one, so the report of all runs names it.
+#[test]
+fn sync_watch_names_every_refused_record() {
+    let (sandbox, dir, mut phone) = with_phone("sync-refused");
+    let mailbox = sandbox.file("mailbox");
+    std::fs::create_dir_all(&mailbox).unwrap();
+    let mut state = SubstrateState::new();
+    state.put_task(task("task-\u{1b}[2J", 7, "g", 2000)).unwrap();
+    std::fs::write(mailbox.join("p.twph"), phone.handoff(&dir, 3000, &state)).unwrap();
+    let args = ["sync", "--dir", text(&dir), "--mailbox", text(&mailbox), "--passphrase", "handoff", "--watch", "true",
+        "--interval-seconds", "0", "--max-runs", "2"];
+    let output = command(&args).output().unwrap();
+    assert!(output.status.success());
+    let report = json(&String::from_utf8(output.stdout).unwrap());
+    let expected = "task task-\u{1b}[2J: its steps are not numbered in order";
+    assert_eq!(report["records_refused"], serde_json::json!([{"file": "p.twph", "record": expected}]), "{report}");
+    assert_eq!(report["last"]["records_refused"], serde_json::json!([]));
+    // A server or an endless watch has only this line, and it cannot control the terminal.
+    let line = String::from_utf8(output.stderr).unwrap();
+    assert!(line.contains("left out") && line.contains("not numbered in order"), "{line}");
+    assert!(!line.contains('\u{1b}'), "{line:?}");
 }
 
 #[test]

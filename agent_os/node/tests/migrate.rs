@@ -89,6 +89,38 @@ fn migrate_merges_into_a_node_that_already_has_content() {
     assert_eq!((&show(&dir)["memories"], &show(&dir)["tasks"]), (&2.into(), &1.into()));
 }
 
+/// An old state may hold what a handoff could not bring. It is left out by name, also on a new node.
+#[test]
+fn impossible_old_records_are_left_out() {
+    let sandbox = Sandbox::new("migrate-impossible");
+    let mut old: serde_json::Value = serde_json::from_slice(&fixture("state-v5.json")).unwrap();
+    let mut wrong = old["tasks"]["task-1"].clone();
+    wrong["task_id"] = "task-2".into();
+    wrong["steps"][0]["index"] = 7.into();
+    old["tasks"]["task-2"] = wrong;
+    for (id, counter) in [("last", 1u64 << 53), ("beyond", (1 << 53) + 1)] {
+        old["memories"][id] = serde_json::json!([{"clock": {"node-old": counter}, "value": "x"}]);
+    }
+    let source = write(&sandbox, "old.json", old.to_string().as_bytes());
+    for used in [false, true] {
+        let dir = sandbox.dir(if used { "used" } else { "new" });
+        init(&dir, "1000");
+        if used {
+            ok(&["add-memory", "--dir", text(&dir), "--memory-id", "mine", "--content", "kept", "--at", "1100"]);
+        }
+        let (success, output) = migrate(&dir, &source, PASSPHRASE, &[]);
+        assert!(success, "{output}");
+        let merged = &json(&output)["merged"];
+        assert_eq!(merged["records_refused"], serde_json::json!([
+            "memory beyond: impossible counter", "task task-2: its steps are not numbered in order",
+        ]), "{output}");
+        assert_eq!((&merged["memories_merged"], &merged["tasks_added"]), (&3.into(), &1.into()), "{output}");
+        let state = opened(&dir).1;
+        assert!(state["memories"].get("beyond").is_none() && state["memories"].get("last").is_some());
+        assert!(state["tasks"].get("task-2").is_none() && state["tasks"].get("task-1").is_some());
+    }
+}
+
 #[test]
 fn a_damaged_old_file_or_wrong_passphrase_changes_nothing() {
     let sandbox = Sandbox::new("migrate-bad");

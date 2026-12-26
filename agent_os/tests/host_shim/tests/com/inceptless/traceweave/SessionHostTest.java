@@ -383,6 +383,57 @@ public final class SessionHostTest {
         store.close();
     }
 
+    private static ExecutionPlan calendarPlan(String id) {
+        ExecutionPlan.Step step = new ExecutionPlan.Step(0, "Add", LocalCalendarProvider.CAPABILITY, "", "",
+            ExecutionPlan.STEP_PENDING, "", 0);
+        return new ExecutionPlan(id, "Task", java.util.Collections.singletonList(step), 1, 0);
+    }
+
+    private static void damageTask(AgentStore store, String id) {
+        store.getWritableDatabase().execSQL("UPDATE tasks SET sealed_payload=zeroblob(60) WHERE id='" + id + "'");
+    }
+
+    /** The archive is from before the action ran, so its copy must not offer the action again. */
+    static void testRestoredTaskDoesNotRepeatAnAction() throws Exception {
+        AgentStore store = new AgentStore(app());
+        String id = store.createTask("Task one").id;
+        byte[] unplanned = store.exportArchive(PASSPHRASE);
+        store.savePlan(id, calendarPlan(id));
+        store.getWritableDatabase().execSQL("UPDATE tasks SET status='active', execution_version=2 WHERE id='" + id + "'");
+        org.json.JSONObject draft = ExternalAction.calendarDraft("Call", 1000, 2000).put("draftId", "draft-1");
+        store.prepareExternalDraft(id, 0, draft.toString());
+        byte[] ready = store.exportArchive(PASSPHRASE);
+
+        // Nothing was handed off: the copy goes on where it was.
+        damageTask(store, id);
+        same(1, store.importReviewedArchive(review(store, ready), new HashMap<>()).tasksImported, "restored");
+        same(AgentStore.WAITING_FOR_USER, store.getTask(id).status, "still waiting");
+        store.claimExternalAction(id, 0, "draft-1", new org.json.JSONObject(draft.toString()));
+
+        damageTask(store, id);
+        store.importReviewedArchive(review(store, ready), new HashMap<>());
+        AgentStore.Task task = store.getTask(id);
+        same(AgentStore.OUTCOME_UNKNOWN + " " + ExecutionPlan.STEP_UNKNOWN, task.status + " " + task.plan.steps.get(0).status, "after the hand-off");
+        fails(IllegalStateException.class, () -> store.claimExternalAction(id, 0, "draft-1",
+            new org.json.JSONObject(draft.toString())), "the action is not offered again");
+
+        damageTask(store, id);
+        store.importReviewedArchive(review(store, unplanned), new HashMap<>());
+        same(AgentStore.OUTCOME_UNKNOWN, store.getTask(id).status, "a copy without a plan would be planned again");
+        store.close();
+    }
+
+    static void testRestoredTaskStaysCancelled() throws Exception {
+        AgentStore store = new AgentStore(app());
+        String id = store.createTask("Task one").id;
+        byte[] archive = store.exportArchive(PASSPHRASE);
+        store.getWritableDatabase().execSQL("UPDATE tasks SET status='cancelled' WHERE id='" + id + "'");
+        damageTask(store, id);
+        store.importReviewedArchive(review(store, archive), new HashMap<>());
+        same(AgentStore.CANCELLED + " Task one", store.getTask(id).status + " " + store.getTask(id).title, "cancelled");
+        store.close();
+    }
+
     /** A key store that fails now says nothing about the row, so nothing is replaced. */
     static void testBusyKeyStoreStopsTheImport() throws Exception {
         Context context = app();

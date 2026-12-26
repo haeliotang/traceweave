@@ -104,6 +104,13 @@ pub fn refused(args: &[&str], reason: &str) {
     assert!(output.contains(reason), "expected {reason:?}, got: {output}");
 }
 
+/// The report of a command that may also write notes to stderr.
+pub fn report(args: &[&str]) -> serde_json::Value {
+    let output = command(args).output().unwrap();
+    assert!(output.status.success(), "{args:?}: {}", String::from_utf8_lossy(&output.stderr));
+    json(&String::from_utf8(output.stdout).unwrap())
+}
+
 pub fn json(text: &str) -> serde_json::Value {
     serde_json::from_str(text).expect("node prints JSON")
 }

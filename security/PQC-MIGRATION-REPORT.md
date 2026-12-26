@@ -76,7 +76,7 @@ Everything that was sent before this change stays exposed to a recorder.
 | rcgen, x509-parser | 0.14.12, 0.18.1 | device certificates |
 | argon2 | 0.6.0 | passphrases |
 | slh-dsa | 0.2.0 | recovery signatures; not audited, only an additional requirement |
-| zeroize | 1.8 | clearing secrets |
+| zeroize | 1.9.0 to 1.9.2, see the inventory | clearing secrets |
 | ml-dsa | 0.1.3 | tests only: a second implementation to compare with |
 | OpenSSL | 3.5.8 for Android and CI, 3.6.2 on the development computer | TLS of the Edge participant channel |
 
@@ -91,13 +91,34 @@ the production signing store is still in the old container; only its owner can m
 
 ## Cost
 
-BENCH
+Measured on an Apple M1 Pro, macOS, release build, 2026-12-27, with other programs running (load
+about 10). Medians of 6 to 500 runs. No phone was measured.
+
+| Operation | Time |
+| --- | --- |
+| Composite signature: make a key, sign, verify | 95 µs, 157 µs, 74 µs |
+| Recovery signature: make a key, sign, verify | 19 ms, 190 ms, 0.32 ms |
+| TLS handshake, both sides: hybrid, X25519 for comparison | 584 µs, 336 µs |
+| Envelope with 1 MiB: seal, open | 0.20 ms, 0.52 ms |
+| Argon2id for a passphrase | 98 ms |
+
+| Size | Bytes |
+| --- | --- |
+| Composite public key, signature | 2020, about 3,380 |
+| Recovery public key, signature | 2068, about 19,610 |
+| TLS handshake, each direction: hybrid with device certificates, X25519 for comparison | about 15,600, 750 |
+
+The comparison handshake uses small classical certificates, so its size difference comes from the
+signatures and certificates as well as the key exchange. To repeat it, in `agent_os/crypto`:
+`rustup run 1.94.0 cargo run --release --locked --features tls --example bench`.
 
 ## Not implemented
 
 - Pure post-quantum suites without a classical half.
 - A second approved identity suite. Until there is one, a recovery for the reason "algorithm
-  failure" is refused, and the plan in `CRYPTO-ARCHITECTURE.md` section 10 is only prepared.
+  failure" is refused unless the user adds `--accept-same-suite true`. The new keys then use the
+  same algorithms, which helps only while one half of the suite still holds. The plan in
+  `CRYPTO-ARCHITECTURE.md` section 10 is only prepared.
 - Hardware protection of ML-DSA keys: no platform key store offers it to this project.
 - Paging of phone sync, and a reason for the dialing phone when the listener refuses.
 - A post-quantum replacement for the MPC base OT and for Groth16.

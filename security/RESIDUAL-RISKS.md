@@ -24,7 +24,8 @@ What remains after the migration. Ordered by consequence. "Owner" is who can cha
 - **A replaced recovery code** still works against nodes and backups that do not know the change.
   See `KEY-LIFECYCLE.md`.
 - **Algorithm failure.** A recovery for this reason needs a build with a second approved identity
-  suite. None exists today, so the step is prepared and tested only up to that refusal.
+  suite. None exists today, so it is refused unless the user adds `--accept-same-suite true`. That
+  makes new keys of the same kind, which helps only while one half of the suite still holds.
 - **Rollback.** Whoever can replace the whole node directory, or the phone's database together with
   its witness file, can put an old complete copy back. Neither platform gives this project a
   counter it could use to notice.
@@ -36,6 +37,11 @@ What remains after the migration. Ordered by consequence. "Owner" is who can cha
   until it is revoked. It can also send a version with the clock of somebody else's next change, so
   that this one record is refused and reported. It cannot grant itself rights, change policies to be
   laxer, or remove entries of an audit chain.
+- **A damaged phone task that is restored from an archive** is as old as the archive. What the audit
+  trail of the phone knows is kept: a cancelled task stays cancelled, and an action that was handed
+  off becomes "outcome unknown". Other newer progress is lost, and the dialog says so.
+- **Refused records** are named in the report of the command. `serve` and an endless `sync --watch`
+  write them to standard error only; whoever runs those has to keep that output.
 - **Old audit events** on phones contain plain SHA-256 values of documents and cloud requests.
   Changing them would break the chain. New events use a keyed value.
 - **The origin of old audit rows** on phones (this device or an archive) is not covered by their
