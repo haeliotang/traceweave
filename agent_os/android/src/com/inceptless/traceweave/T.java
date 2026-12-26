@@ -926,6 +926,38 @@ public final class T {
             "本机尚无身份，请先配对设备");
         add("sync.reason.audit", "The audit trail needs your review before anything can be synced",
             "审计记录需要你先核查，之后才能同步");
+        add("sync.reason.revoked", "Refused: this device was removed from the paired devices",
+            "已拒绝：该设备已从配对列表中移除");
+        add("sync.reason.too_large", "Too much to sync: one session carries at most 500 records and 1 MiB. Nothing was changed. Use an encrypted archive instead.",
+            "同步内容过多：每次会话最多 500 条记录、1 MiB。双方数据都未改动，请改用加密档案。");
+        add("sync.reason.invalid_records", "Refused: the other device sent invalid records. None of them was stored.",
+            "已拒绝：对方设备发来了无效记录，未保存其中任何一条。");
+        add("pair.sync_too_large", "Too much for one sync",
+            "超出单次同步上限");
+        add("export.left_out", "%d damaged or invalid records cannot be exported and will be missing in the archive. They stay on this device.",
+            "有 %d 条损坏或无效的记录无法导出，档案中将缺少它们。这些记录仍保留在本机。");
+        add("archive.incomplete", "This archive is incomplete: the exporting device left out %d damaged or invalid records.",
+            "此档案不完整：导出设备略去了 %d 条损坏或无效的记录。");
+        add("archive.readback_failed", "The new archive could not be opened again, so it was not saved. Please try the export again.",
+            "新档案无法重新打开，因此未保存。请再次尝试导出。");
+        add("upgrade.title", "Upgrading local storage",
+            "正在升级本地存储");
+        add("upgrade.running", "Your tasks and memories are being sealed again and checked. This can take a few minutes. Please keep the app open.",
+            "正在重新加密并核对你的任务和记忆，可能需要几分钟。请不要关闭应用。");
+        add("upgrade.failed", "The upgrade did not finish. Your old data was kept unchanged. Try again; restarting the phone can help.",
+            "升级未完成，旧数据保持不变。请重试，重启手机可能有帮助。");
+        add("upgrade.key_missing", "The key of your old data was not found, so %d stored records cannot be opened now. This can be a temporary error of the key store: try again or restart the phone first. Your old data was kept unchanged.",
+            "找不到旧数据的密钥，目前无法打开 %d 条已保存的记录。这可能是密钥库的临时故障：请先重试或重启手机。旧数据保持不变。");
+        add("upgrade.retry", "Try again",
+            "重试");
+        add("upgrade.accept_loss", "Continue without these records",
+            "放弃这些记录并继续");
+        add("upgrade.accept_loss_confirm", "Continue only if the key is really gone. %d records stay in the database, but you may never be able to read them again. The audit trail records your choice.",
+            "仅当密钥确实已丢失时才继续。%d 条记录会留在数据库中，但你可能再也无法读取。你的选择会写入审计记录。");
+        add("audit.event.archive_export_incomplete.arg", "Archive exported without damaged records (%s)",
+            "已导出档案，但不含损坏记录（%s）");
+        add("audit.event.storage_key_loss_accepted.arg", "Upgrade continued without the old storage key (%s)",
+            "在缺少旧存储密钥的情况下继续升级（%s）");
         add("sync.reason.internal", "The session failed",
             "会话失败");
         add("audit.event.sync_session_accepted.arg", "Session accepted: %s",

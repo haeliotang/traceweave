@@ -218,7 +218,7 @@ public final class DeviceValidationActivity extends Activity {
                     throw new IllegalStateException("The task of version " + version + " was not preserved");
                 }
                 if (migrated.listMemories().size() != (version < 2 ? 0 : 2)
-                        || migrated.listMemoryHistory("m1").size() != (version < 16 ? 0 : 3)) {
+                        || migrated.listMemoryHistory(OldDatabase.M1).size() != (version < 16 ? 0 : 3)) {
                     throw new IllegalStateException("The memories of version " + version + " were not preserved");
                 }
                 SQLiteDatabase database = migrated.getReadableDatabase();
@@ -247,7 +247,7 @@ public final class DeviceValidationActivity extends Activity {
         new OldDatabase(this, 3).create();
         AgentStore store = new AgentStore(this);
         try {
-            AgentStore.Memory migrated = findMemory(store.listMemories(), "m1");
+            AgentStore.Memory migrated = findMemory(store.listMemories(), OldDatabase.M1);
             if (migrated == null || !"Old memory current".equals(migrated.content)
                     || !AgentStore.MEMORY_SOURCE_USER.equals(migrated.source) || !migrated.sourceReference.isEmpty()
                     || store.getReadableDatabase().getVersion() != AgentStore.currentSchemaVersion()) {
@@ -1653,7 +1653,8 @@ public final class DeviceValidationActivity extends Activity {
                 throw new IllegalStateException("Cloud plan step count mismatch: " + (cloudPlan == null ? 0 : cloudPlan.totalSteps()));
             }
 
-            if (auditEventCount(database, task2.id, "cloud_request_authorized:planning:sha256_" + preview.sha256) != 1
+            if (auditEventCount(database, task2.id, "cloud_request_authorized:planning:hmac_"
+                    + store.auditMac("cloud_request", preview.sha256)) != 1
                     || auditEventCount(database, task2.id, "cloud_planning_completed:3") != 1) {
                 throw new IllegalStateException("Cloud planning audit trail incomplete for task2");
             }

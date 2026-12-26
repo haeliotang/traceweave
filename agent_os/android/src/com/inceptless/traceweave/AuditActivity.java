@@ -32,6 +32,7 @@ public final class AuditActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (StoreUpgradeActivity.redirect(this)) return;
         store = new AgentStore(this);
         en = "en".equals(getSharedPreferences("agent_os_prefs", 0).getString("app_lang", "zh"));
         LinearLayout root = new LinearLayout(this);
@@ -369,11 +370,7 @@ public final class AuditActivity extends Activity {
             report.put("tasks", store.listTasks().size());
             report.put("memories", store.listMemories().size());
             report.put("sync_runtime", SyncTransport.available());
-            org.json.JSONArray events = new org.json.JSONArray();
-            for (AgentStore.AuditEvent event : store.listRecentAuditEvents(20)) {
-                events.put(new org.json.JSONObject().put("at", event.occurredAt).put("event", event.event));
-            }
-            report.put("recent_events", events);
+            report.put("recent_events", DiagnosticEvents.report(store.listRecentLocalAuditEvents(20)));
             String crash = CrashLog.read(this);
             if (crash.isEmpty()) {
                 report.put("last_crash", org.json.JSONObject.NULL);
@@ -416,7 +413,7 @@ public final class AuditActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
-        store.close();
+        if (store != null) store.close();
         super.onDestroy();
     }
 }

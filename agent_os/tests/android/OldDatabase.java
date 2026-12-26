@@ -21,7 +21,9 @@ import javax.crypto.SecretKey;
  */
 final class OldDatabase extends SQLiteOpenHelper {
     static final String NAME = "agent_os.db";
-    static final String TASK = "task-1";
+    static final String TASK = "00000000-0000-4000-8000-000000000001";
+    static final String M1 = "00000000-0000-4000-8000-0000000000a1";
+    static final String M2 = "00000000-0000-4000-8000-0000000000a2";
     static final int EVENTS = 3;
     private final Context context;
     private final int version;
@@ -39,6 +41,11 @@ final class OldDatabase extends SQLiteOpenHelper {
         taskStatus = status;
         taskPayload = payload;
         return this;
+    }
+
+    /** The id of an audit row. */
+    static String event(int index) {
+        return "00000000-0000-4000-8000-0000000000e" + index;
     }
 
     void create() {
@@ -116,12 +123,12 @@ final class OldDatabase extends SQLiteOpenHelper {
         task.put("sealed_payload", seal(storage, TASK, taskPayload));
         database.insertOrThrow("tasks", null, task);
         if (version >= 2) {
-            memory(database, storage, "m1", "Old memory current");
-            memory(database, storage, "m2", "Old memory unversioned");
+            memory(database, storage, M1, "Old memory current");
+            memory(database, storage, M2, "Old memory unversioned");
         }
         if (version >= 7) {
             ContentValues clock = new ContentValues();
-            clock.put("memory_id", "m1");
+            clock.put("memory_id", M1);
             clock.put("clock", "local-device:5");
             clock.put("content_hash", sha256("Old memory current"));
             clock.put("tombstone", 0);
@@ -131,16 +138,16 @@ final class OldDatabase extends SQLiteOpenHelper {
             + "VALUES ('d1', 'f', 'p', 'active', 1)");
         if (version >= 9) {
             ContentValues candidate = new ContentValues();
-            candidate.put("memory_id", "m1");
+            candidate.put("memory_id", M1);
             candidate.put("clock", "other-device:7");
             candidate.put("content_hash", sha256("Old candidate"));
-            candidate.put("sealed_payload", seal(storage, "memory:m1", payload("Old candidate")));
+            candidate.put("sealed_payload", seal(storage, "memory:" + M1, payload("Old candidate")));
             database.insertOrThrow("memory_candidates", null, candidate);
         }
         if (version >= 16) {
             for (int index = 0; index < 3; index++)
                 database.execSQL("INSERT INTO memory_history(memory_id, content, source, source_ref, expires_at, "
-                    + "user_edited, recorded_at) VALUES ('m1', 'Plain history " + index + "', 'user', 'ref', 0, 1, "
+                    + "user_edited, recorded_at) VALUES ('" + M1 + "', 'Plain history " + index + "', 'user', 'ref', 0, 1, "
                     + (100 + index) + ")");
             database.execSQL("INSERT INTO memory_history(memory_id, content, source, recorded_at) "
                 + "VALUES ('gone', 'Plain deleted memory', 'user', 50)");
@@ -154,13 +161,13 @@ final class OldDatabase extends SQLiteOpenHelper {
         for (int index = 0; index < EVENTS; index++) {
             long at = 1000 + index;
             ContentValues row = new ContentValues();
-            row.put("id", "a" + index);
+            row.put("id", event(index));
             row.put("task_id", TASK);
             row.put("occurred_at", at);
             row.put("event", "task_created");
             if (version >= 12) {
-                String hash = version >= 14 ? AuditChain.digestV2(previous, "a" + index, TASK, at, "task_created")
-                    : AuditChain.digestV1(previous, "a" + index, TASK, at, "task_created");
+                String hash = version >= 14 ? AuditChain.digestV2(previous, event(index), TASK, at, "task_created")
+                    : AuditChain.digestV1(previous, event(index), TASK, at, "task_created");
                 row.put("prev_hash", previous);
                 row.put("hash", hash);
                 previous = hash;

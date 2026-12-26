@@ -26,18 +26,44 @@ final class StoreUpgrade {
     private static final int LEGACY_NONCE = 12;
     private static final int LEGACY_TAG = 16;
     private static final String LEGACY_ANCHOR_STATE = "audit_anchor_state";
+    /** The oldest version that anchored its audit trail. */
+    private static final int FIRST_ANCHORED = 13;
+    static final String PREFERENCES = "store_upgrade";
+    private static final String LOSS_ACCEPTED = "storage_key_loss_accepted";
 
     private final Context context;
     private final SQLiteDatabase database;
     private final StoreKeys keys;
     private final SecretKey legacyKey;
+    private final int oldVersion;
     private int unreadable;
 
-    StoreUpgrade(Context context, SQLiteDatabase database, StoreKeys keys) throws Exception {
+    StoreUpgrade(Context context, SQLiteDatabase database, StoreKeys keys, int oldVersion) throws Exception {
+        this.oldVersion = oldVersion;
         this.context = context;
         this.database = database;
         this.keys = keys;
         this.legacyKey = KeystoreKeys.secret(StoreKeys.LEGACY_STORAGE);
+    }
+
+    /**
+     * Sealed rows without their key stop the upgrade, because the next start may find the key. Returns
+     * how many rows the user agreed to leave unreadable; 0 in the normal case.
+     */
+    long requireStorageKey() {
+        if (legacyKey != null) return 0;
+        long rows = 0;
+        for (String table : new String[]{"tasks", "memories", "memory_candidates"})
+            if (exists(database, table)) rows += countRows(database, table);
+        if (rows > 0 && !context.getSharedPreferences(PREFERENCES, 0).getBoolean(LOSS_ACCEPTED, false))
+            throw new StorageKeyMissingException(rows);
+        return rows;
+    }
+
+    /** Only after the user confirmed it. The rows stay in the database, but nothing can open them. */
+    static void acceptLostStorageKey(Context context) {
+        if (!context.getSharedPreferences(PREFERENCES, 0).edit().putBoolean(LOSS_ACCEPTED, true).commit())
+            throw new IllegalStateException("The choice could not be saved");
     }
 
     /** Values that the old key cannot open. They stay in the database unchanged. */
@@ -212,9 +238,15 @@ final class StoreUpgrade {
         return count;
     }
 
-    /** "verified", "none" (no rows or no anchors yet) or "unverified:reason". Removes the old anchors. */
+    /** "verified", "none" (nothing to verify) or "unverified:reason". Removes the old anchors. */
     String takeLegacyAnchors() throws Exception {
-        if (!exists(database, "audit_anchors")) return "none";
+        SharedPreferences saved = context.getSharedPreferences(LEGACY_ANCHOR_STATE, 0);
+        if (!exists(database, "audit_anchors")) {
+            // Somebody who edits the trail can drop the table too, so its absence proves nothing.
+            if (saved.contains("count")) return "unverified:anchors_missing";
+            if (countRows(database, "audit") == 0) return "none";
+            return oldVersion < FIRST_ANCHORED ? "unverified:never_anchored" : "unverified:anchors_missing";
+        }
         ArrayList<String> hashes = new ArrayList<>();
         try (Cursor cursor = database.rawQuery("SELECT hash FROM audit ORDER BY rowid", null)) {
             while (cursor.moveToNext()) hashes.add(cursor.getString(0));
@@ -225,7 +257,6 @@ final class StoreUpgrade {
             while (cursor.moveToNext()) anchors.add(new LegacyAuditAnchor.Entry(cursor.getInt(0), cursor.getString(1),
                 cursor.getLong(2), cursor.getString(3)));
         }
-        SharedPreferences saved = context.getSharedPreferences(LEGACY_ANCHOR_STATE, 0);
         LegacyAuditAnchor.Entry state = !saved.contains("count") ? null : new LegacyAuditAnchor.Entry(
             saved.getInt("count", 0) - 1, saved.getString("head", ""), saved.getLong("at", 0), saved.getString("mac", ""));
         String problem = LegacyAuditAnchor.problem(KeystoreKeys.secret(StoreKeys.LEGACY_ANCHOR), hashes, anchors, state);
@@ -240,6 +271,8 @@ final class StoreUpgrade {
         KeystoreKeys.delete(StoreKeys.LEGACY_ANCHOR);
         if (!context.getSharedPreferences(LEGACY_ANCHOR_STATE, 0).edit().clear().commit())
             throw new IllegalStateException("The old anchor state could not be removed");
+        if (!context.getSharedPreferences(PREFERENCES, 0).edit().remove(LOSS_ACCEPTED).commit())
+            throw new IllegalStateException("The choice for the last upgrade could not be removed");
     }
 
     static boolean exists(SQLiteDatabase database, String table) {

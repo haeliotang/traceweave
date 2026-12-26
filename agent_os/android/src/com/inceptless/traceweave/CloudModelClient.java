@@ -78,7 +78,8 @@ final class CloudModelClient {
     ExecutionPlan requestApprovedPlan(CloudRequest request, AgentStore store) throws Exception {
         if (request.documentDraft) throw new SecurityException("Document preview cannot authorize a general plan");
         request.consume(store);
-        store.appendTaskEvent(request.taskId, "cloud_request_authorized:planning:sha256_" + request.sha256);
+        store.appendTaskEvent(request.taskId, "cloud_request_authorized:planning:hmac_"
+            + store.auditMac("cloud_request", request.sha256));
         String responseBody = executePost(request.endpoint, request.config.apiKey, request.body, request.config.timeoutMillis);
         ExecutionPlan plan = parsePlanResponse(request.taskId, request.goal, responseBody, request.capabilities);
         store.appendTaskEvent(request.taskId, "cloud_planning_completed:" + plan.totalSteps());
@@ -112,7 +113,8 @@ final class CloudModelClient {
     AgentStore.Task requestApprovedDocument(CloudRequest request, AgentStore store) throws Exception {
         if (!request.documentDraft) throw new SecurityException("General planning preview cannot authorize document generation");
         request.consume(store);
-        store.appendTaskEvent(request.taskId, "cloud_request_authorized:document:sha256_" + request.sha256);
+        store.appendTaskEvent(request.taskId, "cloud_request_authorized:document:hmac_"
+            + store.auditMac("cloud_request", request.sha256));
         String response = executePost(request.endpoint, request.config.apiKey, request.body, request.config.timeoutMillis);
         String content = parseDocumentResponse(response);
         return store.prepareReviewedDocument(request.taskId, content, request.contextFingerprint, request.sha256);

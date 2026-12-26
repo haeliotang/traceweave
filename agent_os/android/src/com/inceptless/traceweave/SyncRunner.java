@@ -11,10 +11,17 @@ final class SyncRunner {
     static int dial(AgentStore store, SyncTransport.DeviceKey key, AgentStore.Pairing peer, String host, int port,
                     long timeoutMs) throws Exception {
         store.requireAuditTrail();
+        RuntimeException[] refusal = new RuntimeException[1];
         try {
-            byte[] request = SyncRecords.encode(store.exportSyncRecords());
-            byte[] response = SyncTransport.dial(key, host, port, peer.publicKey(), request, timeoutMs);
-            int applied = SyncRecords.merge(store, response);
+            byte[] request = store.syncRequest(peer);
+            byte[] response;
+            try {
+                response = SyncTransport.dial(new CheckedKey(store, peer, key, refusal), host, port, peer.publicKey(),
+                    request, timeoutMs);
+            } catch (Exception error) {
+                throw refusal[0] == null ? error : refusal[0];
+            }
+            int applied = SyncRecords.merge(store, peer, response);
             store.appendSystemAudit("sync_session_accepted:dial:" + peer.shortId() + ":applied=" + applied);
             store.recordSyncCursor(peer.deviceId, System.currentTimeMillis(), host, port, "ok:" + applied);
             return applied;
@@ -31,9 +38,23 @@ final class SyncRunner {
     static int serve(AgentStore store, SyncTransport.DeviceKey key, AgentStore.Pairing peer, int port, long timeoutMs)
             throws Exception {
         store.requireAuditTrail();
+        // The native side reports any refusal of the handler as "handler"; the audit trail needs the reason.
+        RuntimeException[] refusal = new RuntimeException[1];
         try {
-            int answered = SyncTransport.serve(key, port, peer.publicKey(),
-                request -> SyncRecords.handle(store, request), timeoutMs);
+            store.syncRequest(peer);
+            int answered;
+            try {
+                answered = SyncTransport.serve(key, port, peer.publicKey(), request -> {
+                    try {
+                        return SyncRecords.handle(store, peer, request);
+                    } catch (SyncRefused | AuditAnchorSession.BrokenException error) {
+                        refusal[0] = error;
+                        throw error;
+                    }
+                }, timeoutMs);
+            } catch (Exception error) {
+                throw refusal[0] == null ? error : refusal[0];
+            }
             store.appendSystemAudit("sync_session_accepted:serve:" + peer.shortId() + ":requests=" + answered);
             store.recordSyncServed(peer.deviceId, System.currentTimeMillis());
             return answered;
@@ -42,6 +63,42 @@ final class SyncRunner {
             throw error;
         } finally {
             auditRefusals(store, "serve");
+        }
+    }
+
+    /**
+     * The device key for one session. It signs after the connection is made and before anything is
+     * sent, so a device that was removed meanwhile gets no records.
+     */
+    private static final class CheckedKey implements SyncTransport.DeviceKey {
+        private final AgentStore store;
+        private final AgentStore.Pairing peer;
+        private final SyncTransport.DeviceKey key;
+        private final RuntimeException[] refusal;
+
+        CheckedKey(AgentStore store, AgentStore.Pairing peer, SyncTransport.DeviceKey key, RuntimeException[] refusal) {
+            this.store = store;
+            this.peer = peer;
+            this.key = key;
+            this.refusal = refusal;
+        }
+
+        @Override public byte[] p256() {
+            return key.p256();
+        }
+
+        @Override public byte[] seed() throws Exception {
+            return key.seed();
+        }
+
+        @Override public byte[] sign(byte[] message) throws Exception {
+            try {
+                store.requirePaired(peer);
+            } catch (RuntimeException error) {
+                refusal[0] = error;
+                throw error;
+            }
+            return key.sign(message);
         }
     }
 

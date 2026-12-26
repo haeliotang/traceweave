@@ -17,10 +17,12 @@ import javax.crypto.SecretKey;
 
 /**
  * Host replacement of the class that talks to the Android Keystore: the same methods over software
- * keys. {@link #broken} makes every call fail, like a key store that does not answer.
+ * keys. {@link #broken} makes every call fail, like a key store that does not answer. A name in
+ * {@link #HIDDEN} is reported as missing although the key is there, like containsAlias on some errors.
  */
 final class KeystoreKeys {
     static final Map<String, Object> ENTRIES = new ConcurrentHashMap<>();
+    static final java.util.Set<String> HIDDEN = ConcurrentHashMap.newKeySet();
     static volatile boolean broken;
 
     private KeystoreKeys() {}
@@ -31,12 +33,12 @@ final class KeystoreKeys {
 
     static boolean exists(String alias) throws Exception {
         check();
-        return ENTRIES.containsKey(alias);
+        return !HIDDEN.contains(alias) && ENTRIES.containsKey(alias);
     }
 
     static SecretKey secret(String alias) throws Exception {
         check();
-        return (SecretKey) ENTRIES.get(alias);
+        return HIDDEN.contains(alias) ? null : (SecretKey) ENTRIES.get(alias);
     }
 
     private static SecretKey generate(String alias, String algorithm, int bits) throws Exception {

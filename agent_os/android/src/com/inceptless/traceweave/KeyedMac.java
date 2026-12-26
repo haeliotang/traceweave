@@ -17,6 +17,7 @@ import javax.crypto.SecretKey;
  */
 final class KeyedMac {
     private static final String CONTENT = "traceweave/phone/content/v1";
+    private static final String AUDIT_CONTENT = "traceweave/phone/audit-content/v1";
 
     private KeyedMac() {}
 
@@ -43,9 +44,20 @@ final class KeyedMac {
      * that rows of older databases can be converted without their content.
      */
     static String content(SecretKey key, String sha256Hex) {
-        if (sha256Hex == null || !sha256Hex.matches("[0-9a-f]{64}"))
-            throw new IllegalArgumentException("A SHA-256 value is required");
-        return compute(key, CONTENT, sha256Hex);
+        return compute(key, CONTENT, sha256(sha256Hex));
+    }
+
+    /**
+     * What an audit event names instead of the hash of a request or document: a plain hash would let
+     * anybody who reads the trail test guesses of the text. {@code use} is a fixed word per event.
+     */
+    static String audit(SecretKey key, String use, String sha256Hex) {
+        return compute(key, AUDIT_CONTENT, use, sha256(sha256Hex));
+    }
+
+    private static String sha256(String hex) {
+        if (hex == null || !hex.matches("[0-9a-f]{64}")) throw new IllegalArgumentException("A SHA-256 value is required");
+        return hex;
     }
 
     private static void field(Mac mac, String value) {

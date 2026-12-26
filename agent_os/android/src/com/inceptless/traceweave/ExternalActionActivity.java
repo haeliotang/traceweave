@@ -41,6 +41,7 @@ public final class ExternalActionActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        if (StoreUpgradeActivity.redirect(this)) return;
         store = new AgentStore(this);
         broker = new CapabilityBroker(this, store);
         en = "en".equals(getSharedPreferences("agent_os_prefs", MODE_PRIVATE).getString("app_lang", "zh"));

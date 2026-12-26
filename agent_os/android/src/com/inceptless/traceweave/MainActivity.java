@@ -89,6 +89,7 @@ public final class MainActivity extends Activity implements MemoryHost {
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
+        if (StoreUpgradeActivity.redirect(this)) return;
         if (state != null) remoteUriExpiresAtElapsed = state.getLong(STATE_REMOTE_URI_EXPIRES_AT);
         store = new AgentStore(this);
         capabilityBroker = new CapabilityBroker(this, store);
@@ -205,7 +206,7 @@ public final class MainActivity extends Activity implements MemoryHost {
         PhysicalSensoriumManager.getInstance(this).stopMonitoring();
         mainHandler.removeCallbacks(remoteUriExpiry);
         clearPendingExportPassphrase();
-        io.execute(() -> store.close());
+        if (store != null) io.execute(() -> store.close());
         io.shutdown();
         super.onDestroy();
     }
@@ -1919,10 +1920,9 @@ public final class MainActivity extends Activity implements MemoryHost {
     void confirmExportScope() {
         if (busy) return;
         try {
-            int memories = store.listMemories().size();
-            int tasks = store.listTasks().size();
-            int tombstones = store.tombstoneCount();
-            String message = T.format("export.scope", isEnglish(), memories, tasks, tombstones)
+            AgentStore.ExportScope scope = store.exportScope();
+            String message = T.format("export.scope", isEnglish(), scope.memories, scope.tasks, scope.tombstones)
+                + (scope.omitted == 0 ? "" : "\n" + T.format("export.left_out", isEnglish(), scope.omitted))
                 + "\n" + T.s("export.scope_note", isEnglish());
             AlertDialog scopeDialog = new AlertDialog.Builder(this)
                 .setView(Ui.dialogBody(this, T.s("export.scope_title", isEnglish()), message, 13))
@@ -2140,7 +2140,8 @@ public final class MainActivity extends Activity implements MemoryHost {
         if (index == ids.size()) {
             AlertDialog importConfirm = new AlertDialog.Builder(this)
                 .setView(Ui.dialogBody(this, T.s("ui.confirm_archive_import", en),
-                    T.format("archive.import_confirm", en, review.localMemoryDeletions, review.localTaskDeletions), 13))
+                    T.format("archive.import_confirm", en, review.localMemoryDeletions, review.localTaskDeletions)
+                        + (review.omitted() == 0 ? "" : "\n" + T.format("archive.incomplete", en, review.omitted())), 13))
                 .setNegativeButton(T.s("ui.cancel", en), (dialog, which) -> setBusy(false, T.s("ui.import_cancelled", en)))
                 .setPositiveButton(T.s("ui.import", en), (dialog, which) -> importReviewedArchive(review, choices))
                 .setOnCancelListener(dialog -> setBusy(false, T.s("ui.import_cancelled", en)))

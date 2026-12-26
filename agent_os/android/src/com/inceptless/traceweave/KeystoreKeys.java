@@ -42,13 +42,13 @@ final class KeystoreKeys {
     }
 
     static boolean exists(String alias) throws Exception {
-        return store().containsAlias(alias);
+        return KeyPresence.contains(store(), alias);
     }
 
     /** An existing AES or MAC key. Null only if there is none; a key store error is thrown. */
     static SecretKey secret(String alias) throws Exception {
         KeyStore store = store();
-        if (!store.containsAlias(alias)) return null;
+        if (!KeyPresence.contains(store, alias)) return null;
         Key key = store.getKey(alias, null);
         if (!(key instanceof SecretKey)) throw new KeyStoreException("The key store entry cannot be used");
         return (SecretKey) key;
@@ -92,7 +92,7 @@ final class KeystoreKeys {
     /** Null only if the key does not exist. */
     static byte[] signerPoint(String alias) throws Exception {
         KeyStore store = store();
-        if (!store.containsAlias(alias)) return null;
+        if (!KeyPresence.contains(store, alias)) return null;
         Certificate certificate = store.getCertificate(alias);
         if (certificate == null || !(certificate.getPublicKey() instanceof ECPublicKey))
             throw new KeyStoreException("The key store entry cannot be used");
@@ -110,7 +110,7 @@ final class KeystoreKeys {
 
     static synchronized void delete(String alias) throws Exception {
         KeyStore store = store();
-        if (store.containsAlias(alias)) store.deleteEntry(alias);
+        if (KeyPresence.contains(store, alias)) store.deleteEntry(alias);
     }
 
     /** Where the key lives, for the diagnostics page. Not a security decision. */
@@ -129,6 +129,6 @@ final class KeystoreKeys {
     }
 
     private static void requireAbsent(String alias) throws Exception {
-        if (store().containsAlias(alias)) throw new KeyStoreException("The key store entry exists already");
+        if (KeyPresence.contains(store(), alias)) throw new KeyStoreException("The key store entry exists already");
     }
 }

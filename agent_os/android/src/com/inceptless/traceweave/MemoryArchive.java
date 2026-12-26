@@ -41,6 +41,8 @@ final class MemoryArchive {
         /** True when the archive carries only the newest audit rows (the trail outgrew the cap). */
         boolean auditTrimmed;
         int auditTotal;
+        /** Records that were unreadable or invalid on the exporting device and are not in this archive. */
+        int omitted;
     }
 
     private MemoryArchive() {}
@@ -75,24 +77,10 @@ final class MemoryArchive {
         root.put("schemaVersion", SCHEMA_VERSION);
         root.put("exportedAt", data.exportedAt);
         JSONArray tasks = new JSONArray();
-        for (AgentStore.Task task : data.tasks) {
-            JSONObject taskJson = new JSONObject().put("id", task.id).put("title", task.title).put("status", task.status)
-                .put("createdAt", task.createdAt).put("updatedAt", task.updatedAt)
-                .put("executionVersion", task.executionVersion).put("executionStep", task.executionStep)
-                .put("checkpointNote", task.checkpointNote).put("result", task.result);
-            if (task.plan != null) {
-                taskJson.put("plan", DocumentAction.withoutLocalAccess(task.plan).toJson());
-            }
-            tasks.put(taskJson);
-        }
+        for (AgentStore.Task task : data.tasks) tasks.put(taskToJson(task));
         root.put("tasks", tasks);
         JSONArray memories = new JSONArray();
-        for (AgentStore.Memory memory : data.memories) {
-            memories.put(new JSONObject().put("id", memory.id).put("kind", memory.kind).put("content", memory.content)
-                .put("source", memory.source).put("sourceReference", memory.sourceReference)
-                .put("createdAt", memory.createdAt).put("updatedAt", memory.updatedAt).put("expiresAt", memory.expiresAt)
-                .put("userEdited", memory.userEdited));
-        }
+        for (AgentStore.Memory memory : data.memories) memories.put(memoryToJson(memory));
         root.put("memories", memories);
         JSONArray audit = new JSONArray();
         for (AgentStore.AuditEvent event : data.audit) {
@@ -101,6 +89,7 @@ final class MemoryArchive {
             if (event.hash != null && !event.hash.isEmpty()) {
                 item.put("prevHash", event.prevHash).put("hash", event.hash)
                     .put("digestVersion", event.digestVersion);
+                if (event.digestVersion >= AuditChain.DIGEST_VERSION_ORIGIN) item.put("origin", event.origin);
             }
             audit.put(item);
         }
@@ -117,7 +106,53 @@ final class MemoryArchive {
             root.put("auditTrimmed", true);
             root.put("auditTotal", data.auditTotal);
         }
+        if (data.omitted > 0) root.put("omittedRecords", data.omitted);
         return root.toString();
+    }
+
+    private static JSONObject taskToJson(AgentStore.Task task) throws Exception {
+        JSONObject json = new JSONObject().put("id", task.id).put("title", task.title).put("status", task.status)
+            .put("createdAt", task.createdAt).put("updatedAt", task.updatedAt)
+            .put("executionVersion", task.executionVersion).put("executionStep", task.executionStep)
+            .put("checkpointNote", task.checkpointNote).put("result", task.result);
+        if (task.plan != null) json.put("plan", DocumentAction.withoutLocalAccess(task.plan).toJson());
+        return json;
+    }
+
+    private static JSONObject memoryToJson(AgentStore.Memory memory) throws Exception {
+        return new JSONObject().put("id", memory.id).put("kind", memory.kind).put("content", memory.content)
+            .put("source", memory.source).put("sourceReference", memory.sourceReference)
+            .put("createdAt", memory.createdAt).put("updatedAt", memory.updatedAt).put("expiresAt", memory.expiresAt)
+            .put("userEdited", memory.userEdited);
+    }
+
+    /** False if an import would refuse this task, and the whole archive with it. */
+    static boolean accepts(AgentStore.Task task) {
+        try {
+            // Through the text, because that is what an import reads.
+            taskFromJson(new JSONObject(taskToJson(task).toString()), SCHEMA_VERSION);
+            return true;
+        } catch (Exception error) {
+            return false;
+        }
+    }
+
+    static boolean accepts(AgentStore.AuditEvent event) {
+        return validAudit(event.id, event.taskId, event.occurredAt, event.event);
+    }
+
+    private static boolean validAudit(String id, String taskId, long occurredAt, String event) {
+        return isRecordId(id) && validAuditSubject(taskId) && occurredAt >= 0 && !event.trim().isEmpty()
+            && event.length() <= AgentStore.MAX_AUDIT_EVENT_LENGTH;
+    }
+
+    static boolean accepts(AgentStore.Memory memory) {
+        try {
+            memoryFromJson(new JSONObject(memoryToJson(memory).toString()), SCHEMA_VERSION);
+            return true;
+        } catch (Exception error) {
+            return false;
+        }
     }
 
     private static Data fromJson(String json) throws Exception {
@@ -136,80 +171,22 @@ final class MemoryArchive {
         data.auditTrimmed = root.optBoolean("auditTrimmed", false);
         data.auditTotal = root.optInt("auditTotal", 0);
         data.auditCount = root.optInt("auditCount", 0);
+        data.omitted = Math.max(0, root.optInt("omittedRecords", 0));
         long total = (long) tasks.length() + memories.length() + audit.length() + tombstones.length();
         if (total > MAX_RECORDS) throw new IOException("The archive contains too many records");
 
         Set<String> taskIds = new HashSet<>();
         for (int index = 0; index < tasks.length(); index++) {
-            JSONObject item = tasks.getJSONObject(index);
-            String id = validId(item.getString("id"));
-            String title = item.getString("title");
-            String status = item.getString("status");
-            long createdAt = nonNegative(item.getLong("createdAt"), "task.createdAt");
-            long updatedAt = nonNegative(item.getLong("updatedAt"), "task.updatedAt");
-            int executionVersion = schemaVersion >= 2 ? item.optInt("executionVersion", 0) : 0;
-            int executionStep = schemaVersion >= 2 ? item.optInt("executionStep", 0) : 0;
-            String checkpointNote = schemaVersion >= 2 ? item.optString("checkpointNote", "") : "";
-            String result = schemaVersion >= 2 ? item.optString("result", "") : "";
-            if (!taskIds.add(id)) throw new IOException("The archive contains duplicate task IDs");
-            if (title.trim().isEmpty() || title.length() > 2000 || updatedAt < createdAt)
-                throw new IOException("The archive contains an invalid task record");
-            if (!AgentStore.QUEUED.equals(status) && !AgentStore.ACTIVE.equals(status)
-                    && !AgentStore.PAUSED.equals(status) && !AgentStore.WAITING_FOR_USER.equals(status)
-                    && !AgentStore.FAILED.equals(status) && !AgentStore.COMPLETED.equals(status)
-                    && !AgentStore.CANCELLED.equals(status) && !AgentStore.OUTCOME_UNKNOWN.equals(status))
-                throw new IOException("The archive contains an invalid task status");
-            int maxStep = executionVersion >= 2 ? AgentStore.MAX_DYNAMIC_STEPS : 2;
-            if (executionVersion < 0 || executionVersion > AgentStore.CURRENT_EXECUTION_VERSION
-                    || executionStep < 0 || executionStep > maxStep || checkpointNote.length() > 4000 || result.length() > 12000)
-                throw new IOException("The archive contains an invalid task checkpoint");
-            if (executionVersion == 0 && (executionStep != 0 || !checkpointNote.isEmpty() || !result.isEmpty()))
-                throw new IOException("The archive contains an inconsistent task checkpoint");
-            if (executionVersion == 1) {
-                if ((executionStep >= 1 && checkpointNote.isEmpty()) || (executionStep == 2 && result.isEmpty()))
-                    throw new IOException("The archive contains an inconsistent task checkpoint");
-            } else if (executionVersion == 2) {
-                if (AgentStore.COMPLETED.equals(status) && result.isEmpty())
-                    throw new IOException("The archive contains an inconsistent task checkpoint");
-            }
-            JSONObject planJson = item.has("plan")
-                ? new JSONObject(ArchiveCompat.normalizePlanJson(item.getJSONObject("plan").toString()))
-                : null;
-            if (planJson != null && planJson.getJSONArray("steps").length() > AgentStore.MAX_DYNAMIC_STEPS)
-                throw new IOException("The archive contains an execution plan with too many steps");
-            ExecutionPlan plan = planJson == null ? null : ExecutionPlan.fromJson(planJson);
-            if (schemaVersion >= 6 && plan != null) {
-                try { TaskContext.memories(plan); }
-                catch (IllegalStateException error) { throw new IOException("The archive contains an invalid task memory snapshot", error); }
-            }
-            data.tasks.add(new AgentStore.Task(id, title, status, createdAt, updatedAt, 0,
-                executionVersion, executionStep, checkpointNote, result, plan));
+            AgentStore.Task task = taskFromJson(tasks.getJSONObject(index), schemaVersion);
+            if (!taskIds.add(task.id)) throw new IOException("The archive contains duplicate task IDs");
+            data.tasks.add(task);
         }
 
         Set<String> memoryIds = new HashSet<>();
         for (int index = 0; index < memories.length(); index++) {
-            JSONObject item = memories.getJSONObject(index);
-            String id = validId(item.getString("id"));
-            String kind = item.getString("kind");
-            String content = item.getString("content");
-            String source = schemaVersion >= 3
-                ? ArchiveCompat.normalizeSource(item.optString("source", AgentStore.MEMORY_SOURCE_USER))
-                : AgentStore.MEMORY_SOURCE_USER;
-            String sourceReference = schemaVersion >= 3 ? item.optString("sourceReference", "") : "";
-            long createdAt = nonNegative(item.getLong("createdAt"), "memory.createdAt");
-            long updatedAt = nonNegative(item.getLong("updatedAt"), "memory.updatedAt");
-            Object rawExpiry = schemaVersion >= 6 ? item.get("expiresAt") : 0;
-            if (!(rawExpiry instanceof Integer) && !(rawExpiry instanceof Long)) throw new IOException("Invalid memory expiration");
-            long expiresAt = nonNegative(((Number) rawExpiry).longValue(), "memory.expiresAt");
-            Object rawEdited = schemaVersion >= 6 && item.has("userEdited") ? item.get("userEdited") : false;
-            if (!(rawEdited instanceof Boolean)) throw new IOException("Invalid memory edit marker");
-            if (!memoryIds.add(id)) throw new IOException("The archive contains duplicate memory IDs");
-            if (!validMemoryKind(kind) || content.trim().isEmpty() || content.length() > 10000 || updatedAt < createdAt
-                    || (!AgentStore.MEMORY_SOURCE_USER.equals(source)
-                        && !AgentStore.MEMORY_SOURCE_TRACEWEAVE.equals(source)
-                        && !AgentStore.MEMORY_SOURCE_CONSOLIDATION.equals(source)) || sourceReference.length() > 512)
-                throw new IOException("The archive contains an invalid memory record");
-            data.memories.add(new AgentStore.Memory(id, kind, content, source, sourceReference, createdAt, updatedAt, expiresAt, (Boolean) rawEdited));
+            AgentStore.Memory memory = memoryFromJson(memories.getJSONObject(index), schemaVersion);
+            if (!memoryIds.add(memory.id)) throw new IOException("The archive contains duplicate memory IDs");
+            data.memories.add(memory);
         }
 
         Set<String> tombstoneKeys = new HashSet<>();
@@ -231,26 +208,90 @@ final class MemoryArchive {
         Set<String> auditIds = new HashSet<>();
         for (int index = 0; index < audit.length(); index++) {
             JSONObject item = audit.getJSONObject(index);
-            String id = validId(item.getString("id"));
-            String taskId = validAuditSubject(item.getString("taskId"));
+            String id = item.getString("id");
+            String taskId = item.getString("taskId");
             long occurredAt = nonNegative(item.getLong("occurredAt"), "audit.occurredAt");
             String event = item.getString("event");
             // The audit trail is append-only, so it can reference a task this archive does not
             // carry (the task was deleted and only its history remains). The importer drops
             // events for tasks it does not import.
-            if (!auditIds.add(id) || event.trim().isEmpty()
-                    || event.length() > AgentStore.MAX_AUDIT_EVENT_LENGTH)
+            if (!auditIds.add(id) || !validAudit(id, taskId, occurredAt, event))
                 throw new IOException("The archive contains an invalid task history record");
             String hash = item.optString("hash", "");
             String prevHash = item.optString("prevHash", "");
             int digestVersion = item.has("digestVersion") ? item.getInt("digestVersion")
                 : AuditChain.DIGEST_VERSION_LEGACY;
-            if (digestVersion != AuditChain.DIGEST_VERSION_LEGACY
-                    && digestVersion != AuditChain.DIGEST_VERSION_LENGTH_PREFIXED)
+            if (digestVersion < AuditChain.DIGEST_VERSION_LEGACY || digestVersion > AuditChain.CURRENT_DIGEST_VERSION)
                 throw new IOException("The archive contains an unknown audit digest version");
-            data.audit.add(new AgentStore.AuditEvent(id, taskId, occurredAt, event, prevHash, hash, digestVersion));
+            // Only the digest of version 3 covers the origin; without that it would be a mere claim.
+            String origin = digestVersion >= AuditChain.DIGEST_VERSION_ORIGIN ? item.getString("origin") : "";
+            data.audit.add(new AgentStore.AuditEvent(id, taskId, occurredAt, event, prevHash, hash, digestVersion, origin));
         }
         return data;
+    }
+
+    private static AgentStore.Task taskFromJson(JSONObject item, int schemaVersion) throws Exception {
+        String id = validId(item.getString("id"));
+        String title = item.getString("title");
+        String status = item.getString("status");
+        long createdAt = nonNegative(item.getLong("createdAt"), "task.createdAt");
+        long updatedAt = nonNegative(item.getLong("updatedAt"), "task.updatedAt");
+        int executionVersion = schemaVersion >= 2 ? item.optInt("executionVersion", 0) : 0;
+        int executionStep = schemaVersion >= 2 ? item.optInt("executionStep", 0) : 0;
+        String checkpointNote = schemaVersion >= 2 ? item.optString("checkpointNote", "") : "";
+        String result = schemaVersion >= 2 ? item.optString("result", "") : "";
+        if (title.trim().isEmpty() || title.length() > 2000 || updatedAt < createdAt)
+            throw new IOException("The archive contains an invalid task record");
+        if (!AgentStore.QUEUED.equals(status) && !AgentStore.ACTIVE.equals(status)
+                && !AgentStore.PAUSED.equals(status) && !AgentStore.WAITING_FOR_USER.equals(status)
+                && !AgentStore.FAILED.equals(status) && !AgentStore.COMPLETED.equals(status)
+                && !AgentStore.CANCELLED.equals(status) && !AgentStore.OUTCOME_UNKNOWN.equals(status))
+            throw new IOException("The archive contains an invalid task status");
+        int maxStep = executionVersion >= 2 ? AgentStore.MAX_DYNAMIC_STEPS : 2;
+        if (executionVersion < 0 || executionVersion > AgentStore.CURRENT_EXECUTION_VERSION
+                || executionStep < 0 || executionStep > maxStep || checkpointNote.length() > 4000 || result.length() > 12000)
+            throw new IOException("The archive contains an invalid task checkpoint");
+        if (executionVersion == 0 && (executionStep != 0 || !checkpointNote.isEmpty() || !result.isEmpty()))
+            throw new IOException("The archive contains an inconsistent task checkpoint");
+        if (executionVersion == 1) {
+            if ((executionStep >= 1 && checkpointNote.isEmpty()) || (executionStep == 2 && result.isEmpty()))
+                throw new IOException("The archive contains an inconsistent task checkpoint");
+        } else if (executionVersion == 2) {
+            if (AgentStore.COMPLETED.equals(status) && result.isEmpty())
+                throw new IOException("The archive contains an inconsistent task checkpoint");
+        }
+        JSONObject planJson = item.has("plan")
+            ? new JSONObject(ArchiveCompat.normalizePlanJson(item.getJSONObject("plan").toString()))
+            : null;
+        if (planJson != null && planJson.getJSONArray("steps").length() > AgentStore.MAX_DYNAMIC_STEPS)
+            throw new IOException("The archive contains an execution plan with too many steps");
+        ExecutionPlan plan = planJson == null ? null : ExecutionPlan.fromJson(planJson);
+        if (schemaVersion >= 6 && plan != null) {
+            try { TaskContext.memories(plan); }
+            catch (IllegalStateException error) { throw new IOException("The archive contains an invalid task memory snapshot", error); }
+        }
+        return new AgentStore.Task(id, title, status, createdAt, updatedAt, 0,
+            executionVersion, executionStep, checkpointNote, result, plan);
+    }
+
+    private static AgentStore.Memory memoryFromJson(JSONObject item, int schemaVersion) throws Exception {
+        String id = validId(item.getString("id"));
+        String kind = item.getString("kind");
+        String content = item.getString("content");
+        String source = schemaVersion >= 3
+            ? ArchiveCompat.normalizeSource(item.optString("source", AgentStore.MEMORY_SOURCE_USER))
+            : AgentStore.MEMORY_SOURCE_USER;
+        String sourceReference = schemaVersion >= 3 ? item.optString("sourceReference", "") : "";
+        long createdAt = nonNegative(item.getLong("createdAt"), "memory.createdAt");
+        long updatedAt = nonNegative(item.getLong("updatedAt"), "memory.updatedAt");
+        Object rawExpiry = schemaVersion >= 6 ? item.get("expiresAt") : 0;
+        if (!(rawExpiry instanceof Integer) && !(rawExpiry instanceof Long)) throw new IOException("Invalid memory expiration");
+        long expiresAt = nonNegative(((Number) rawExpiry).longValue(), "memory.expiresAt");
+        Object rawEdited = schemaVersion >= 6 && item.has("userEdited") ? item.get("userEdited") : false;
+        if (!(rawEdited instanceof Boolean)) throw new IOException("Invalid memory edit marker");
+        if (!validMemory(id, kind, content, source, sourceReference, expiresAt) || updatedAt < createdAt)
+            throw new IOException("The archive contains an invalid memory record");
+        return new AgentStore.Memory(id, kind, content, source, sourceReference, createdAt, updatedAt, expiresAt, (Boolean) rawEdited);
     }
 
     private static String decodeUtf8(byte[] bytes) throws CharacterCodingException {
@@ -266,27 +307,41 @@ final class MemoryArchive {
     }
 
     private static String validId(String value) throws IOException {
-        try {
-            if (!UUID.fromString(value).toString().equals(value)) throw new IOException("The archive contains an invalid ID");
-        } catch (IllegalArgumentException error) {
-            throw new IOException("The archive contains an invalid ID");
-        }
+        if (!isRecordId(value)) throw new IOException("The archive contains an invalid ID");
         return value;
+    }
+
+    static boolean isRecordId(String value) {
+        try {
+            return value != null && UUID.fromString(value).toString().equals(value);
+        } catch (IllegalArgumentException error) {
+            return false;
+        }
+    }
+
+    /** What an archive can hold. Records of other devices follow the same rules before they are stored. */
+    static boolean validMemory(String id, String kind, String content, String source, String sourceReference,
+                               long expiresAt) {
+        return isRecordId(id) && validMemoryKind(kind)
+            && content != null && !content.trim().isEmpty() && content.length() <= 10000
+            && (AgentStore.MEMORY_SOURCE_USER.equals(source) || AgentStore.MEMORY_SOURCE_TRACEWEAVE.equals(source)
+                || AgentStore.MEMORY_SOURCE_CONSOLIDATION.equals(source))
+            && sourceReference != null && sourceReference.length() <= 512 && expiresAt >= 0;
     }
 
     /**
      * Audit rows can point at synthetic subjects such as {@code system}; they are not UUIDs,
      * so they get a safe-character check instead of the UUID shape check.
      */
-    private static String validAuditSubject(String value) throws IOException {
-        if (value == null || value.isEmpty() || value.length() > 64) throw new IOException("The archive contains an invalid task history subject");
+    private static boolean validAuditSubject(String value) {
+        if (value == null || value.isEmpty() || value.length() > 64) return false;
         for (int index = 0; index < value.length(); index++) {
             char ch = value.charAt(index);
             boolean safe = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')
                 || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_' || ch == '.' || ch == ':';
-            if (!safe) throw new IOException("The archive contains an invalid task history subject");
+            if (!safe) return false;
         }
-        return value;
+        return true;
     }
 
     private static boolean validMemoryKind(String kind) {

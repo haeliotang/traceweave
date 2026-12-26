@@ -34,6 +34,7 @@ public final class MemoryVaultActivity extends Activity implements MemoryHost {
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
+        if (StoreUpgradeActivity.redirect(this)) return;
         store = new AgentStore(this);
         panel = new MemoryDetailPanel(this);
         en = english();

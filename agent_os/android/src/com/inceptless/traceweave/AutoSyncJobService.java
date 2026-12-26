@@ -16,17 +16,13 @@ public final class AutoSyncJobService extends JobService {
     @Override public boolean onStartJob(JobParameters params) {
         stopped = false;
         new Thread(() -> {
-            String result;
             try {
-                result = AutoSync.runOnce(this);
-            } catch (Exception error) {
-                result = "failed: " + SyncFailure.reason(error);
+                AutoSync.runOnce(this);
+            } finally {
+                handler.post(() -> {
+                    if (!stopped) jobFinished(params, false);
+                });
             }
-            final String outcome = result;
-            handler.post(() -> {
-                if (!stopped) jobFinished(params, false);
-                android.util.Log.i("AgentOsAutoSync", "auto_sync " + outcome);
-            });
         }, "auto-sync").start();
         return true;
     }

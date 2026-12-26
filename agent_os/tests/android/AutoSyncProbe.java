@@ -39,7 +39,7 @@ public final class AutoSyncProbe extends Activity {
             Thread server = new Thread(() -> {
                 try {
                     SyncTransport.serve(other, SyncTransport.SYNC_PORT, appKey,
-                        request -> SyncRecords.handle(store, request), 20_000);
+                        request -> SyncRecords.handle(store, peer, request), 20_000);
                 } catch (Exception ignored) {
                     // The outcome of the dialling side is what counts.
                 }

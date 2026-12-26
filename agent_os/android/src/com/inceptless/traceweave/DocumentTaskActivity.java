@@ -33,6 +33,7 @@ public final class DocumentTaskActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        if (StoreUpgradeActivity.redirect(this)) return;
         store = new AgentStore(this);
         en = "en".equals(getSharedPreferences("agent_os_prefs", MODE_PRIVATE).getString("app_lang", "zh"));
         taskId = state == null ? getIntent().getStringExtra(EXTRA_TASK_ID) : state.getString(EXTRA_TASK_ID);
@@ -48,7 +49,7 @@ public final class DocumentTaskActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
-        if (!busy) store.close();
+        if (!busy && store != null) store.close();
         super.onDestroy();
     }
 

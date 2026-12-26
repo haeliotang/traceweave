@@ -213,6 +213,15 @@ final class AgentStore extends SQLiteOpenHelper {
         setWriteAheadLoggingEnabled(false);
     }
 
+    static File databaseFile(Context context) {
+        return context.getDatabasePath(DATABASE_NAME);
+    }
+
+    /** True while old plain text may still be in the free pages of the file. */
+    boolean cleanupPending() {
+        return meta(getReadableDatabase(), META_CLEANUP) != null;
+    }
+
     private DurableFile witnessFile() {
         return new DurableFile(new File(appContext.getNoBackupFilesDir(), WITNESS_FILE));
     }
@@ -559,7 +568,16 @@ final class AgentStore extends SQLiteOpenHelper {
         values.put("host", host == null ? "" : host);
         values.put("port", port);
         values.put("last_result", result == null ? "" : result);
-        getWritableDatabase().insertWithOnConflict("sync_cursor", null, values, SQLiteDatabase.CONFLICT_REPLACE);
+        SQLiteDatabase database = getWritableDatabase();
+        begin(database);
+        try {
+            // The device may have been removed during the session; then nothing about it is kept.
+            if (pairing(deviceId) != null)
+                database.insertWithOnConflict("sync_cursor", null, values, SQLiteDatabase.CONFLICT_REPLACE);
+            database.setTransactionSuccessful();
+        } finally {
+            end(database);
+        }
     }
 
     /** Where the device was reachable while it was paired. */
@@ -724,7 +742,9 @@ final class AgentStore extends SQLiteOpenHelper {
         try {
             keys.createStorage();
             deferredAudit = new ArrayList<>();
-            StoreUpgrade upgrade = new StoreUpgrade(appContext, database, keys);
+            StoreUpgrade upgrade = new StoreUpgrade(appContext, database, keys, oldVersion);
+            long lost = upgrade.requireStorageKey();
+            if (lost > 0) appendAudit(database, "system", "storage_key_loss_accepted:rows=" + lost, System.currentTimeMillis());
             upgrade.sealPayloads();
             int version = oldVersion;
             while (version < newVersion) version = upgradeStep(database, version, upgrade);
@@ -953,15 +973,18 @@ final class AgentStore extends SQLiteOpenHelper {
         begin(database);
         try {
             try (Cursor cursor = database.rawQuery(
-                    "SELECT id, task_id, occurred_at, event, prev_hash, hash, digest_version "
+                    "SELECT id, task_id, occurred_at, event, prev_hash, hash, digest_version, origin "
                         + "FROM audit ORDER BY rowid", null)) {
                 while (cursor.moveToNext()) {
                     rows.add(new AuditChain.Row(cursor.getString(0), cursor.getString(1), cursor.getLong(2),
-                        cursor.getString(3), cursor.getString(4), cursor.getString(5), cursor.getInt(6)));
+                        cursor.getString(3), cursor.getString(4), cursor.getString(5), cursor.getInt(6),
+                        cursor.getString(7)));
                 }
             }
             problem = anchorProblem(database);
-            try (Cursor cursor = database.rawQuery("SELECT 1 FROM audit WHERE origin='local' AND (event LIKE "
+            // The digest of an old row does not cover its origin, so that column cannot hide the notice.
+            try (Cursor cursor = database.rawQuery("SELECT 1 FROM audit WHERE (origin<>'imported' OR digest_version<"
+                    + AuditChain.DIGEST_VERSION_ORIGIN + ") AND (event LIKE "
                     + "'audit_anchors_rebuilt:%' OR event LIKE 'audit_anchor_migrated:unverified:%' "
                     + "OR event='audit_history_missing') LIMIT 1", null)) {
                 accepted = cursor.moveToFirst();
@@ -1155,10 +1178,13 @@ final class AgentStore extends SQLiteOpenHelper {
     }
 
     private Task taskFromCursor(Cursor cursor) throws Exception {
-        String id = cursor.getString(0);
-        JSONObject payload = new JSONObject(new String(unseal(taskPlace(id), cursor.getBlob(4)), StandardCharsets.UTF_8));
+        return taskFromPayload(cursor, cursor.getLong(2), unseal(taskPlace(cursor.getString(0)), cursor.getBlob(4)));
+    }
+
+    private static Task taskFromPayload(Cursor cursor, long updatedAt, byte[] plaintext) throws org.json.JSONException {
+        JSONObject payload = new JSONObject(new String(plaintext, StandardCharsets.UTF_8));
         ExecutionPlan plan = payload.has("plan") ? ExecutionPlan.fromJson(payload.getJSONObject("plan")) : null;
-        return new Task(id, payload.getString("title"), cursor.getString(3), cursor.getLong(1), cursor.getLong(2),
+        return new Task(cursor.getString(0), payload.getString("title"), cursor.getString(3), cursor.getLong(1), updatedAt,
             cursor.getInt(5), cursor.getInt(6), cursor.getInt(7), payload.optString("checkpointNote", ""),
             payload.optString("result", ""), plan);
     }
@@ -1630,7 +1656,7 @@ final class AgentStore extends SQLiteOpenHelper {
                 .put("byteCount", size).put("verifiedAt", now).put("receiptOrigin", "this_installation");
             persistPlan(database, task, task.plan.withStepUpdated(0,
                 step.withStatusAndObservation(ExecutionPlan.STEP_DONE, value.toString(), now), 1), COMPLETED,
-                "document_readback_verified:sha256_" + hash);
+                "document_readback_verified:hmac_" + auditMac("document_readback", hash));
             JSONObject payload = taskPayload(database, taskId);
             payload.put("result", "Markdown 读回核验一致 / Markdown readback matched\nSHA-256: " + hash);
             ContentValues completed = new ContentValues();
@@ -1912,9 +1938,18 @@ final class AgentStore extends SQLiteOpenHelper {
     }
 
     List<AuditEvent> listRecentAuditEvents(int limit) {
+        return recentAuditEvents(null, limit);
+    }
+
+    /** Without the history that came from archives. */
+    List<AuditEvent> listRecentLocalAuditEvents(int limit) {
+        return recentAuditEvents("origin<>'imported'", limit);
+    }
+
+    private List<AuditEvent> recentAuditEvents(String selection, int limit) {
         java.util.ArrayList<AuditEvent> events = new java.util.ArrayList<>();
         try (Cursor cursor = getReadableDatabase().query("audit",
-                new String[]{"id", "task_id", "occurred_at", "event", "origin"}, null, null, null, null,
+                new String[]{"id", "task_id", "occurred_at", "event", "origin"}, selection, null, null, null,
                 "rowid DESC", String.valueOf(Math.max(1, Math.min(limit, 500))))) {
             while (cursor.moveToNext()) {
                 events.add(new AuditEvent(cursor.getString(0), cursor.getString(1),
@@ -2039,7 +2074,57 @@ final class AgentStore extends SQLiteOpenHelper {
         return null;
     }
 
-    /** From now on a session of this device is refused. */
+    /** Refuses a device that was removed or paired again with another key since {@code peer} was read. */
+    void requirePaired(Pairing peer) {
+        Pairing current = pairing(peer.deviceId);
+        if (current == null || !java.security.MessageDigest.isEqual(current.publicKey(), peer.publicKey()))
+            throw new SyncRefused(SyncRefused.REVOKED);
+    }
+
+    /** What this device sends to {@code peer}. */
+    byte[] syncRequest(Pairing peer) throws Exception {
+        SQLiteDatabase database = getWritableDatabase();
+        begin(database);
+        try {
+            requirePaired(peer);
+            byte[] request = SyncRecords.encode(exportSyncRecords());
+            database.setTransactionSuccessful();
+            return request;
+        } finally {
+            end(database);
+        }
+    }
+
+    /** Removing a device waits for this step or comes before it; there is nothing in between. */
+    byte[] answerSync(Pairing peer, List<SyncRecord> records) throws Exception {
+        SQLiteDatabase database = getWritableDatabase();
+        begin(database);
+        try {
+            requirePaired(peer);
+            mergeSyncRecords(records);
+            // If the answer does not fit, the merge is undone as well: both sides stay as they were.
+            byte[] answer = SyncRecords.encode(exportSyncRecords());
+            database.setTransactionSuccessful();
+            return answer;
+        } finally {
+            end(database);
+        }
+    }
+
+    int applySync(Pairing peer, List<SyncRecord> records) throws Exception {
+        SQLiteDatabase database = getWritableDatabase();
+        begin(database);
+        try {
+            requirePaired(peer);
+            int applied = mergeSyncRecords(records);
+            database.setTransactionSuccessful();
+            return applied;
+        } finally {
+            end(database);
+        }
+    }
+
+    /** From now on a session of this device is refused, also one that is waiting already. */
     void deletePairing(String deviceId) {
         SQLiteDatabase database = getWritableDatabase();
         begin(database);
@@ -2243,6 +2328,7 @@ final class AgentStore extends SQLiteOpenHelper {
     List<SyncRecord> exportSyncRecords() throws Exception {
         ArrayList<SyncRecord> records = new ArrayList<>();
         int unversioned = 0;
+        int invalid = 0;
         try (Cursor cursor = getReadableDatabase().query("memories",
                 new String[]{"id", "kind", "updated_at", "sealed_payload"}, null, null, null, null, null)) {
             while (cursor.moveToNext()) {
@@ -2255,7 +2341,7 @@ final class AgentStore extends SQLiteOpenHelper {
                     org.json.JSONObject payload = new org.json.JSONObject(
                         new String(unseal(memoryPlace(id), cursor.getBlob(3)), StandardCharsets.UTF_8));
                     content = payload.getString("content");
-                    source = payload.optString("source", MEMORY_SOURCE_USER);
+                    source = ArchiveCompat.normalizeSource(payload.optString("source", MEMORY_SOURCE_USER));
                     reference = payload.optString("sourceReference", "");
                     expiresAt = payload.optLong("expiresAt", 0);
                 } catch (Exception error) {
@@ -2264,6 +2350,11 @@ final class AgentStore extends SQLiteOpenHelper {
                 java.util.TreeMap<String, Long> clock = versionClock(id, contentMac(content));
                 if (clock == null) {
                     unversioned++;
+                    continue;
+                }
+                // An older version stored such records; the other device would refuse the whole batch.
+                if (!MemoryArchive.validMemory(id, cursor.getString(1), content, source, reference, expiresAt)) {
+                    invalid++;
                     continue;
                 }
                 records.add(new SyncRecord(id, cursor.getString(1), content, source, reference, expiresAt, clock,
@@ -2279,9 +2370,11 @@ final class AgentStore extends SQLiteOpenHelper {
                     org.json.JSONObject payload = new org.json.JSONObject(
                         new String(unseal(candidatePlace(id, cursor.getString(1)), cursor.getBlob(2)), StandardCharsets.UTF_8));
                     String content = payload.getString("content");
-                    records.add(new SyncRecord(id, MEMORY_FACT, content,
-                        payload.optString("source", MEMORY_SOURCE_USER), payload.optString("sourceReference", ""),
-                        payload.optLong("expiresAt", 0), clock, sha256Hex(content), false));
+                    SyncRecord record = new SyncRecord(id, MEMORY_FACT, content,
+                        ArchiveCompat.normalizeSource(payload.optString("source", MEMORY_SOURCE_USER)), payload.optString("sourceReference", ""),
+                        payload.optLong("expiresAt", 0), clock, sha256Hex(content), false);
+                    if (validRecord(record)) records.add(record);
+                    else invalid++;
                 } catch (Exception ignored) {
                 }
             }
@@ -2291,9 +2384,9 @@ final class AgentStore extends SQLiteOpenHelper {
             while (cursor.moveToNext()) {
                 String id = cursor.getString(0);
                 java.util.TreeMap<String, Long> clock = versionClock(id, null);
-                if (clock != null)
-                    records.add(new SyncRecord(id, MEMORY_FACT, null, MEMORY_SOURCE_USER, "", 0, clock, null, true));
-                else unversioned++;
+                if (clock == null) unversioned++;
+                else if (!MemoryArchive.isRecordId(id)) invalid++;
+                else records.add(new SyncRecord(id, MEMORY_FACT, null, MEMORY_SOURCE_USER, "", 0, clock, null, true));
             }
         }
         if (unversioned > 0) {
@@ -2301,6 +2394,7 @@ final class AgentStore extends SQLiteOpenHelper {
             // they have no version row.
             appendSystemAudit("sync_export_skipped_unversioned:" + unversioned);
         }
+        if (invalid > 0) appendSystemAudit("sync_export_skipped_invalid:" + invalid);
         return records;
     }
 
@@ -2311,31 +2405,44 @@ final class AgentStore extends SQLiteOpenHelper {
         return null;
     }
 
+    /** The rules of the archive: what is stored here must be possible to back up and restore. */
+    private static boolean validRecord(SyncRecord record) {
+        if (record.tombstone) return MemoryArchive.isRecordId(record.id);
+        return MemoryArchive.validMemory(record.id, record.kind, record.content,
+            ArchiveCompat.normalizeSource(record.source), record.reference, record.expiresAt);
+    }
+
     /** Merge remote records transactionally; a single surviving version applies its content. */
     int mergeSyncRecords(List<SyncRecord> records) throws Exception {
-        if (records == null || records.size() > 500) throw new IllegalArgumentException("Too many records in one batch");
+        if (records == null || records.size() > SyncRecords.MAX_RECORDS) throw new SyncRefused(SyncRefused.TOO_LARGE);
+        // One bad record refuses all of them, before anything is written.
+        for (SyncRecord record : records) {
+            if (!validRecord(record) || (!record.tombstone && !sha256Hex(record.content).equals(record.contentHash)))
+                throw new SyncRefused(SyncRefused.INVALID);
+        }
         SQLiteDatabase database = getWritableDatabase();
         begin(database);
         try {
             int applied = 0;
             for (SyncRecord record : records) {
-                if (record.id == null || record.id.isEmpty() || record.id.length() > 64)
-                    throw new IllegalArgumentException("Invalid record id");
+                String source = ArchiveCompat.normalizeSource(record.source);
                 MemoryMerge.Version version;
                 if (record.tombstone) {
                     version = new MemoryMerge.Version(record.clock, null, true);
                 } else {
-                    if (record.content == null || !sha256Hex(record.content).equals(record.contentHash))
-                        throw new IllegalArgumentException("Record content does not match its hash");
                     version = new MemoryMerge.Version(record.clock, contentMac(record.content), false);
                 }
-                List<MemoryMerge.Version> merged = MemoryMerge.merge(listMemoryVersions(record.id),
-                    java.util.Collections.singletonList(version));
+                List<MemoryMerge.Version> merged;
+                try {
+                    merged = MemoryMerge.merge(listMemoryVersions(record.id), java.util.Collections.singletonList(version));
+                } catch (IllegalArgumentException error) {
+                    throw new SyncRefused(SyncRefused.INVALID);
+                }
                 replaceMemoryVersions(database, record.id, merged);
                 if (!record.tombstone && merged.size() > 1) {
                     boolean survives = false;
                     for (MemoryMerge.Version item : merged) if (item.sameAs(version)) survives = true;
-                    if (survives) saveCandidate(database, record.id, version, record.content, record.source,
+                    if (survives) saveCandidate(database, record.id, version, record.content, source,
                         record.reference, record.expiresAt);
                 }
                 if (merged.size() == 1 && merged.get(0).tombstone) {
@@ -2349,18 +2456,18 @@ final class AgentStore extends SQLiteOpenHelper {
                     applied++;
                 } else if (!record.tombstone && merged.size() == 1
                         && version.contentHash.equals(merged.get(0).contentHash)) {
-                    String normalized = validateMemory(record.kind, record.content);
-                    String reference = record.reference == null ? "" : record.reference.trim();
+                    // Unchanged, because the stored version is the MAC of exactly this text.
                     byte[] sealed = seal(memoryPlace(record.id),
-                        memoryPayload(normalized, record.source, reference, record.expiresAt));
+                        memoryPayload(record.content, source, record.reference, record.expiresAt));
+                    long now = System.currentTimeMillis();
                     ContentValues values = new ContentValues();
                     values.put("kind", record.kind);
-                    values.put("updated_at", System.currentTimeMillis());
+                    values.put("updated_at", now);
                     values.put("sealed_payload", sealed);
                     int updated = database.update("memories", values, "id=?", new String[]{record.id});
                     if (updated == 0) {
                         values.put("id", record.id);
-                        values.put("created_at", System.currentTimeMillis());
+                        values.put("created_at", now);
                         database.insertOrThrow("memories", null, values);
                     }
                     database.delete("tombstones", "entity_type=? AND entity_id=?", new String[]{"memory", record.id});
@@ -2693,6 +2800,12 @@ final class AgentStore extends SQLiteOpenHelper {
             new Object[]{memory.id, memory.id, MEMORY_HISTORY_LIMIT});
     }
 
+    /** For an audit event about {@code sha256}; {@code use} keeps equal texts in other events apart. */
+    String auditMac(String use, String sha256) throws Exception {
+        getReadableDatabase();
+        return KeyedMac.audit(keys.content(), use, sha256);
+    }
+
     static byte[] historyPayload(String content, String source, String reference, long expiresAt, boolean userEdited)
             throws Exception {
         return memoryPayload(content, source, reference, expiresAt, userEdited);
@@ -2849,34 +2962,98 @@ final class AgentStore extends SQLiteOpenHelper {
         return references;
     }
 
+    /** What an export would contain now. */
+    static final class ExportScope {
+        final int memories;
+        final int tasks;
+        final int tombstones;
+        /** Records that cannot be read or that no import would accept. */
+        final int omitted;
+
+        private ExportScope(MemoryArchive.Data data) {
+            memories = data.memories.size();
+            tasks = data.tasks.size();
+            tombstones = data.tombstones.size();
+            omitted = data.omitted;
+        }
+    }
+
+    ExportScope exportScope() throws Exception {
+        SQLiteDatabase database = getReadableDatabase();
+        MemoryArchive.Data data = new MemoryArchive.Data();
+        begin(database);
+        try {
+            collectRecords(database, data);
+            database.setTransactionSuccessful();
+        } finally { end(database); }
+        return new ExportScope(data);
+    }
+
+    /**
+     * One damaged row must not keep the user from saving the others, so it is counted and left out.
+     * A key store that fails now is an error: the same export may work later. An archive needs times
+     * in order, which a clock that was set back does not give; that alone costs no record.
+     */
+    private void collectRecords(SQLiteDatabase database, MemoryArchive.Data data) throws Exception {
+        try (Cursor cursor = database.query(
+                "tasks", new String[]{"id", "created_at", "updated_at", "status", "sealed_payload",
+                    "job_id", "execution_version", "execution_step"},
+                null, null, null, null, "updated_at DESC")) {
+            while (cursor.moveToNext()) {
+                byte[] payload = unsealOrNull(taskPlace(cursor.getString(0)), cursor.getBlob(4));
+                Task task = null;
+                try {
+                    if (payload != null) task = taskFromPayload(cursor, Math.max(cursor.getLong(1), cursor.getLong(2)), payload);
+                } catch (org.json.JSONException | RuntimeException invalid) {
+                    // Counted below.
+                }
+                if (task != null && MemoryArchive.accepts(task)) data.tasks.add(task);
+                else data.omitted++;
+            }
+        }
+        try (Cursor cursor = database.query(
+                "memories", new String[]{"id", "kind", "created_at", "updated_at", "sealed_payload"},
+                null, null, null, null, "updated_at DESC")) {
+            while (cursor.moveToNext()) {
+                String id = cursor.getString(0);
+                byte[] payload = unsealOrNull(memoryPlace(id), cursor.getBlob(4));
+                Memory memory = null;
+                try {
+                    if (payload != null) memory = memoryFromPayload(id, cursor.getString(1), cursor.getLong(2),
+                        Math.max(cursor.getLong(2), cursor.getLong(3)), payload);
+                } catch (RuntimeException invalid) {
+                    // Counted below.
+                }
+                if (memory != null && MemoryArchive.accepts(memory)) data.memories.add(memory);
+                else data.omitted++;
+            }
+        }
+        try (Cursor cursor = database.query("tombstones", new String[]{"entity_type", "entity_id", "deleted_at"},
+                null, null, null, null, "deleted_at ASC")) {
+            while (cursor.moveToNext()) {
+                if (MemoryArchive.isRecordId(cursor.getString(1)))
+                    data.tombstones.add(new Tombstone(cursor.getString(0), cursor.getString(1), cursor.getLong(2)));
+                else data.omitted++;
+            }
+        }
+    }
+
+    /** Null if the value is damaged for good. */
+    private byte[] unsealOrNull(String[] place, byte[] sealed) throws Exception {
+        try {
+            return unseal(place, sealed);
+        } catch (Exception error) {
+            if (RowMigration.isDamaged(error)) return null;
+            throw error;
+        }
+    }
+
     byte[] exportArchive(char[] passphrase) throws Exception {
         SQLiteDatabase database = getReadableDatabase();
         MemoryArchive.Data data = new MemoryArchive.Data();
         begin(database);
         try {
-            try (Cursor cursor = database.query(
-                    "tasks", new String[]{"id", "created_at", "updated_at", "status", "sealed_payload",
-                        "job_id", "execution_version", "execution_step"},
-                    null, null, null, null, "updated_at DESC")) {
-                while (cursor.moveToNext()) {
-                    data.tasks.add(taskFromCursor(cursor));
-                }
-            }
-            try (Cursor cursor = database.query(
-                    "memories", new String[]{"id", "kind", "created_at", "updated_at", "sealed_payload"},
-                    null, null, null, null, "updated_at DESC")) {
-                while (cursor.moveToNext()) {
-                    String id = cursor.getString(0);
-                    data.memories.add(memoryFromPayload(id, cursor.getString(1), cursor.getLong(2), cursor.getLong(3),
-                        unseal(memoryPlace(id), cursor.getBlob(4))));
-                }
-            }
-            try (Cursor cursor = database.query("tombstones", new String[]{"entity_type", "entity_id", "deleted_at"},
-                    null, null, null, null, "deleted_at ASC")) {
-                while (cursor.moveToNext()) {
-                    data.tombstones.add(new Tombstone(cursor.getString(0), cursor.getString(1), cursor.getLong(2)));
-                }
-            }
+            collectRecords(database, data);
             // Chain order is insertion order (rowid). Sorting by occurred_at produced archives whose
             // declared head could not be reproduced whenever two rows shared a millisecond or the
             // clock moved backwards.
@@ -2886,22 +3063,22 @@ final class AgentStore extends SQLiteOpenHelper {
             }
             int otherRecords = data.tasks.size() + data.memories.size();
             int auditBudget = Math.max(0, MemoryArchive.MAX_RECORDS - data.tombstones.size() - otherRecords);
-            boolean trimmed = auditTotal > auditBudget;
-            String auditQuery = "SELECT id, task_id, occurred_at, event, prev_hash, hash, digest_version "
+            String auditQuery = "SELECT id, task_id, occurred_at, event, prev_hash, hash, digest_version, origin "
                 + "FROM audit ORDER BY rowid";
             java.util.ArrayList<AuditEvent> auditRows = new java.util.ArrayList<>();
             try (Cursor cursor = database.rawQuery(auditQuery, null)) {
                 while (cursor.moveToNext()) {
                     auditRows.add(new AuditEvent(cursor.getString(0), cursor.getString(1), cursor.getLong(2),
-                        cursor.getString(3), cursor.getString(4), cursor.getString(5), cursor.getInt(6)));
+                        cursor.getString(3), cursor.getString(4), cursor.getString(5), cursor.getInt(6),
+                        cursor.getString(7)));
                 }
             }
-            if (trimmed && auditRows.size() > auditBudget) {
-                auditRows = new java.util.ArrayList<>(
-                    auditRows.subList(auditRows.size() - auditBudget, auditRows.size()));
-            }
-            data.audit.addAll(auditRows);
-            data.auditTrimmed = trimmed;
+            // Only a part that an import can check: a broken trail must not make the backup useless.
+            int first = Math.max(auditRows.size() - auditBudget, ArchiveAudit.verifiableFrom(auditRows(auditRows)));
+            for (int index = first; index < auditRows.size(); index++)
+                if (!MemoryArchive.accepts(auditRows.get(index))) first = index + 1;
+            data.audit.addAll(auditRows.subList(first, auditRows.size()));
+            data.auditTrimmed = first > 0;
             data.auditTotal = auditTotal;
             if (!data.audit.isEmpty()) {
                 data.auditHead = data.audit.get(data.audit.size() - 1).hash;
@@ -2910,7 +3087,29 @@ final class AgentStore extends SQLiteOpenHelper {
             data.exportedAt = System.currentTimeMillis();
             database.setTransactionSuccessful();
         } finally { end(database); }
-        return MemoryArchive.encrypt(data, passphrase);
+        byte[] archive = MemoryArchive.encrypt(data, passphrase);
+        requireRestorable(archive, passphrase, data);
+        if (data.omitted > 0) {
+            try {
+                appendSystemAudit("archive_export_incomplete:left_out=" + data.omitted);
+            } catch (AuditAnchorSession.BrokenException error) {
+                // A broken trail must not cost the user the backup; the archive names the number as well.
+            }
+        }
+        return archive;
+    }
+
+    /** Opens the sealed archive like an import does, before anybody is told that a backup exists. */
+    private void requireRestorable(byte[] archive, char[] passphrase, MemoryArchive.Data data) throws Exception {
+        try {
+            MemoryArchive.Data back = MemoryArchive.decrypt(new java.io.ByteArrayInputStream(archive), passphrase, false);
+            verifyArchiveAudit(back);
+            if (back.tasks.size() == data.tasks.size() && back.memories.size() == data.memories.size()
+                && back.tombstones.size() == data.tombstones.size() && back.audit.size() == data.audit.size()) return;
+        } catch (java.io.IOException | org.json.JSONException | RuntimeException error) {
+            // Reported below without the text of the error, which could quote a record.
+        }
+        throw new java.io.IOException(T.s("archive.readback_failed", false));
     }
 
     ImportResult importArchive(java.io.InputStream input, char[] passphrase, boolean preferArchiveMemories) throws Exception {
@@ -2934,6 +3133,11 @@ final class AgentStore extends SQLiteOpenHelper {
         /** True for an archive in one of the old formats. */
         boolean legacy() {
             return data.containerVersion != ArchiveContainer.CURRENT;
+        }
+
+        /** How many records the exporting device had to leave out. */
+        int omitted() {
+            return data.omitted;
         }
 
         private ArchiveReview(MemoryArchive.Data data, Map<String, ArchiveConflict> conflicts,
@@ -2978,12 +3182,7 @@ final class AgentStore extends SQLiteOpenHelper {
      * those rows catches an edit that did not also update the declared head.
      */
     private void verifyArchiveAudit(MemoryArchive.Data data) throws Exception {
-        java.util.ArrayList<ArchiveAudit.Row> rows = new java.util.ArrayList<>();
-        for (AgentStore.AuditEvent event : data.audit) {
-            rows.add(new ArchiveAudit.Row(event.id, event.taskId, event.occurredAt, event.event,
-                event.prevHash, event.hash, event.digestVersion));
-        }
-        ArchiveAudit.Verdict verdict = ArchiveAudit.verify(data.auditHead, data.auditCount, rows);
+        ArchiveAudit.Verdict verdict = ArchiveAudit.verify(data.auditHead, data.auditCount, auditRows(data.audit));
         if (!verdict.verified && "no_head".equals(verdict.reason)) {
             // A pre-chain archive: import it, but the review shows that its history is unverified.
             data.auditVerified = false;
@@ -2993,6 +3192,13 @@ final class AgentStore extends SQLiteOpenHelper {
         if (!verdict.verified) throw new java.io.IOException(T.s("archive.audit_mismatch", false));
         data.auditVerified = true;
         data.auditVerification = verdict.reason;
+    }
+
+    private static List<ArchiveAudit.Row> auditRows(List<AuditEvent> events) {
+        ArrayList<ArchiveAudit.Row> rows = new ArrayList<>();
+        for (AuditEvent event : events) rows.add(new ArchiveAudit.Row(event.id, event.taskId, event.occurredAt,
+            event.event, event.prevHash, event.hash, event.digestVersion, event.origin));
+        return rows;
     }
 
     /** Head of the live audit chain, for display next to an export. */
@@ -3070,7 +3276,7 @@ final class AgentStore extends SQLiteOpenHelper {
     private void insertAudit(SQLiteDatabase database, String id, String taskId, long occurredAt, String event,
                              String origin) {
         String previous = lastAuditHash(database);
-        String hash = AuditChain.digest(previous, id, taskId, occurredAt, event);
+        String hash = AuditChain.digest(previous, id, taskId, occurredAt, event, origin);
         // Throws if the rows do not match the anchor or the device key is missing.
         AuditAnchor.State next = anchors.append(anchorRow(database), rowCount(database), previous, hash);
         ContentValues values = new ContentValues();

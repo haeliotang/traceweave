@@ -23,7 +23,9 @@ SHIM = ROOT / "agent_os/tests/host_shim"
 TESTS = ROOT / "agent_os/tests/android"
 RUST = "1.94.0"
 # The classes under test; javac finds what they use.
-ENTRY_CLASSES = ["AgentStore", "AutoSync", "CloudModelConfig", "CrashLog", "DeviceIdentity", "SyncPairing", "SyncRunner"]
+ENTRY_CLASSES = ["AgentStore", "AutoSync", "CloudModelClient", "CloudModelConfig", "CrashLog", "DeviceIdentity",
+                 "DiagnosticEvents", "ErrorText", "KeyPresence", "StoreGate", "SyncPairing", "SyncResultText",
+                 "SyncRunner"]
 # Helpers that the device checks use as well.
 SHARED = ["OldDatabase.java", "SyncProbe.java"]
 
@@ -118,7 +120,7 @@ def native_library():
                 missing("Rust " + RUST + " is needed")
         else:
             missing("rustup is needed")
-        _run([*cargo, "build", "--locked", "--lib", "-j4"], cwd=crate)
+        _run([*cargo, "build", "--locked", "--lib", "-j3"], cwd=crate)
         target = pathlib.Path(os.environ.get("CARGO_TARGET_DIR") or crate / "target") / "debug"
         if not list(target.glob("libtraceweave_sync.*")):
             raise AssertionError("cargo made no library in " + str(target))

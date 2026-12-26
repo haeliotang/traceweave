@@ -204,6 +204,28 @@ fn a_phone_archive_converts_and_merges_history_without_grants() {
     assert_eq!(json(&ok(&["verify", "--dir", text(&dir)]))["ok"], true);
 }
 
+/// The current phone app writes digest version 3 with an origin, and says how many records it left out.
+#[test]
+fn an_incomplete_archive_says_so() {
+    let sandbox = Sandbox::new("archive-incomplete");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    let row = r#"{"id": "a", "occurredAt": 1, "event": "x", "prevHash": "", "hash": "00", "digestVersion": 3, "origin": "local"}"#;
+    let current = ARCHIVE.replace(r#""audit": []"#, &format!(r#""audit": [{row}], "omittedRecords": 2"#));
+    let import = |content: &str, name: &str| {
+        let file = write(&sandbox, name, &archive(content));
+        node(&["import-archive", "--dir", text(&dir), "--in", text(&file), "--from-device", "my-phone", "--passphrase", "phone"])
+    };
+    let (success, output) = import(&current.replace("Records\": 2", "Records\": -2"), "bad");
+    assert!(!success && output.contains("omitted records"), "{output}");
+    assert_eq!(show(&dir)["memories"], 0);
+    let (success, output) = import(&current, "incomplete");
+    assert!(success, "{output}");
+    assert_eq!((&json(&output)["left_out_by_phone"], &json(&output)["memories"]), (&2.into(), &1.into()));
+    let (_, output) = import(ARCHIVE, "complete");
+    assert_eq!(json(&output)["left_out_by_phone"], 0);
+}
+
 /// An archive carries no signature, only a passphrase, so it cannot speak for a device.
 #[test]
 fn an_archive_cannot_claim_to_be_an_enrolled_device() {

@@ -113,6 +113,8 @@ public class SubstrateService extends Service {
                     throw new IllegalArgumentException("Agent manifest is missing or too large");
                 }
                 new JSONObject(manifestJson);
+                // The first call that opens the database; the other calls need a session from here.
+                StoreGate.prepare(SubstrateService.this);
 
                 long now = System.currentTimeMillis();
                 String token = "sub_sess_" + UUID.randomUUID();

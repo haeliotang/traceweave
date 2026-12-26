@@ -47,6 +47,7 @@ public final class SessionHostTest {
 
     private static Context app() {
         KeystoreKeys.ENTRIES.clear();
+        KeystoreKeys.HIDDEN.clear();
         KeystoreKeys.broken = false;
         return more();
     }
@@ -173,6 +174,57 @@ public final class SessionHostTest {
         target.close();
     }
 
+    static void testDamagedRowDoesNotBlockTheBackup() throws Exception {
+        AgentStore source = new AgentStore(app());
+        source.createMemory("fact", "Memory one");
+        String damaged = source.createMemory("fact", "Memory two").id;
+        source.getWritableDatabase().execSQL("UPDATE memories SET sealed_payload=zeroblob(60) WHERE id='" + damaged + "'");
+        byte[] archive = source.exportArchive(PASSPHRASE);
+        that(recorded(source, "archive_export_incomplete:left_out=1"), "the trail says what is missing");
+        same(1, MemoryArchive.decrypt(new ByteArrayInputStream(archive), PASSPHRASE, false).omitted, "so does the archive");
+        source.close();
+        AgentStore target = new AgentStore(app());
+        same(1, target.reviewArchive(new ByteArrayInputStream(archive), PASSPHRASE, false).omitted(), "and the import tells the user");
+        same(1, importInto(target, archive, false).memoriesImported, "the readable memory");
+        target.close();
+    }
+
+    /** What the exporting device calls a backup can be read back. */
+    static void testBackupIsReadBack() throws Exception {
+        AgentStore source = new AgentStore(app());
+        AgentStore.Memory memory = source.createMemory("fact", "Memory one");
+        source.appendSystemAudit("first");
+        source.appendSystemAudit("second");
+        source.getWritableDatabase().execSQL("UPDATE audit SET event='edited' WHERE event='first'");
+        byte[] archive = source.exportArchive(PASSPHRASE);
+        MemoryArchive.Data data = MemoryArchive.decrypt(new ByteArrayInputStream(archive), PASSPHRASE, false);
+        same("1 true 2", data.audit.size() + " " + data.auditTrimmed + " " + data.auditTotal,
+            "of an edited trail only the part that can be checked");
+        AgentStore target = new AgentStore(more());
+        same(1, importInto(target, archive, false).memoriesImported, "and the archive can be imported");
+        target.close();
+        // An archive never holds a memory and its deletion. This state is made by hand.
+        source.getWritableDatabase().execSQL("INSERT INTO tombstones VALUES ('memory', '" + memory.id + "', 1)");
+        same(0, source.exportScope().omitted, "each record alone is valid");
+        fails(IOException.class, () -> source.exportArchive(PASSPHRASE), "no backup is reported that nobody can import");
+        source.close();
+    }
+
+    static void testOriginTravelsWithTheArchive() throws Exception {
+        AgentStore source = new AgentStore(app());
+        source.appendSystemAudit("first");
+        byte[] archive = source.exportArchive(PASSPHRASE);
+        MemoryArchive.Data data = MemoryArchive.decrypt(new ByteArrayInputStream(archive), PASSPHRASE, false);
+        same(AuditChain.DIGEST_VERSION_ORIGIN, data.audit.get(0).digestVersion, "version");
+        same("local", data.audit.get(0).origin, "origin");
+        AgentStore.AuditEvent row = data.audit.get(0);
+        data.audit.set(0, new AgentStore.AuditEvent(row.id, row.taskId, row.occurredAt, row.event, row.prevHash, row.hash,
+            row.digestVersion, "imported"));
+        byte[] changed = MemoryArchive.encrypt(data, PASSPHRASE);
+        fails(IOException.class, () -> source.reviewArchive(new ByteArrayInputStream(changed), PASSPHRASE, false), "another origin");
+        source.close();
+    }
+
     static void testComposedAndDecomposedPassphrase() throws Exception {
         byte[] archive = ArchiveContainer.seal(new byte[]{7}, "caf\u00e9 caf\u00e9 caf\u00e9".toCharArray());
         same(7, (int) ArchiveContainer.open(archive, "cafe\u0301 cafe\u0301 cafe\u0301".toCharArray(), false)[0], "same text, same key");
@@ -257,6 +309,95 @@ public final class SessionHostTest {
         that(recorded(other, "sync_session_failed:serve:timeout"), "and the end of the wait");
         that(recorded(store, "sync_session_rejected:dial:") || recorded(store, "sync_session_failed:dial:"), "and here");
         that(store.syncCursor(peer.deviceId).lastResult.startsWith("failed:"), "shown to the user");
+        store.close();
+        other.close();
+    }
+
+    /** Runs {@code action} once, when the session has made its first checks and is about to connect. */
+    private static SyncTransport.DeviceKey interrupted(SyncTransport.DeviceKey key, Runnable action) {
+        return new SyncTransport.DeviceKey() {
+            @Override public byte[] p256() { return key.p256(); }
+            @Override public byte[] sign(byte[] message) throws Exception { return key.sign(message); }
+            @Override public byte[] seed() throws Exception {
+                action.run();
+                return key.seed();
+            }
+        };
+    }
+
+    static void testRevokedWhileWaiting() throws Exception {
+        AgentStore store = new AgentStore(app()), other = new AgentStore(more());
+        SyncProbe.SoftwareKey key = new SyncProbe.SoftwareKey(), otherKey = new SyncProbe.SoftwareKey();
+        AgentStore.Pairing peer = store.savePairing(otherKey.publicKey(), "sync_session_accepted:test");
+        AgentStore.Pairing back = other.savePairing(key.publicKey(), "sync_session_accepted:test");
+        store.createMemory("fact", "From the removed device");
+        other.createMemory("fact", "Private");
+        int port = freePort();
+        Future<Integer> serving = THREADS.submit(() -> SyncRunner.serve(other,
+            interrupted(otherKey, () -> other.deletePairing(back.deviceId)), back, port, LONG_MS));
+        fails(Exception.class, () -> SyncRunnerRetry.dial(store, key, peer, port), "the listener was waiting already");
+        same("revoked", SyncFailure.reason(cause(serving)), "the listener names the reason");
+        that(recorded(other, "sync_session_rejected:serve:revoked"), "recorded");
+        same(1, other.listMemories().size(), "nothing was stored there");
+        same(1, store.listMemories().size(), "and nothing was sent back");
+        same(null, other.syncCursor(back.deviceId), "no trace of the removed device");
+
+        // The dialling side: removed while the connection is made.
+        AgentStore.Pairing again = other.savePairing(key.publicKey(), "sync_session_accepted:test");
+        int nextPort = freePort();
+        boolean[] asked = new boolean[1];
+        byte[] otherPublic = otherKey.publicKey();
+        Future<Integer> listener = THREADS.submit(() -> SyncTransport.serve(key, nextPort, otherPublic, request -> {
+            asked[0] = true;
+            return request;
+        }, 6_000));
+        // A listener that is not ready yet would end the first try too early to test the last check.
+        Thread.sleep(1_000);
+        Throwable refused = fails(SyncRefused.class, () -> SyncRunnerRetry.dial(other,
+            interrupted(otherKey, () -> other.deletePairing(again.deviceId)), again, nextPort), "removed before sending");
+        same("revoked", SyncFailure.reason(refused), "reason");
+        cause(listener);
+        that(!asked[0], "no request was sent");
+        that(recorded(other, "sync_session_rejected:dial:revoked"), "recorded");
+        same(null, other.syncCursor(again.deviceId), "no trace here either");
+
+        fails(SyncRefused.class, () -> other.answerSync(again, new java.util.ArrayList<>()), "no answer");
+        fails(SyncRefused.class, () -> other.applySync(again, new java.util.ArrayList<>()), "no merge");
+        fails(SyncRefused.class, () -> other.syncRequest(again), "no request");
+        store.close();
+        other.close();
+    }
+
+    private static java.util.List<AgentStore.SyncRecord> records(int count) throws Exception {
+        java.util.ArrayList<AgentStore.SyncRecord> records = new java.util.ArrayList<>();
+        java.util.TreeMap<String, Long> clock = new java.util.TreeMap<>();
+        clock.put("other-device", 7L);
+        for (int index = 0; index < count; index++) records.add(new AgentStore.SyncRecord(java.util.UUID.randomUUID().toString(),
+            "fact", "x", "user", "", 0, clock, OldDatabase.sha256("x"), false));
+        return records;
+    }
+
+    static void testTooMuchIsRefusedBeforeConnecting() throws Exception {
+        AgentStore store = new AgentStore(app()), other = new AgentStore(more());
+        SyncProbe.SoftwareKey key = new SyncProbe.SoftwareKey(), otherKey = new SyncProbe.SoftwareKey();
+        AgentStore.Pairing peer = store.savePairing(otherKey.publicKey(), "sync_session_accepted:test");
+        AgentStore.Pairing back = other.savePairing(key.publicKey(), "sync_session_accepted:test");
+        store.mergeSyncRecords(records(300));
+        other.mergeSyncRecords(records(250));
+        // Each side alone fits, both together do not: the listener undoes the merge.
+        int port = freePort();
+        Future<Integer> serving = THREADS.submit(() -> SyncRunner.serve(other, otherKey, back, port, LONG_MS));
+        fails(Exception.class, () -> SyncRunnerRetry.dial(store, key, peer, port), "the answer would be too large");
+        same("too_large", SyncFailure.reason(cause(serving)), "the listener says why");
+        same("300 250", store.countMemories() + " " + other.countMemories(), "both sides are unchanged");
+
+        store.mergeSyncRecords(records(201));
+        SyncTransport.DeviceKey unused = interrupted(key, () -> { throw new AssertionError("a connection was started"); });
+        for (Checks.Body side : new Checks.Body[]{() -> SyncRunner.dial(store, unused, peer, "127.0.0.1", port, 1_000),
+                () -> SyncRunner.serve(store, unused, peer, port, 1_000)})
+            same("too_large", SyncFailure.reason(fails(SyncRefused.class, side, "501 records")), "reason");
+        that(recorded(store, "sync_session_failed:dial:too_large") && recorded(store, "sync_session_failed:serve:too_large"), "recorded");
+        same("failed:too_large", store.syncCursor(peer.deviceId).lastResult, "shown in the list of devices");
         store.close();
         other.close();
     }
@@ -367,6 +508,41 @@ public final class SessionHostTest {
         same("failed:network", store.syncCursor(target.deviceId).lastResult, "and the list of devices shows it");
         that(recorded(store, "sync_auto_failed: network") && recorded(store, "sync_session_failed:dial:network"), "recorded");
         store.close();
+    }
+
+    /** The system log is open to other tools: it names no device and no numbers. */
+    static void testBackgroundSyncLogsFixedWords() throws Exception {
+        Context phone = app();
+        AgentStore store = new AgentStore(phone), other = new AgentStore(more());
+        SyncProbe.SoftwareKey otherKey = new SyncProbe.SoftwareKey();
+        DeviceIdentity key = DeviceIdentity.openOrCreate(phone, 0);
+        AgentStore.Pairing peer = store.savePairing(otherKey.publicKey(), "sync_session_accepted:test");
+        AgentStore.Pairing back = other.savePairing(key.publicKey(), "sync_session_accepted:test");
+        store.createMemory("fact", "Memory one");
+        int port = freePort();
+        store.rememberSyncAddress(peer.deviceId, "127.0.0.1", port);
+        Future<Integer> serving = THREADS.submit(() -> SyncRunner.serve(other, otherKey, back, port, LONG_MS));
+        String result = "";
+        for (int attempt = 0; attempt < 40 && !result.equals("completed"); attempt++) {
+            android.util.Log.LINES.setLength(0);
+            result = AutoSync.runOnce(phone);
+            if (!result.equals("completed")) Thread.sleep(100);
+        }
+        same("completed", result, "one fixed word");
+        same(1, serving.get(30, TimeUnit.SECONDS), "answered");
+        same("AgentOsAutoSync auto_sync completed\n", android.util.Log.LINES.toString(), "the whole log");
+        that(recorded(store, "sync_auto_completed: " + peer.shortId() + " applied=1"), "the details are in the audit trail");
+        store.close();
+        other.close();
+    }
+
+    static void testBackgroundSyncWaitsForTheUpgrade() throws Exception {
+        Context phone = app();
+        new OldDatabase(phone, 20).create();
+        KeystoreKeys.HIDDEN.add(StoreKeys.LEGACY_STORAGE);
+        same("failed: storage", AutoSync.runOnce(phone), "the old database cannot be upgraded now");
+        KeystoreKeys.HIDDEN.clear();
+        same("skipped: no paired device", AutoSync.runOnce(phone), "later it works");
     }
 
     /** Small helpers that retry until the listener of the other thread is there. */

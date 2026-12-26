@@ -5,7 +5,7 @@ package com.inceptless.traceweave;
 
 import android.content.Context;
 
-/** Headless sync attempt used by the background job. Writes an audit event either way. */
+/** Headless sync attempt used by the background job. Writes an audit event and a log line either way. */
 final class AutoSync {
     private static final long TIMEOUT_MS = 60_000L;
 
@@ -27,7 +27,23 @@ final class AutoSync {
         return usable.get(AutoSyncPolicy.pickTarget(usable.size(), stamps));
     }
 
+    /**
+     * The result is one of a few fixed texts and is safe for the system log, which other tools can
+     * read. The device and the number of changes are in the audit trail only.
+     */
     static String runOnce(Context context) {
+        String result = attempt(context);
+        android.util.Log.i("AgentOsAutoSync", "auto_sync " + result);
+        return result;
+    }
+
+    private static String attempt(Context context) {
+        try {
+            StoreGate.prepare(context);
+        } catch (RuntimeException error) {
+            // The screen shows why; nothing can be recorded before the database is open.
+            return "failed: storage";
+        }
         AgentStore store = new AgentStore(context);
         try {
             if (!SyncTransport.available()) return record(store, "skipped: runtime unavailable");
@@ -39,7 +55,7 @@ final class AutoSync {
             // Opens the identity, never makes one: only pairing does that.
             int applied = SyncRunner.dial(store, DeviceIdentity.open(context, pairings), target, cursor.host,
                 cursor.port, TIMEOUT_MS);
-            return record(store, "completed: " + target.shortId() + " applied=" + applied);
+            return record(store, "completed", ": " + target.shortId() + " applied=" + applied);
         } catch (Exception error) {
             return record(store, "failed: " + SyncFailure.reason(error));
         } finally {
@@ -47,10 +63,13 @@ final class AutoSync {
         }
     }
 
-    /** The result is a fixed word with a fixed reason, so it can be stored and logged. */
     private static String record(AgentStore store, String result) {
+        return record(store, result, "");
+    }
+
+    private static String record(AgentStore store, String result, String details) {
         try {
-            store.appendSystemAudit("sync_auto_" + result);
+            store.appendSystemAudit("sync_auto_" + result + details);
             return result;
         } catch (RuntimeException error) {
             return "failed: " + SyncFailure.reason(error);

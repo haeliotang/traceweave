@@ -54,6 +54,64 @@ public final class CryptoRulesHostTest {
         fails(SecurityException.class, () -> KeyedMac.compute(null, "label"), "no key");
         fails(IllegalArgumentException.class, () -> KeyedMac.content(KEY, "text"), "content needs a hash");
         that(!KeyedMac.content(KEY, repeat("ab", 32)).equals(repeat("ab", 32)), "the hash itself is not stored");
+        String audit = KeyedMac.audit(KEY, "use", repeat("ab", 32));
+        same(KeyedMac.compute(KEY, "traceweave/phone/audit-content/v1", "use", repeat("ab", 32)), audit, "its own label");
+        that(!audit.equals(KeyedMac.content(KEY, repeat("ab", 32))), "not the value in the memory table");
+        that(!audit.equals(KeyedMac.audit(KEY, "other", repeat("ab", 32))), "nor that of another event");
+        fails(IllegalArgumentException.class, () -> KeyedMac.audit(KEY, "use", "text"), "needs a hash");
+    }
+
+    /** A key store that says "no" to containsAlias, like Android's on an internal error. */
+    private static final class QuietStore extends java.security.KeyStoreSpi {
+        String present = "";
+        java.security.Key key;
+        boolean fails;
+
+        @Override public boolean engineContainsAlias(String alias) { return present.equals(alias); }
+        @Override public java.security.Key engineGetKey(String alias, char[] password) throws java.security.UnrecoverableKeyException {
+            if (fails) throw new java.security.UnrecoverableKeyException("busy");
+            return key;
+        }
+        @Override public java.util.Enumeration<String> engineAliases() {
+            return java.util.Collections.enumeration(listed);
+        }
+        final List<String> listed = new ArrayList<>();
+        @Override public java.security.cert.Certificate[] engineGetCertificateChain(String alias) { return null; }
+        @Override public java.security.cert.Certificate engineGetCertificate(String alias) { return null; }
+        @Override public java.util.Date engineGetCreationDate(String alias) { return null; }
+        @Override public void engineSetKeyEntry(String alias, java.security.Key key, char[] password, java.security.cert.Certificate[] chain) {}
+        @Override public void engineSetKeyEntry(String alias, byte[] key, java.security.cert.Certificate[] chain) {}
+        @Override public void engineSetCertificateEntry(String alias, java.security.cert.Certificate certificate) {}
+        @Override public void engineDeleteEntry(String alias) {}
+        @Override public int engineSize() { return 0; }
+        @Override public boolean engineIsKeyEntry(String alias) { return false; }
+        @Override public boolean engineIsCertificateEntry(String alias) { return false; }
+        @Override public String engineGetCertificateAlias(java.security.cert.Certificate certificate) { return null; }
+        @Override public void engineStore(java.io.OutputStream stream, char[] password) {}
+        @Override public void engineLoad(java.io.InputStream stream, char[] password) {}
+
+        java.security.KeyStore open() throws Exception {
+            java.security.KeyStore store = new java.security.KeyStore(this, null, "quiet") {};
+            store.load(null);
+            return store;
+        }
+    }
+
+    static void testAKeyStoreErrorIsNotAMissingKey() throws Exception {
+        QuietStore quiet = new QuietStore();
+        java.security.KeyStore store = quiet.open();
+        that(!KeyPresence.contains(store, "a"), "no such key");
+        quiet.present = "a";
+        that(KeyPresence.contains(store, "a"), "a key");
+        quiet.present = "";
+        quiet.fails = true;
+        fails(java.security.UnrecoverableKeyException.class, () -> KeyPresence.contains(store, "a"), "reading fails");
+        quiet.fails = false;
+        quiet.key = KEY;
+        fails(java.security.KeyStoreException.class, () -> KeyPresence.contains(store, "a"), "the key is there after all");
+        quiet.key = null;
+        quiet.listed.add("a");
+        fails(java.security.KeyStoreException.class, () -> KeyPresence.contains(store, "a"), "or at least its name");
     }
 
     private static String repeat(String part, int count) {

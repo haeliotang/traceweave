@@ -41,6 +41,8 @@ class SourceRuleTests(unittest.TestCase):
 
     def test_only_one_class_talks_to_the_key_store(self):
         self.assertEqual(self.users(r"AndroidKeyStore|KeyGenParameterSpec"), {"KeystoreKeys.java"})
+        # Its "no" can hide an error; KeyPresence asks twice.
+        self.assertEqual(self.users(r"\.containsAlias\("), {"KeyPresence.java"})
 
     def test_the_old_archive_format_has_no_writer(self):
         self.assertEqual(self.users(r"PBKDF2|PBEKeySpec"), {"LegacyArchiveReader.java"})
@@ -54,6 +56,36 @@ class SourceRuleTests(unittest.TestCase):
     def test_storage_keys_have_an_explicit_size(self):
         self.assertIn("setKeySize(AES_BITS)", self.sources["KeystoreKeys.java"])
         self.assertIn("AES_BITS = 256", self.sources["KeystoreKeys.java"])
+
+    def test_an_upgrade_never_runs_on_the_main_thread(self):
+        """Every screen asks the gate before it makes a store; every service waits in it on a worker."""
+        opens = self.users(r"new AgentStore\(") - {"StoreGate.java"}
+        waits = {"AgentJobService.java", "AutoSync.java", "SubstrateService.java"}
+        for name in sorted(opens):
+            text = self.sources[name]
+            if name in waits:
+                self.assertIn("StoreGate.prepare(", text, name)
+                continue
+            before = text[:text.index("new AgentStore(")]
+            self.assertRegex(before, r"super\.onCreate\(state\);\s+if \(StoreUpgradeActivity\.redirect\(this\)\) return;\s[^{}]*store = $", name)
+        self.assertGreaterEqual(len(opens - waits), 10)
+        self.assertRegex(self.sources["StoreUpgradeActivity.java"], r"new Thread\(\(\) -> \{[^}]*\{\s+StoreGate\.prepare\(")
+        self.assertIn('".StoreUpgradeActivity" android:exported="false"',
+                      (android_host.ROOT / "agent_os/android/AndroidManifest.xml").read_text(encoding="utf-8"))
+
+    def test_audit_events_carry_no_plain_hash(self):
+        self.assertEqual(self.users(r'"[a-z_:]*sha256_"'), set())
+
+    def test_the_diagnostics_know_every_event(self):
+        """An event that is missing in the list would be reported as "other"."""
+        known = set(re.findall(r'"([a-z_0-9]+)"', self.sources["DiagnosticEvents.java"]))
+        used = set()
+        for name, text in self.sources.items():
+            for call in re.findall(r"(?:append\w*Audit|appendTaskEvent|auditEvent)\(([^;]*);", text):
+                used.update(re.findall(r'"([a-z]+(?:_[a-z]+)+)(?=[:"])', call))
+        used -= {"cloud_request"}
+        self.assertGreater(len(used), 30)
+        self.assertEqual({name for name in used if not name.endswith("_")} - known, set())
 
     def test_every_native_method_exists_in_the_library(self):
         library = "".join(path.read_text(encoding="utf-8") for path in (

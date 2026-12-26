@@ -214,7 +214,20 @@ pub fn command_import_archive(args: &Args) -> NodeResult<String> {
     let content = envelope::unseal(Unlock::Passphrase(&passphrase), purpose::SEALED_ARCHIVE, ARCHIVE_CONTEXT, &bytes)
         .map_err(|error| format!("memory archive: {}", text(error)))?;
     let state = archive_to_state(&content, &label)?;
-    Ok(import_phone(&mut node, &state, &label, &hex(&sha256(&bytes)), at)?.to_string())
+    let left_out = left_out_by_phone(&content)?;
+    let mut report = import_phone(&mut node, &state, &label, &hex(&sha256(&bytes)), at)?;
+    report["left_out_by_phone"] = serde_json::json!(left_out);
+    Ok(report.to_string())
+}
+
+/// How many damaged records the phone could not put into the archive. The user must see it, because
+/// the archive is incomplete.
+fn left_out_by_phone(content: &[u8]) -> NodeResult<u64> {
+    let root: serde_json::Value = serde_json::from_slice(content).map_err(|error| format!("archive JSON: {error}"))?;
+    match root.get("omittedRecords") {
+        None => Ok(0),
+        Some(count) => count.as_u64().ok_or_else(|| "the archive has no valid number of omitted records".to_string()),
+    }
 }
 
 fn archive_task_status(status: &str) -> traceweave_portable::TaskStatus {

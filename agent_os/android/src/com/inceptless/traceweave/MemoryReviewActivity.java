@@ -24,13 +24,14 @@ public final class MemoryReviewActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        if (StoreUpgradeActivity.redirect(this)) return;
         store = new AgentStore(this);
         taskId = getIntent().getStringExtra(EXTRA_TASK_ID);
         en = "en".equals(getSharedPreferences("agent_os_prefs", MODE_PRIVATE).getString("app_lang", "zh"));
         try { show(); } catch (Exception error) { fail(error); finish(); }
     }
 
-    @Override protected void onDestroy() { store.close(); super.onDestroy(); }
+    @Override protected void onDestroy() { if (store != null) store.close(); super.onDestroy(); }
 
     private void show() throws Exception {
         AgentStore.Task task = store.getTask(taskId);

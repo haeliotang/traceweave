@@ -16,10 +16,10 @@ import java.util.Set;
 final class SyncFailure {
     /** The other side was refused, or refused us. */
     private static final Set<String> REJECTED = new HashSet<>(Arrays.asList(
-        "untrusted", "handshake", "proof", "protocol", "limit", "code"));
+        "untrusted", "handshake", "proof", "protocol", "limit", "code", SyncRefused.REVOKED, SyncRefused.INVALID));
     /** The session did not get to a decision. */
     private static final Set<String> FAILED = new HashSet<>(Arrays.asList(
-        "timeout", "network", "closed", "cancelled", "handler", "argument", "key"));
+        "timeout", "network", "closed", "cancelled", "handler", "argument", "key", SyncRefused.TOO_LARGE));
 
     private SyncFailure() {}
 

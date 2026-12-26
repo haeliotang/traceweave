@@ -34,6 +34,7 @@ public final class StoreHostTest {
     /** A freshly installed app with an empty key store. */
     private static Context app() {
         KeystoreKeys.ENTRIES.clear();
+        KeystoreKeys.HIDDEN.clear();
         KeystoreKeys.broken = false;
         SQLiteDatabase.killBefore = null;
         SQLiteDatabase.killAfter = null;
@@ -414,12 +415,12 @@ public final class StoreHostTest {
         AgentStore store = new AgentStore(context);
         same("Old task", store.listTasks().get(0).title, "task");
         same(2, store.listMemories().size(), "memories");
-        List<AgentStore.MemorySnapshot> history = store.listMemoryHistory("m1");
+        List<AgentStore.MemorySnapshot> history = store.listMemoryHistory(OldDatabase.M1);
         same(3, history.size(), "history");
         same("Plain history 2", history.get(0).content, "newest first");
         same("ref", history.get(0).sourceReference, "reference");
         that(history.get(0).userEdited && history.get(0).recordedAt == 102, "all columns");
-        same("Old candidate", store.listMemoryConflicts("m1").get(0).content, "candidate");
+        same("Old candidate", store.listMemoryConflicts(OldDatabase.M1).get(0).content, "candidate");
         same(3, store.exportSyncRecords().size(), "both memories and the candidate can be synced");
         that(ok(store), "audit trail");
         same(false, store.auditIntegrity().get("anchorBaselineRebuilt"), "the old anchors were checked and carried over");
@@ -449,10 +450,11 @@ public final class StoreHostTest {
             same("Old task", store.listTasks().get(0).title, "task" + from);
             same(version < 2 ? 0 : 2, store.listMemories().size(), "memories" + from);
             if (version >= 2) that(store.exportSyncRecords().size() >= 2, "every memory has a version" + from);
-            same(version < 16 ? 0 : 3, store.listMemoryHistory("m1").size(), "history" + from);
+            same(version < 16 ? 0 : 3, store.listMemoryHistory(OldDatabase.M1).size(), "history" + from);
             same(version < 8 ? 0 : 1, store.droppedPairings(), "dropped pairings" + from);
             that(ok(store), "audit trail" + from + ": " + store.auditIntegrity());
-            that(recorded(store, "audit_anchor_migrated:" + (version < 13 ? "none" : "verified")), "old anchors" + from);
+            that(recorded(store, "audit_anchor_migrated:"
+                + (version < 13 ? "unverified:never_anchored" : "verified")), "old anchors" + from);
             store.createMemory("fact", "New");
             store.close();
         }
@@ -476,7 +478,7 @@ public final class StoreHostTest {
     }
 
     static void testUpgradeNamesABrokenOldTrail() throws Exception {
-        String[][] cases = {{"chain_truncated", "DELETE FROM audit WHERE id='a2'"},
+        String[][] cases = {{"chain_truncated", "DELETE FROM audit WHERE id='" + OldDatabase.event(2) + "'"},
             {"anchor_missing", "DELETE FROM audit_anchors"},
             {"anchor_invalid", "UPDATE audit_anchors SET mac='00' WHERE idx=1"}};
         for (String[] item : cases) {
@@ -489,7 +491,7 @@ public final class StoreHostTest {
     }
 
     static void testUpgradeKeepsUnreadableRows() throws Exception {
-        Context context = oldApp("UPDATE memories SET sealed_payload=zeroblob(60) WHERE id='m2'");
+        Context context = oldApp("UPDATE memories SET sealed_payload=zeroblob(60) WHERE id='" + OldDatabase.M2 + "'");
         AgentStore store = new AgentStore(context);
         same(1, store.listMemories().size(), "the readable memory");
         same("2", value(store.getReadableDatabase(), "SELECT count(*) FROM memories"), "the damaged row is not deleted");
@@ -517,7 +519,7 @@ public final class StoreHostTest {
                 "the old rows are there after a kill at " + point);
             old.close();
             AgentStore store = new AgentStore(context);
-            same(3, store.listMemoryHistory("m1").size(), "the next start upgrades");
+            same(3, store.listMemoryHistory(OldDatabase.M1).size(), "the next start upgrades");
             that(ok(store) && recorded(store, "audit_anchor_migrated:verified"), "with a verified trail after " + point);
             store.close();
         }
@@ -538,7 +540,7 @@ public final class StoreHostTest {
         that(KeystoreKeys.ENTRIES.containsKey(StoreKeys.LEGACY_STORAGE), "not cleaned up yet");
         AgentStore store = new AgentStore(context);
         that(ok(store), "audit trail");
-        same(3, store.listMemoryHistory("m1").size(), "data");
+        same(3, store.listMemoryHistory(OldDatabase.M1).size(), "data");
         same("0", value(store.getReadableDatabase(), "SELECT count(*) FROM store_meta WHERE name='upgrade_cleanup'"), "cleaned up");
         store.close();
         that(!contains(context.getDatabasePath(NAME), "Plain history"), "no plain text left");
@@ -553,6 +555,10 @@ public final class StoreHostTest {
         store.appendSystemAudit("x");
         store.close();
         copy(saved, context.getDatabasePath(NAME));
+        AgentStore refused = new AgentStore(context);
+        fails(StorageKeyMissingException.class, refused::getWritableDatabase, "its key is gone, so the user has to decide");
+        refused.close();
+        StoreUpgrade.acceptLostStorageKey(context);
         AgentStore back = new AgentStore(context);
         that(recorded(back, "audit_anchor_migrated:unverified:older_database"), "recognised");
         same(0, back.listMemories().size(), "its key is gone");
@@ -585,9 +591,307 @@ public final class StoreHostTest {
         }
     }
 
-    static void testNothingPrivateInTheLog() {
+    /** Makes the log lines itself: the order of the tests is not fixed. */
+    static void testNothingPrivateInTheLog() throws Exception {
+        android.util.Log.LINES.setLength(0);
+        Context context = oldApp("UPDATE memories SET sealed_payload=zeroblob(60) WHERE id='" + OldDatabase.M2 + "'");
+        SQLiteDatabase.killBefore = "VACUUM";
+        new AgentStore(context).getWritableDatabase();
+        AgentStore store = new AgentStore(context);
+        store.createMemory("fact", "Memory one");
+        store.createTask("Task one");
+        same(2, store.listMemories().size(), "one row cannot be read");
+        store.getWritableDatabase().execSQL("UPDATE tasks SET sealed_payload=zeroblob(60)");
+        same(0, store.listTasks().size(), "no task can be read");
+        store.close();
         String lines = android.util.Log.LINES.toString();
-        for (String text : new String[]{"Memory", "memory current", "Plain", "Task one", "sk-"})
+        for (String line : new String[]{"cleanup will be repeated", "unreadable memory row", "unreadable task row"})
+            that(lines.contains(line), "the lines under test were written: " + line);
+        for (String text : new String[]{"Memory one", "Old memory", "Plain", "Task one", "Old task", OldDatabase.M2, "sk-"})
             that(!lines.contains(text), "log contains: " + text);
+    }
+
+    // The old storage key
+
+    static void testMissingOldKeyStopsTheUpgrade() throws Exception {
+        Context context = oldApp();
+        KeystoreKeys.HIDDEN.add(StoreKeys.LEGACY_STORAGE);
+        AgentStore store = new AgentStore(context);
+        StorageKeyMissingException stopped = (StorageKeyMissingException) fails(StorageKeyMissingException.class,
+            store::getWritableDatabase, "the key store reports no key");
+        same(4L, stopped.rows, "a task, two memories and a candidate are at stake");
+        store.close();
+        OldDatabase old = new OldDatabase(context, 20);
+        same("4", value(old.getWritableDatabase(), "SELECT count(*) FROM memory_history WHERE content LIKE 'Plain%'"),
+            "the old database was not changed");
+        old.close();
+        KeystoreKeys.HIDDEN.clear();
+        AgentStore next = new AgentStore(context);
+        same(2, next.listMemories().size(), "the next start finds the key and upgrades everything");
+        that(recorded(next, "storage_upgraded:unreadable=0"), "nothing was lost");
+        next.close();
+    }
+
+    static void testTheUserMayAcceptTheLoss() throws Exception {
+        Context context = oldApp();
+        KeystoreKeys.HIDDEN.add(StoreKeys.LEGACY_STORAGE);
+        StoreUpgrade.acceptLostStorageKey(context);
+        AgentStore store = new AgentStore(context);
+        same(0, store.listMemories().size(), "unreadable");
+        that(recorded(store, "storage_key_loss_accepted:rows=4"), "the choice is recorded");
+        same("2", value(store.getReadableDatabase(), "SELECT count(*) FROM memories"), "the rows are kept");
+        that(KeystoreKeys.ENTRIES.containsKey(StoreKeys.LEGACY_STORAGE), "and a key that was only hidden is not deleted");
+        that(!context.getSharedPreferences(StoreUpgrade.PREFERENCES, 0).contains("storage_key_loss_accepted"),
+            "the choice is used once");
+        store.close();
+    }
+
+    // The upgrade screen
+
+    static void testStoreGate() throws Exception {
+        Context context = app();
+        that(!StoreGate.needed(context), "a new app has nothing to upgrade");
+        seeded(context).close();
+        that(!StoreGate.needed(context), "nor has a current database");
+
+        Context old = oldApp();
+        that(StoreGate.needed(old), "an old database");
+        KeystoreKeys.HIDDEN.add(StoreKeys.LEGACY_STORAGE);
+        fails(StorageKeyMissingException.class, () -> StoreGate.prepare(old), "the screen gets the reason");
+        that(StoreGate.needed(old), "still to do");
+        KeystoreKeys.HIDDEN.clear();
+        StoreGate.prepare(old);
+        that(!StoreGate.needed(old), "done");
+        AgentStore store = new AgentStore(old);
+        same(2, store.listMemories().size(), "upgraded");
+        store.close();
+
+        Context interrupted = oldApp();
+        SQLiteDatabase.killBefore = "PRAGMA user_version=21";
+        fails(RuntimeException.class, () -> StoreGate.prepare(interrupted), "killed during the upgrade");
+        that(StoreGate.needed(interrupted), "the next start shows the screen again");
+        SQLiteDatabase.killBefore = "VACUUM";
+        // The upgrade is committed, but the old text may still be in the file.
+        try { StoreGate.prepare(interrupted); } catch (RuntimeException killed) { /* The shim closed the database. */ }
+        that(interrupted.getSharedPreferences(StoreUpgrade.PREFERENCES, 0).getBoolean("running", false),
+            "an unfinished clean-up is remembered");
+    }
+
+    // Origin and anchors
+
+    static void testMissingAnchorTableIsNotHarmless() throws Exception {
+        for (boolean state : new boolean[]{true, false}) {
+            Context context = oldApp("DROP TABLE audit_anchors", "UPDATE audit SET event='edited'");
+            if (!state) context.getSharedPreferences("audit_anchor_state", 0).edit().clear().commit();
+            AgentStore store = new AgentStore(context);
+            that(recorded(store, "audit_anchor_migrated:unverified:anchors_missing"), "recorded, saved state: " + state);
+            same(true, store.auditIntegrity().get("anchorBaselineRebuilt"), "and shown");
+            store.close();
+        }
+        Context context = app();
+        OldDatabase old = new OldDatabase(context, 12);
+        old.getWritableDatabase().execSQL("DELETE FROM audit");
+        old.close();
+        AgentStore store = new AgentStore(context);
+        that(recorded(store, "audit_anchor_migrated:none"), "nothing to verify without rows");
+        store.close();
+    }
+
+    static void testOriginIsCovered() throws Exception {
+        String accepted = " WHERE event LIKE 'audit_anchors_rebuilt:%'";
+        for (String attack : new String[]{"UPDATE audit SET origin='imported'" + accepted, "UPDATE audit SET origin=''" + accepted,
+                "UPDATE audit SET origin='imported', digest_version=2" + accepted}) {
+            Context context = app();
+            seeded(context).close();
+            tamper(context, "DELETE FROM audit WHERE event='second'");
+            AgentStore store = new AgentStore(context);
+            store.rebuildAnchors();
+            that(ok(store), "accepted");
+            store.close();
+            tamper(context, attack);
+            AgentStore changed = new AgentStore(context);
+            that(!ok(changed), "found: " + attack);
+            changed.close();
+        }
+        // Rows of the older digests prove nothing about their origin, so it cannot silence the notice.
+        Context context = app();
+        seeded(context).close();
+        tamper(context, "UPDATE audit SET event='audit_history_missing', digest_version=2, origin='imported' WHERE event='first'");
+        AgentStore store = new AgentStore(context);
+        same(true, store.auditIntegrity().get("anchorBaselineRebuilt"), "shown for an old row");
+        store.close();
+    }
+
+    // Records of other devices
+
+    private static final String ID = "11111111-1111-4111-8111-111111111111";
+
+    private static AgentStore.SyncRecord record(String id, String kind, String content, String source, String reference,
+                                                long expiresAt) throws Exception {
+        java.util.TreeMap<String, Long> clock = new java.util.TreeMap<>();
+        clock.put("other-device", 7L);
+        return new AgentStore.SyncRecord(id, kind, content, source, reference, expiresAt, clock,
+            content == null ? null : OldDatabase.sha256(content), content == null);
+    }
+
+    private static AgentStore.Memory memory(AgentStore store, String id) throws Exception {
+        for (AgentStore.Memory memory : store.listMemories()) if (memory.id.equals(id)) return memory;
+        throw new AssertionError("no memory " + id);
+    }
+
+    static void testReceivedRecordsFollowTheArchiveRules() throws Exception {
+        AgentStore store = new AgentStore(app());
+        String good = "22222222-2222-4222-8222-222222222222";
+        char[] large = new char[10001];
+        java.util.Arrays.fill(large, 'x');
+        AgentStore.SyncRecord fine = record(ID, "fact", "x", "user", "", 0);
+        AgentStore.SyncRecord[] bad = {
+            record("not-a-uuid", "fact", "x", "user", "", 0), record(ID.toUpperCase().replace('1', 'A'), "fact", "x", "user", "", 0),
+            record(ID, "secret", "x", "user", "", 0), record(ID, "fact", "x", "nobody", "", 0),
+            record(ID, "fact", "x", "user", new String(large, 0, 513), 0), record(ID, "fact", "x", "user", null, 0),
+            record(ID, "fact", "x", "user", "", -1), record(ID, "fact", new String(large), "user", "", 0),
+            record(ID, "fact", " ", "user", "", 0), record("not-a-uuid", "fact", null, "user", "", 0),
+            new AgentStore.SyncRecord(ID, "fact", "x", "user", "", 0, fine.clock, OldDatabase.sha256("y"), false),
+            new AgentStore.SyncRecord(ID, "fact", "x", "user", "", 0, new java.util.TreeMap<>(), fine.contentHash, false)};
+        for (int index = 0; index < bad.length; index++) {
+            List<AgentStore.SyncRecord> batch = java.util.Arrays.asList(record(good, "fact", "Good", "user", "", 0), bad[index]);
+            Throwable refused = fails(SyncRefused.class, () -> store.mergeSyncRecords(batch), "bad record " + index);
+            same("invalid_records", SyncFailure.reason(refused), "with this reason " + index);
+            same(0, store.listMemories().size(), "nothing of the batch is stored " + index);
+        }
+        same(2, store.mergeSyncRecords(java.util.Arrays.asList(record(good, "fact", " Good ", "user", "ref", 5),
+            record(ID, "preference", new String(large, 0, 10000), "traceform", "", 0))), "good ones are");
+        same("traceweave", memory(store, ID).source, "the old name of a source is converted");
+        same(" Good ", memory(store, good).content, "the text is stored as it was hashed");
+        same(2, store.exportSyncRecords().size(), "and both can be passed on");
+        same(0, store.exportScope().omitted, "and exported");
+        fails(SyncRefused.class, () -> SyncRecords.decode("{\"records\":[{}]}".getBytes(StandardCharsets.UTF_8)), "a record without fields");
+        store.close();
+    }
+
+    /** An older version stored whatever it got; the other device would refuse our whole answer. */
+    static void testStoredInvalidRecordsAreNotSent() throws Exception {
+        AgentStore store = seeded(app());
+        store.getWritableDatabase().execSQL("INSERT INTO tombstones VALUES ('memory', 'not-a-uuid', 1)");
+        store.getWritableDatabase().execSQL("INSERT INTO memory_versions VALUES ('not-a-uuid', 'a:1', NULL, 1)");
+        same(1, store.exportSyncRecords().size(), "the valid memory");
+        that(recorded(store, "sync_export_skipped_invalid:1"), "the other is counted");
+        store.close();
+    }
+
+    static void testSyncLimits() throws Exception {
+        java.util.ArrayList<AgentStore.SyncRecord> many = new java.util.ArrayList<>();
+        for (int index = 0; index <= 500; index++)
+            many.add(record(java.util.UUID.randomUUID().toString(), "fact", "x", "user", "", 0));
+        SyncRecords.encode(many.subList(0, 500));
+        same("too_large", SyncFailure.reason(fails(SyncRefused.class, () -> SyncRecords.encode(many), "501 records")), "reason");
+        char[] text = new char[10000];
+        java.util.Arrays.fill(text, '\u4e00');
+        java.util.ArrayList<AgentStore.SyncRecord> large = new java.util.ArrayList<>();
+        for (int index = 0; index < 36; index++) large.add(record(ID, "fact", new String(text), "user", "", 0));
+        same("too_large", SyncFailure.reason(fails(SyncRefused.class, () -> SyncRecords.encode(large), "over 1 MiB")), "reason");
+        same("sync_session_failed:dial:too_large", SyncFailure.event("dial", new SyncRefused(SyncRefused.TOO_LARGE)), "event");
+        that(!ErrorText.session(new SyncRefused(SyncRefused.TOO_LARGE), true).equals(T.s("sync.reason.internal", true)), "a clear text");
+        that(!SyncResultText.describe("failed:too_large", true).equals(T.s("pair.sync_error", true)), "in the list of devices too");
+    }
+
+    // Export of a damaged database
+
+    static void testExportCountsWhatItLeavesOut() throws Exception {
+        Context context = app();
+        AgentStore store = seeded(context);
+        store.createMemory("fact", "Memory two");
+        store.createTask("Task two");
+        same(0, store.exportScope().omitted, "nothing is missing");
+        SQLiteDatabase database = store.getWritableDatabase();
+        database.execSQL("UPDATE memories SET sealed_payload=zeroblob(60) WHERE id='" + store.listMemories().get(0).id + "'");
+        database.execSQL("UPDATE tasks SET status='strange' WHERE id='" + store.listTasks().get(0).id + "'");
+        database.execSQL("INSERT INTO tombstones VALUES ('memory', 'not-a-uuid', 1)");
+        AgentStore.ExportScope scope = store.exportScope();
+        database.execSQL("UPDATE memories SET updated_at=created_at-1");
+        AgentStore.ExportScope early = store.exportScope();
+        same(3, early.omitted, "a clock that was set back costs nothing");
+        same("1 1 0 3", scope.memories + " " + scope.tasks + " " + scope.tombstones + " " + scope.omitted, "the rest");
+        store.close();
+        KeystoreKeys.broken = true;
+        AgentStore busy = new AgentStore(context);
+        fails(Exception.class, busy::exportScope, "a key store that does not answer is not a damaged row");
+        busy.close();
+    }
+
+    // What the audit trail and the diagnostics say
+
+    private static boolean trailContains(AgentStore store, String text) {
+        for (AgentStore.AuditEvent item : store.listRecentAuditEvents(100)) if (item.event.contains(text)) return true;
+        return false;
+    }
+
+    static void testCloudRequestsLeaveNoPlainHash() throws Exception {
+        CloudModelConfig config = new CloudModelConfig(true, "http://127.0.0.1:1/v1", "sk-secret", "m", 20000, 0.1);
+        String[] macs = new String[2];
+        for (int run = 0; run < 2; run++) {
+            AgentStore store = new AgentStore(app());
+            for (boolean document : new boolean[]{false, true}) {
+                AgentStore.Task created = store.createTask("Task one");
+                store.savePlan(created.id, new ExecutionPlan(created.id, created.title, java.util.Collections.emptyList(), 1, 0)
+                    .withContext(TaskContext.selected(java.util.Collections.emptyList(), false)));
+                AgentStore.Task task = store.getTask(created.id);
+                CloudModelClient client = new CloudModelClient();
+                CloudRequest request = document ? client.prepareDocument(task, config)
+                    : client.preparePlan(task, java.util.Collections.emptyList(), config);
+                request.approveOnce();
+                fails(java.io.IOException.class, () -> {
+                    if (document) client.requestApprovedDocument(request, store);
+                    else client.requestApprovedPlan(request, store);
+                }, "nobody listens");
+                String mac = store.auditMac("cloud_request", request.sha256);
+                that(recorded(store, "cloud_request_authorized:" + (document ? "document" : "planning") + ":hmac_" + mac), "recorded");
+                that(!trailContains(store, request.sha256), "a guess of the text cannot be tested against the trail");
+                if (!document) macs[run] = mac;
+            }
+            store.close();
+        }
+        that(!macs[0].equals(macs[1]), "another device writes another value for the same request");
+    }
+
+    static void testDocumentReadbackLeavesNoPlainHash() throws Exception {
+        AgentStore store = new AgentStore(app());
+        AgentStore.Task task = store.createTask("Task one");
+        String content = "# Private", hash = OldDatabase.sha256(content);
+        org.json.JSONObject observation = new org.json.JSONObject().put("attemptId", "attempt").put("verificationId", "attempt")
+            .put("uri", "content://a/1").put("localAccess", true).put("phase", "writing").put("content", content);
+        ExecutionPlan.Step step = new ExecutionPlan.Step(0, "Save", DocumentAction.CAPABILITY, DocumentAction.SCOPE, "",
+            ExecutionPlan.STEP_HANDED_OFF, observation.toString(), 1);
+        ExecutionPlan plan = new ExecutionPlan(task.id, task.title, java.util.Collections.singletonList(step), 1, 0);
+        byte[] payload = new org.json.JSONObject().put("title", task.title).put("plan", plan.toJson()).toString()
+            .getBytes(StandardCharsets.UTF_8);
+        android.content.ContentValues values = new android.content.ContentValues();
+        values.put("status", AgentStore.WAITING_FOR_USER);
+        values.put("sealed_payload", SealedBlob.seal(new StoreKeys(), StoreKeys.CURRENT, payload, AgentStore.place("tasks", task.id)));
+        store.getWritableDatabase().update("tasks", values, "id=?", new String[]{task.id});
+        store.completeDocumentVerification(task.id, "attempt", "attempt", "content://a/1", hash, content.length());
+        that(recorded(store, "document_readback_verified:hmac_" + store.auditMac("document_readback", hash)), "recorded");
+        that(!trailContains(store, hash), "without the hash of the document");
+        that(store.getTask(task.id).result.contains(hash), "which is in the sealed result");
+        store.close();
+    }
+
+    static void testDiagnosticsContainKnownNamesOnly() throws Exception {
+        AgentStore store = new AgentStore(app());
+        store.appendSystemAudit("cloud_request_authorized:planning:sha256_abc");
+        store.appendSystemAudit("my private note");
+        store.appendSystemAudit("executor_step_10_saved");
+        store.getWritableDatabase().execSQL("UPDATE audit SET origin='imported' WHERE event LIKE 'executor%'");
+        for (int index = 0; index < 25; index++)
+            store.getWritableDatabase().execSQL("INSERT INTO audit(id, task_id, occurred_at, event, origin) VALUES ('" + index
+                + "', 't', 1, 'task_created:Imported " + index + "', 'imported')");
+        String report = DiagnosticEvents.report(store.listRecentLocalAuditEvents(20)).toString();
+        that(report.contains("\"cloud_request_authorized\"") && report.contains("\"other\""), "names: " + report);
+        for (String text : new String[]{"sha256", "abc", "private", "Imported", "task_created", "executor"})
+            that(!report.contains(text), "not in the diagnostics: " + text);
+        same("[]", DiagnosticEvents.report(java.util.Collections.singletonList(
+            new AgentStore.AuditEvent("", "", 1, "task_created", "", "", 3, "imported"))).toString(), "no history of another device");
+        same("executor_step_10_saved", DiagnosticEvents.name("executor_step_10_saved"), "a known name");
+        store.close();
     }
 }

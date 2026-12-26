@@ -43,6 +43,7 @@
         <activity android:name="com.inceptless.traceweave.CapabilityApprovalActivity" android:exported="false" />
         <activity android:name="com.inceptless.traceweave.RemoteUriPickerActivity" android:exported="false" />
         <activity android:name="com.inceptless.traceweave.ExternalActionActivity" android:exported="false" />
+        <activity android:name="com.inceptless.traceweave.StoreUpgradeActivity" android:exported="false" />
         <activity android:name="com.inceptless.traceweave.MainActivity" android:exported="true" />
         <activity android:name="com.inceptless.traceweave.DeviceValidationActivity" android:exported="true">
             <intent-filter>

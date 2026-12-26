@@ -43,7 +43,7 @@ public final class ArchiveAuditHostTest {
                                              {"b", "task-1", "2000", "status_active"}}) {
             String hash = AuditChain.digestV2(previous, event[0], event[1], Long.parseLong(event[2]), event[3]);
             exact.add(new ArchiveAudit.Row(event[0], event[1], Long.parseLong(event[2]), event[3], previous, hash,
-                AuditChain.CURRENT_DIGEST_VERSION));
+                AuditChain.DIGEST_VERSION_LENGTH_PREFIXED));
             previous = hash;
         }
         ArchiveAudit.Verdict perRow = ArchiveAudit.verify(previous, exact.size(), exact);
@@ -56,7 +56,7 @@ public final class ArchiveAuditHostTest {
         ArchiveAudit.Verdict forgedVerdict = ArchiveAudit.verify(previous, forged.size(), forged);
         check(!forgedVerdict.verified, "forged row rejected even with hashes present");
 
-        for (int version : new int[]{0, 3}) {
+        for (int version : new int[]{0, 4}) {
             List<ArchiveAudit.Row> unknown = new ArrayList<>(exact);
             unknown.set(1, new ArchiveAudit.Row("b", "task-1", 2000, "status_active", exact.get(1).prevHash,
                 exact.get(1).hash, version));
@@ -64,6 +64,26 @@ public final class ArchiveAuditHostTest {
             check(!verdict.verified && "archive_digest_version_unknown".equals(verdict.reason),
                 "unknown digest version " + version);
         }
+
+        // Version 3 also covers the origin.
+        String hash = AuditChain.digest(previous, "c", "task-1", 3000, "task_succeeded", "local");
+        for (String origin : new String[]{"local", "imported"}) {
+            List<ArchiveAudit.Row> current = new ArrayList<>(exact);
+            current.add(new ArchiveAudit.Row("c", "task-1", 3000, "task_succeeded", previous, hash,
+                AuditChain.CURRENT_DIGEST_VERSION, origin));
+            check(ArchiveAudit.verify(hash, current.size(), current).verified == "local".equals(origin), "origin " + origin);
+            check(ArchiveAudit.verifiableFrom(current) == ("local".equals(origin) ? 0 : 3), "part that verifies, " + origin);
+        }
+        // Only the end of an edited trail can be exported, and that part verifies on its own.
+        List<ArchiveAudit.Row> edit = new ArrayList<>(exact);
+        edit.set(0, new ArchiveAudit.Row("a", "task-1", 1000, "edited", "", exact.get(0).hash, 2));
+        int from = ArchiveAudit.verifiableFrom(edit);
+        check(from == 1, "starts after the edited row");
+        check(ArchiveAudit.verify(previous, 1, edit.subList(from, edit.size())).verified, "the rest verifies");
+        List<ArchiveAudit.Row> cut = new ArrayList<>(exact);
+        cut.add(1, new ArchiveAudit.Row("x", "task-1", 1500, "inserted", "y", "z", 2));
+        check(ArchiveAudit.verifiableFrom(cut) == 2, "starts after an inserted row");
+        check(ArchiveAudit.verifiableFrom(new ArrayList<>()) == 0, "nothing to skip");
 
         check("".equals(ArchiveAudit.head(new ArrayList<>())), "no rows means no head");
         check(ArchiveAudit.matches("", new ArrayList<>()), "empty archive without a head is fine");
