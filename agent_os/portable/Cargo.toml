@@ -5,7 +5,7 @@
 name = "traceweave-portable"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.88"
 authors = ["Inceptless <support@inceptless.com>"]
 license = "AGPL-3.0-or-later"
 description = "Platform-neutral portable substrate core: records, policy, checkpoints, audit and canonical state"
@@ -19,10 +19,14 @@ crate-type = ["lib"]
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 sha2 = "0.10.8"
-p256 = { version = "0.14", features = ["ecdsa", "pkcs8"] }
+traceweave-crypto = { path = "../crypto" }
 
 [dev-dependencies]
 sha2 = "0.10.8"
 # Test-only parity check against the existing Rust implementation's merge rule. The portable
 # crate never links the Android-flavoured core in production builds.
 agent-os-core = { path = "../core" }
+
+# SLH-DSA is generic code: without optimisation the identity tests take minutes.
+[profile.dev]
+opt-level = 1

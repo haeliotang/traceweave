@@ -5,15 +5,7 @@
 //!
 //! These traits are the only place where the substrate touches a host. Android, macOS and a
 //! test double implement the same ports; no Android type may leak into the modules above.
-
-/// Device identity as presented by a host key store. The substrate never sees the private key.
-pub trait DeviceIdentityPort {
-    /// SHA-256 of the device public key (the identity other devices pin).
-    fn device_fingerprint(&self) -> [u8; 32];
-
-    /// Verify a signature that the host produced over `message` with the device key.
-    fn verify_device_signature(&self, message: &[u8], signature: &[u8]) -> bool;
-}
+//! Keys are not a port here: a host key store implements `traceweave_crypto::EcdsaBackend`.
 
 /// Durable storage for the canonical state envelope. The adapter stores bytes; it cannot
 /// reinterpret them.

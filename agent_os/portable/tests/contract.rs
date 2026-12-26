@@ -107,7 +107,7 @@ fn crash_between_begin_and_finish_needs_reconciliation_after_restore() {
 
     // Simulated process restart: only canonical bytes survive.
     let bytes = state.canonical_bytes().unwrap();
-    let mut restored = SubstrateState::from_canonical_bytes(&bytes).unwrap();
+    let mut restored = SubstrateState::from_bytes(&bytes).unwrap();
     let mut checkpoint = restored.tasks.remove("task-1").unwrap();
 
     assert_eq!(
@@ -196,14 +196,14 @@ fn canonical_envelope_round_trips_and_rejects_non_canonical_bytes() {
     state.add_grant(grant("agent-a", "task-1", "calendar", "write", 20, false));
     state.merge_memory("mem-1", &[version("a", 1, Some("hello"))]).unwrap();
     let bytes = state.canonical_bytes().unwrap();
-    let restored = SubstrateState::from_canonical_bytes(&bytes).unwrap();
+    let restored = SubstrateState::from_bytes(&bytes).unwrap();
     assert_eq!(restored.canonical_bytes().unwrap(), bytes);
 
     let mut json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     let grants = json.get_mut("grants").unwrap().as_array_mut().unwrap();
     grants.reverse();
     let reordered = serde_json::to_vec(&json).unwrap();
-    assert!(SubstrateState::from_canonical_bytes(&reordered).is_err());
+    assert!(SubstrateState::from_bytes(&reordered).is_err());
 }
 
 #[test]
@@ -212,7 +212,7 @@ fn unknown_format_version_is_rejected() {
     let mut json: serde_json::Value = serde_json::from_slice(&state.canonical_bytes().unwrap()).unwrap();
     json["version"] = serde_json::json!(STATE_FORMAT_VERSION + 1);
     let bytes = serde_json::to_vec(&json).unwrap();
-    assert!(SubstrateState::from_canonical_bytes(&bytes).is_err());
+    assert!(SubstrateState::from_bytes(&bytes).is_err());
 }
 
 #[test]
