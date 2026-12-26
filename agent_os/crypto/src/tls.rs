@@ -9,7 +9,10 @@
 
 use rustls::crypto::{aws_lc_rs as lc, CryptoProvider};
 use rustls::{CommonState, NamedGroup};
+use std::io::{ErrorKind, Read, Write};
+use std::net::TcpStream;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 pub use device::*;
 
@@ -39,6 +42,64 @@ pub fn require_hybrid(connection: &CommonState) -> Result<(), rustls::Error> {
 pub fn channel_binding<D>(connection: &rustls::ConnectionCommon<D>, protocol: &[u8]) -> Result<[u8; 48], rustls::Error> {
     require_hybrid(connection)?;
     connection.export_keying_material([0u8; 48], EXPORTER, Some(protocol))
+}
+
+/// The two ends of a channel; each signs its own role, so a proof cannot be sent back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Role {
+    Dialer = 1,
+    Listener = 2,
+}
+
+impl Role {
+    pub fn other(self) -> Self {
+        match self {
+            Self::Dialer => Self::Listener,
+            Self::Listener => Self::Dialer,
+        }
+    }
+}
+
+/// What a device signs to prove, with its hybrid key, that it is at this end of this channel.
+pub fn proof(role: Role, binding: &[u8; 48]) -> Vec<u8> {
+    crate::encoding::Writer::new().u8(role as u8).raw(binding).finish()
+}
+
+/// A socket on which every operation ends at the deadline, however slowly the peer drips bytes.
+#[derive(Debug)]
+pub struct Timed {
+    pub socket: TcpStream,
+    pub deadline: Instant,
+}
+
+impl Timed {
+    fn left(&self) -> std::io::Result<Duration> {
+        let left = self.deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() { Err(ErrorKind::TimedOut.into()) } else { Ok(left.max(Duration::from_millis(1))) }
+    }
+}
+
+/// macOS answers EINVAL when an option is set on a socket that the peer has already reset.
+fn ended(error: std::io::Error) -> std::io::Error {
+    if error.kind() == ErrorKind::InvalidInput { ErrorKind::ConnectionReset.into() } else { error }
+}
+
+impl Read for Timed {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        self.socket.set_read_timeout(Some(self.left()?)).map_err(ended)?;
+        self.socket.read(buffer)
+    }
+}
+
+impl Write for Timed {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.socket.set_write_timeout(Some(self.left()?)).map_err(ended)?;
+        self.socket.write(bytes)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.socket.flush()
+    }
 }
 
 mod device {

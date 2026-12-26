@@ -16,6 +16,7 @@ pub mod envelope;
 pub mod error;
 pub mod hash;
 pub mod kdf;
+pub mod legacy;
 pub mod policy;
 pub mod random;
 pub mod recovery;

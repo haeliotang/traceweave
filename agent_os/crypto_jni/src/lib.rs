@@ -138,6 +138,26 @@ pub extern "system" fn Java_com_inceptless_traceweave_crypto_NativeCrypto_device
     })
 }
 
+/// `boolean distinctOwners(byte[] first, byte[] second)`: false if the two approval keys share a
+/// component. A key that is not an approval key throws.
+#[no_mangle]
+pub extern "system" fn Java_com_inceptless_traceweave_crypto_NativeCrypto_distinctOwners(
+    mut env: JNIEnv,
+    _: JClass,
+    first: JByteArray,
+    second: JByteArray,
+) -> jboolean {
+    guard(&mut env, JNI_FALSE, |env| {
+        let mut owner = |array: &JByteArray| -> Result<PublicKey, String> {
+            let encoded = bytes(env, array, traceweave_crypto::sign::MAX_PUBLIC_KEY, "owner key")?;
+            PublicKey::decode_for(&encoded, KeyUsage::Approval).map_err(|error| error.to_string())
+        };
+        let (first, second) = (owner(&first)?, owner(&second)?);
+        let shared = first.components().iter().zip(second.components()).any(|(a, b)| **a == *b);
+        Ok(if shared { JNI_FALSE } else { JNI_TRUE })
+    })
+}
+
 /// `boolean verifyApproval(int purpose, byte[] publicKey, byte[] message, byte[] signature)`.
 /// False means the signature is wrong; a malformed key or an unknown purpose throws.
 #[no_mangle]

@@ -29,6 +29,9 @@ public final class NativeCrypto {
     /** The 48-byte id of an encoded device key; refuses any other kind of key. */
     public static native byte[] deviceKeyId(byte[] publicKey);
 
+    /** False if two owner keys share a component. Refuses a key that is not an approval key. */
+    public static native boolean distinctOwners(byte[] first, byte[] second);
+
     /** False if the signature is wrong. Both halves of a hybrid signature must be valid. */
     public static native boolean verifyApproval(int purpose, byte[] publicKey, byte[] message, byte[] signature);
 

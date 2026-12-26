@@ -223,6 +223,7 @@ pub mod purpose {
     pub const TLS_CERTIFICATE: Purpose = Purpose::signing("traceweave/tls/certificate/v1", KeyUsage::Device);
     pub const AUDIT_SEGMENT: Purpose = Purpose::signing("traceweave/audit/segment/v2", KeyUsage::Device);
     pub const AUDIT_ANCHOR: Purpose = Purpose::signing("traceweave/audit/anchor/v2", KeyUsage::Device);
+    pub const NODE_CHANNEL: Purpose = Purpose::signing("traceweave/node/channel/v2", KeyUsage::Device);
     pub const SYNC_CHANNEL: Purpose = Purpose::signing("traceweave/sync/channel/v3", KeyUsage::Device);
     // Owner policy files on a node.
     pub const PIN_FILE: Purpose = Purpose::signing("traceweave/pin-file/v2", KeyUsage::Identity);
@@ -240,7 +241,7 @@ pub mod purpose {
     pub const ALL: &[Purpose] = &[
         IDENTITY_GENESIS, IDENTITY_GENESIS_RECOVERY, IDENTITY_RECORD, IDENTITY_POSSESSION,
         IDENTITY_RECOVERY, RECOVERY_POSSESSION, DEVICE_POSSESSION, HANDOFF, TRPT_REQUEST,
-        TRPT_RESPONSE, HTTP_CHALLENGE, TLS_CERTIFICATE, AUDIT_SEGMENT, AUDIT_ANCHOR, SYNC_CHANNEL,
+        TRPT_RESPONSE, HTTP_CHALLENGE, TLS_CERTIFICATE, AUDIT_SEGMENT, AUDIT_ANCHOR, NODE_CHANNEL, SYNC_CHANNEL,
         PIN_FILE, ADAPTERS, RELEASE_MANIFEST, COMPUTE_APPROVAL, PROOF_APPROVAL, SEALED_STATE,
         SEALED_HANDOFF, SEALED_KEY, SEALED_ARCHIVE,
     ];

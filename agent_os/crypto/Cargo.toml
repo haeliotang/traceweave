@@ -45,6 +45,7 @@ path = "src/bin/release_sign.rs"
 [[example]]
 name = "bench"
 path = "examples/bench.rs"
+required-features = ["tls"]
 
 # SLH-DSA and Argon2id are generic or pure Rust: without optimisation tests take minutes.
 [profile.dev]

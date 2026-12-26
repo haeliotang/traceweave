@@ -131,6 +131,11 @@ impl PublicKey {
         self.usage
     }
 
+    /// The suite number in the encoding.
+    pub fn suite_id(&self) -> u16 {
+        u16::from_be_bytes([self.encoded[0], self.encoded[1]])
+    }
+
     pub fn id(&self) -> KeyId {
         KeyId(hash::labelled("traceweave/key-id/v1", &[&self.encoded]))
     }

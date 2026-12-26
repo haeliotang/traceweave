@@ -72,6 +72,20 @@ public final class NativeCryptoTest {
         refused("unknown purpose", () -> NativeCrypto.verifyApproval(3, owner, message, signature));
         refused("device key as owner", () -> NativeCrypto.verifyApproval(2, key, message, signature));
 
+        // Swapping one half of an owner key does not make a second owner.
+        check(!NativeCrypto.distinctOwners(owner, owner), "same owner twice");
+        byte[] second = hex(args[4]);
+        check(NativeCrypto.distinctOwners(owner, second), "two owners");
+        byte[] half = second.clone();
+        System.arraycopy(owner, owner.length - 65, half, half.length - 65, 65);
+        check(!NativeCrypto.distinctOwners(owner, half), "shared classical half");
+        half = owner.clone();
+        System.arraycopy(second, second.length - 65, half, half.length - 65, 65);
+        byte[] mixed = half;
+        check(!NativeCrypto.distinctOwners(owner, mixed), "shared post-quantum half");
+        refused("device key as an owner", () -> NativeCrypto.distinctOwners(owner, key));
+        refused("missing owner", () -> NativeCrypto.distinctOwners(owner, null));
+
         byte[] pass = "correct horse battery".getBytes("UTF-8"), context = {1}, content = "memories".getBytes("UTF-8");
         byte[] sealed = NativeCrypto.sealArchive(pass, context, content);
         check(Arrays.equals(content, NativeCrypto.openArchive(pass, context, sealed)), "archive round trip");
