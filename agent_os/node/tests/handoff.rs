@@ -572,13 +572,20 @@ fn a_handoff_never_makes_a_finished_effect_unknown() {
 fn a_completed_step_cannot_simply_be_left_out() {
     let (sandbox, dir, mut phone) = with_phone("left-out");
     let mut done = task("task-1", 0, "g", 2000);
-    done.steps[0].status = StepStatus::Completed;
+    done.steps.extend(task("task-1", 1, "g", 2000).steps);
+    done.steps[1].status = StepStatus::Completed;
     let mut state = SubstrateState::new();
     state.put_task(done).unwrap();
     ok(&import_args(&dir, &write(&sandbox, "one.twph", &phone.handoff(&dir, 2100, &state))));
-    state.put_task(task("task-1", 1, "g", 3000)).unwrap();
+    state.put_task(task("task-1", 0, "g", 3000)).unwrap();
     let file = write(&sandbox, "two.twph", &phone.handoff(&dir, 3100, &state));
-    refused(&import_args(&dir, &file), "would regress completed steps [0]");
+    refused(&import_args(&dir, &file), "would regress completed steps [1]");
+    // Nor by numbering the steps in another way.
+    state.put_task(task("task-1", 1, "g", 3000)).unwrap();
+    let file = write(&sandbox, "three.twph", &phone.handoff(&dir, 3200, &state));
+    assert_eq!(json(&ok(&import_args(&dir, &file)))["records_refused"].as_array().unwrap().len(), 1);
+    let view = json(&ok(&["task", "--dir", text(&dir), "--task", "task-1"]));
+    assert_eq!(view["open_steps"], serde_json::json!([0]), "{view}");
 }
 
 /// Other devices cannot fill a state so far that revoking them does not fit any more.
@@ -598,33 +605,94 @@ fn space_for_a_revocation_is_kept_free() {
             refused(&import_args(&dir, &file), "reserved for revocations");
         }
     }
+    // Handoffs without content are not free either: each one adds to the audit chain.
+    state.tasks.clear();
+    let room = (15 << 20) - show(&dir)["state_bytes"].as_u64().unwrap();
+    assert!(room > 1 << 20, "{room}");
+    state.put_task(task("rest", 0, &"x".repeat(room as usize - 2000), 2000)).unwrap();
+    ok(&import_args(&dir, &write(&sandbox, "rest.twph", &phone.handoff(&dir, 3100, &state))));
+    state.tasks.clear();
+    let file = sandbox.file("empty.twph");
+    let accepted = (0..20).take_while(|index| {
+        std::fs::write(&file, phone.handoff(&dir, 3200 + index, &state)).unwrap();
+        node(&import_args(&dir, &file)).0
+    });
+    assert!((1..10).contains(&accepted.count()));
     revoke(&dir, "android-1");
     assert_eq!(status(&dir)["revoked_devices"], 1);
 }
 
 #[test]
-fn absurd_numbers_in_a_handoff_do_not_break_commands() {
+fn absurd_numbers_in_a_handoff_do_no_harm() {
     let (sandbox, dir, mut phone) = with_phone("numbers");
+    let own = device_id(&dir);
+    let version = |device: &str, counter: u64, value: Option<&str>| Version {
+        clock: Clock(std::iter::once((device.to_string(), counter)).collect()),
+        value: value.map(str::to_string),
+    };
+    let last = 1 << 53;
+
+    // Steps that are not at their position, and counters that no device reached by counting,
+    // also those of a third device. The rest of the same handoff counts.
     let mut state = SubstrateState::new();
     state.put_task(task("task-1", 999, "g", 2000)).unwrap();
-    ok(&import_args(&dir, &write(&sandbox, "step.twph", &phone.handoff(&dir, 3000, &state))));
-    let (_, output) = node(&["run-plan", "--dir", text(&dir), "--task", "task-1", "--content", "x", "--at", "3100"]);
-    assert!(!output.contains("panicked"), "{output}");
+    state.put_task(task("task-2", 0, "g", 2000)).unwrap();
+    state.merge_memory("bad-1", &[version(&own, u64::MAX, Some("x"))]).unwrap();
+    state.merge_memory("bad-2", &[version(&own, last + 1, Some("x"))]).unwrap();
+    state.merge_memory("bad-3", &[version("node-third", u64::MAX, None)]).unwrap();
+    state.merge_memory("good", &[version("android-1", 1, Some("x"))]).unwrap();
+    state.merge_memory("last", &[version(&own, last, Some("x"))]).unwrap();
+    let report = json(&ok(&import_args(&dir, &write(&sandbox, "all.twph", &phone.handoff(&dir, 3000, &state)))));
+    let refused_records = report["records_refused"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect::<Vec<_>>();
+    assert_eq!(refused_records, [
+        "memory bad-1: impossible counter",
+        "memory bad-2: impossible counter",
+        "memory bad-3: impossible counter",
+        "task task-1: its steps are not numbered in order",
+    ]);
+    assert_eq!((&report["memories_merged"], &report["tasks_added"]), (&2.into(), &1.into()));
+    assert_eq!((&show(&dir)["memories"], &show(&dir)["tombstones"], &show(&dir)["tasks"]), (&2.into(), &0.into(), &1.into()));
 
-    let own = device_id(&dir);
-    for (counter, accepted) in [(u64::MAX, false), ((1 << 53) + 1, false), (1 << 53, true)] {
-        let mut state = SubstrateState::new();
-        let clock = Clock(std::iter::once((own.clone(), counter)).collect());
-        state.merge_memory("mem-1", &[Version { clock, value: Some("x".to_string()) }]).unwrap();
-        let file = write(&sandbox, "clock.twph", &phone.handoff(&dir, 3200, &state));
-        if accepted {
-            ok(&import_args(&dir, &file));
-        } else {
-            refused(&import_args(&dir, &file), "impossible counter");
-        }
+    // The user can still delete the memory with the used-up counter, and a device that has the
+    // same version takes the deletion.
+    let third = sandbox.dir("third");
+    join(&dir, &third, "3100");
+    let exchange = |from: &std::path::Path, to: &std::path::Path, at: &str| {
+        let report = json(&ok(&import_args(to, &sealed(&sandbox, from, to, at))));
+        assert_eq!(report["records_refused"].as_array().unwrap().len(), 0, "{report}");
+    };
+    exchange(&dir, &third, "3200");
+    refused(&["add-memory", "--dir", text(&dir), "--memory-id", "last", "--content", "y"], "used up");
+    ok(&["delete-memory", "--dir", text(&dir), "--memory-id", "last", "--at", "3300"]);
+    exchange(&dir, &third, "3400");
+    assert_eq!((&show(&third)["memories"], &show(&third)["tombstones"]), (&1.into(), &1.into()));
+    exchange(&third, &dir, "3500");
+}
+
+/// A new task under an old id would take over the effects of the old one.
+#[test]
+fn a_task_that_did_something_is_not_replaced() {
+    let sandbox = Sandbox::new("replace");
+    let dir = sandbox.dir("node");
+    init(&dir, "1000");
+    let add = |goal: &str| {
+        node(&["add-task", "--dir", text(&dir), "--task-id", "t", "--goal", goal, "--steps", "file.write:a.md,file.write:b.md", "--at", "1100"])
+    };
+    assert!(add("one").0 && add("two").0);
+    ok(&["authorize", "--dir", text(&dir), "--task", "t", "--capability", "file.write", "--scope", "a.md", "--at", "1200"]);
+    let run = || json(&ok(&["run-plan", "--dir", text(&dir), "--task", "t", "--content", "x", "--at", "1300"]));
+    assert_eq!(run()["executed"].as_array().unwrap().len(), 1);
+    let (success, output) = add("three");
+    assert!(!success && output.contains("use a new task id"), "{output}");
+
+    // A step whose effect ran, but which was not marked as done, does not stop the others.
+    ok(&["authorize", "--dir", text(&dir), "--task", "t", "--capability", "file.write", "--scope", "b.md", "--at", "1400"]);
+    for command in [&["begin-effect", "--capability", "file.write", "--scope", "b.md"][..], &["finish-effect", "--outcome", "succeeded"]] {
+        ok(&[command, &["--dir", text(&dir), "--task", "t", "--operation", "step-1", "--at", "1400"]].concat());
     }
-    ok(&["delete-memory", "--dir", text(&dir), "--memory-id", "mem-1", "--at", "3300"]);
-    assert_eq!(show(&dir)["memories"], 0);
+    let report = run();
+    assert!(report["skipped"][0]["reason"].as_str().unwrap().contains("already performed"), "{report}");
+    assert!(!dir.join("effects/b.md").exists());
 }
 
 // --- the shared directory ---

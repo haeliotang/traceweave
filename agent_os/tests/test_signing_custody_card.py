@@ -35,7 +35,8 @@ class CustodyCardTests(unittest.TestCase):
             old = card.card_text(self._archive(directory), "account-123", None, "2026-11-04")
             self.assertIn("`TFEDGE01`", old)
             self.assertIn("  --legacy-container \\\n", old)
-            new = card.card_text(self._archive(directory, b"TFEDGE02" + bytes(64)), "account-123", None, "2026-11-04")
+            new = card.card_text(self._archive(directory, b"TFEDGE02" + bytes(64)), "account-123", None, "2026-11-04",
+                                 "org.example.new-key")
             self.assertIn("`TFEDGE02`", new)
             self.assertNotIn("--legacy-container", new)
             with self.assertRaises(ValueError):

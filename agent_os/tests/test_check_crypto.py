@@ -239,6 +239,7 @@ class CheckCryptoTests(unittest.TestCase):
 
     def test_ordinary_spellings_are_found(self):
         for suffix, algorithm, lines in [
+                (".java", "sha-256", ['MessageDigest.getInstance("SHA-256")', "Sha-256", "sha256sum"]),
                 (".py", "rsa", ["from cryptography.hazmat.primitives.asymmetric import rsa, padding",
                                 "key = rsa.generate_private_key(65537, 3072)", "key.sign(d, padding.PKCS1v15(), hashes.SHA256())"]),
                 (".py", "unsafe-cipher-mode", ["Fernet(Fernet.generate_key())", "modes.CFB8(iv)", "AES.new(k, AES.MODE_CBC)",

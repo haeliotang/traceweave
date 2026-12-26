@@ -211,12 +211,13 @@ class CardTests(unittest.TestCase):
 
     def test_without_a_name_the_drill_reads_the_first_entry(self):
         default = "  --keychain-service com.inceptless.traceform.edge.archive \\\n"
-        old, new = self.text(b"TFEDGE01"), self.text(b"TFEDGE02")
+        old = self.text(b"TFEDGE01")
         self.assertIn(default, old)
         self.assertIn("com.inceptless.traceform.edge.archive.recovery", old)
-        # The recovery entry holds the key of the archive from before the migration.
-        self.assertIn(default, new)
-        self.assertNotIn("com.inceptless.traceform.edge.archive.recovery", new)
+        # These entries hold the key from before the migration, so a new archive must name its own.
+        with self.assertRaises(subprocess.CalledProcessError) as refusal:
+            self.text(b"TFEDGE02")
+        self.assertIn(b"--keychain-service", refusal.exception.stderr)
 
 
 class DrillRunTests(unittest.TestCase):

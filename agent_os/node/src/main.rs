@@ -39,7 +39,7 @@ use std::process::ExitCode;
 use traceweave_crypto::encoding::hex;
 use traceweave_crypto::hash::sha256;
 use traceweave_portable::{
-    authorize, CheckpointStep, Clock, Decision, EffectOutcome, Grant, GrantRequest, StepStatus, SubstrateState,
+    authorize, CheckpointError, CheckpointStep, Clock, Decision, EffectOutcome, Grant, GrantRequest, StepStatus, SubstrateState,
     TaskCheckpoint, Trust, Version, IDENTITY_FORMAT_VERSION, STATE_FORMAT_VERSION,
 };
 
@@ -1195,9 +1195,15 @@ fn command_run_plan(args: &Args) -> NodeResult<String> {
         let operation = format!("step-{index}");
         {
             let checkpoint = task_mut(&mut node, &task_id)?;
-            checkpoint
-                .begin_effect(&operation, &capability, &scope, at)
-                .map_err(|error| format!("begin effect: {error:?}"))?;
+            match checkpoint.begin_effect(&operation, &capability, &scope, at) {
+                Ok(()) => {}
+                Err(CheckpointError::AlreadyPerformed(_)) => {
+                    skipped.push(serde_json::json!({"index": index, "capability": capability,
+                        "reason": "already performed; confirm it with complete-step"}));
+                    continue;
+                }
+                Err(error) => return Err(format!("begin effect: {error:?}")),
+            }
         }
         node.save()?;
         let execution: NodeResult<(String, Option<String>)> = (|| match capability.as_str() {
@@ -1402,6 +1408,7 @@ fn command_plan_task(args: &Args) -> NodeResult<String> {
     let at = now_millis(args)?;
     let task_id = args.get("task")?.to_string();
     let goal = args.get("goal")?.to_string();
+    replaceable(&node.state, &task_id)?;
     let model = args.optional("model").unwrap_or("qwen2.5:1.5b").to_string();
     let capability = "engine.plan".to_string();
     let scope = format!("ollama:{model}");
@@ -1871,13 +1878,10 @@ fn command_delete_memory(args: &Args) -> NodeResult<String> {
         .memories
         .get(&memory_id)
         .ok_or_else(|| format!("unknown memory: {memory_id}"))?;
-    let counter = versions
-        .iter()
-        .filter_map(|version| version.clock.0.get(&actor).copied())
-        .max()
-        .unwrap_or(0)
-        .checked_add(1)
-        .ok_or(COUNTER_END)?;
+    let counter = match handoff::next_counter(versions, &actor) {
+        Some(counter) => counter,
+        None => handoff::unused_counter()?,
+    };
     let mut clock = BTreeMap::new();
     clock.insert(actor.clone(), counter);
     node.state
@@ -1899,9 +1903,19 @@ fn command_delete_memory(args: &Args) -> NodeResult<String> {
     .to_string())
 }
 
-const COUNTER_END: &str = "the version counter of this memory is used up; delete it on another device";
+const COUNTER_END: &str = "the version counter of this memory is used up; delete the memory and add it under a new id";
 
-/// Tasks may come from another device, so an index is looked up and not trusted as a position.
+/// Effects are known by task id and step, here and on other devices. A new task under an old id would
+/// take the effects of the old one for its own.
+fn replaceable(state: &SubstrateState, task_id: &str) -> NodeResult<()> {
+    match state.tasks.get(task_id) {
+        Some(task) if !task.effects.is_empty() => {
+            Err(format!("task {task_id} has already performed or started a step; use a new task id"))
+        }
+        _ => Ok(()),
+    }
+}
+
 fn step_of<'a>(state: &'a SubstrateState, task_id: &str, index: u32) -> NodeResult<&'a CheckpointStep> {
     state
         .tasks
@@ -1918,13 +1932,7 @@ fn command_add_memory(args: &Args) -> NodeResult<String> {
     let actor = node.device_id.clone();
     let mut counter = 1u64;
     if let Some(versions) = node.state.memories.get(&memory_id) {
-        counter = versions
-            .iter()
-            .filter_map(|version| version.clock.0.get(&actor).copied())
-            .max()
-            .unwrap_or(0)
-            .checked_add(1)
-            .ok_or(COUNTER_END)?;
+        counter = handoff::next_counter(versions, &actor).ok_or(COUNTER_END)?;
     }
     let mut clock = BTreeMap::new();
     clock.insert(actor.clone(), counter);
@@ -1959,6 +1967,7 @@ fn command_add_task(args: &Args) -> NodeResult<String> {
     if specs.is_empty() || specs.len() > 32 {
         return Err("--steps must list 1..=32 capability:scope entries".to_string());
     }
+    replaceable(&node.state, &task_id)?;
     let steps: Vec<CheckpointStep> = specs
         .into_iter()
         .enumerate()

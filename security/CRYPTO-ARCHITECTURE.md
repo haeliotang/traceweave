@@ -99,7 +99,13 @@ Import: verify the signature; the identity id must be ours; the sender must be a
 be us or, for the restore command only, a backup; the sequence must be greater than the last one
 accepted from that device. An import never relaxes a policy that is stricter locally. It never loses
 the knowledge that an external effect ran or may have run, whichever copy of the task is newer. It
-may not fill the last MiB of a state, so that a revocation always fits.
+may not fill the last MiB of a state, so that a revocation fits; its own audit entry counts.
+
+A record that cannot be right is left out and named in `records_refused`: a clock counter above
+2^53, for any device, a version that contradicts one with the same clock, or a task whose steps are
+not numbered in order. The other records count, because an honest sender may have the bad one from
+somebody else. No node writes a counter above 2^53; a memory whose counter is used up can still be
+deleted.
 
 `recover` needs the recovery code. The code's key must equal the recovery key in the backup's
 log, and the user must confirm the identity id. The signer in the backup proves nothing.

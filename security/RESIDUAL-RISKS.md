@@ -32,14 +32,19 @@ What remains after the migration. Ordered by consequence. "Owner" is who can cha
   other phone.
 - **Hardware.** ML-DSA keys live in process memory while they are used; no supported key store
   holds them. StrongBox and user presence are not required, so that background work runs.
-- **A device that is enrolled but hostile** can write wrong memories and tasks until it is revoked.
-  It cannot grant itself rights, change policies to be laxer, or remove history.
+- **A device that is enrolled but hostile** can write wrong memories and tasks, and delete memories,
+  until it is revoked. It can also send a version with the clock of somebody else's next change, so
+  that this one record is refused and reported. It cannot grant itself rights, change policies to be
+  laxer, or remove entries of an audit chain.
 - **Old audit events** on phones contain plain SHA-256 values of documents and cloud requests.
   Changing them would break the chain. New events use a keyed value.
 - **The origin of old audit rows** on phones (this device or an archive) is not covered by their
   digest, so it proves nothing. New rows use a digest that covers it.
-- **Phone sync takes at most 500 records or 1 MiB in one exchange.** Larger collections are refused
-  before anything is sent, with a message that points to the encrypted archive.
+- **Phone sync takes at most 500 records or 1 MiB in one exchange.** Deleted memories and open
+  conflicts count, and deletion markers are never removed, so a phone cannot get back under the
+  limit. Each phone checks its own records before it connects. If only both together are too many,
+  the listener finds out after the other phone has sent its records; it undoes the merge, and the
+  other phone sees a closed connection. The encrypted archive has no such limit.
 - **A listener that already waits when its device is removed** stays open until its time is up. It
   stores nothing from that device and sends it no records.
 - **SLH-DSA** comes from a library without an independent audit. It is only an additional

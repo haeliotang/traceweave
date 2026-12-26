@@ -94,8 +94,8 @@ def card_text(archive, keychain_account, passphrase_location, today, service=Non
     elif container == "TFEDGE01":
         services = DEFAULT_SERVICES
     else:
-        # A migrated archive has a new key. The old recovery entry does not hold it.
-        services = DEFAULT_SERVICES[:1]
+        # The default entries hold the key of older archives, which does not open this one.
+        raise ValueError("a %s archive has its own key: name its entry with --keychain-service" % container)
     if len(services) > 1:
         second_entry = ("Run the drill with `--keychain-service %s`; both entries held the same archive key."
                         % services[1][1])
@@ -124,7 +124,7 @@ def main():
     parser.add_argument("--archive", required=True)
     parser.add_argument("--keychain-account", required=True)
     parser.add_argument("--keychain-service", default=None,
-                        help="the keychain service that holds the key of this archive, if it is not the default one")
+                        help="the keychain service that holds the key of this archive, needed for a TFEDGE02 archive")
     parser.add_argument("--passphrase-location", default=None,
                         help="where the passphrase is kept, as words (never the passphrase)")
     parser.add_argument("--output", required=True)

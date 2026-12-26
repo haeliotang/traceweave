@@ -21,7 +21,7 @@ use traceweave_crypto::policy::purpose;
 use traceweave_crypto::sign::{MAX_COMPOSITE_SIGNATURE, MAX_PUBLIC_KEY};
 use traceweave_crypto::{KeyId, KeyUsage, PublicKey};
 use traceweave_portable::state::{MAX_STATE_BYTES, RESERVED_STATE_BYTES};
-use traceweave_portable::{AuditChain, ConflictRecord, KeyStatus, StepStatus, SubstrateState, Trust};
+use traceweave_portable::{AuditChain, ConflictRecord, KeyStatus, StepStatus, SubstrateState, Trust, Version};
 use zeroize::Zeroizing;
 
 pub const FORMAT: &str = "TWPH4";
@@ -224,8 +224,9 @@ fn import_parsed(node: &mut Node, handoff: &Handoff, expected: &Expected) -> Nod
         }
     }
     let before = super::state::encode(&node.state)?.len();
-    let own_id = node.device_id.clone();
-    let merged = merge(&mut node.state, handoff, &own_id, expected.accept_incoming)?;
+    let merged = merge(&mut node.state, handoff, expected.accept_incoming)?;
+    node.state.audit.append(format!("imported:{}:{}", handoff.sender_id, handoff.sequence).as_bytes());
+    // After the audit entry, because many handoffs without content would fill the space as well.
     let after = super::state::encode(&node.state)?.len();
     if after > before && after > MAX_STATE_BYTES - RESERVED_STATE_BYTES {
         return Err("this handoff would fill the space that is reserved for revocations; nothing was changed. \
@@ -233,7 +234,6 @@ A newer identity log can still be taken over with identity-import"
             .to_string());
     }
     node.local.handoffs.insert(handoff.sender_id.clone(), handoff.sequence);
-    node.state.audit.append(format!("imported:{}:{}", handoff.sender_id, handoff.sequence).as_bytes());
     node.save()?;
     let warning = obsolete.and_then(|key| node.delete_key(&key).err());
     Ok(serde_json::json!({
@@ -247,6 +247,7 @@ A newer identity log can still be taken over with identity-import"
         "tasks_added": merged.tasks,
         "grants_not_imported": handoff.state.grants.len(),
         "task_conflicts": merged.conflicts,
+        "records_refused": merged.refused,
         "policies_not_applied": merged.policies_kept,
         "key_store_warning": warning,
     }))
@@ -256,24 +257,44 @@ struct Merged {
     memories: usize,
     tasks: usize,
     conflicts: usize,
+    /// Records that were left out, with the reason.
+    refused: Vec<String>,
     policies_kept: Vec<String>,
 }
 
-/// A counter this high was not reached by counting. Refused from others, so that ours can go on.
-const MAX_FOREIGN_COUNTER: u64 = 1 << 53;
+/// No node writes or takes over a higher counter.
+const MAX_COUNTER: u64 = 1 << 53;
 
-fn merge(state: &mut SubstrateState, handoff: &Handoff, own_id: &str, accept_incoming: bool) -> NodeResult<Merged> {
+/// The next counter of `actor` for a memory, or None if somebody used it up.
+pub fn next_counter(versions: &[Version], actor: &str) -> Option<u64> {
+    let last = versions.iter().filter_map(|version| version.clock.0.get(actor).copied()).max().unwrap_or(0);
+    last.checked_add(1).filter(|next| *next <= MAX_COUNTER)
+}
+
+/// A counter for a deletion when there is no next one. Any value will do, because a deletion always
+/// wins, but two versions must not have the same clock.
+pub fn unused_counter() -> NodeResult<u64> {
+    let random = traceweave_crypto::random::bytes().map_err(text)?;
+    Ok(u64::from_le_bytes(random) % MAX_COUNTER + 1)
+}
+
+fn merge(state: &mut SubstrateState, handoff: &Handoff, accept_incoming: bool) -> NodeResult<Merged> {
     let from = &handoff.sender_id;
+    // One bad record must not keep out the others: the sender may be honest and have it from elsewhere.
+    let mut refused = Vec::new();
     for (memory_id, versions) in &handoff.state.memories {
-        if versions.iter().any(|version| version.clock.0.get(own_id).is_some_and(|counter| *counter > MAX_FOREIGN_COUNTER)) {
-            return Err(format!("merge {memory_id}: impossible counter for this device"));
+        let result = if versions.iter().any(|version| version.clock.0.values().any(|counter| *counter > MAX_COUNTER)) {
+            Err("impossible counter".to_string())
+        } else {
+            state.merge_memory_from_device(from, memory_id, versions).map(drop).map_err(|error| error.to_string())
+        };
+        if let Err(reason) = result {
+            refused.push(format!("memory {memory_id}: {reason}"));
         }
-        state
-            .merge_memory_from_device(from, memory_id, versions)
-            .map_err(|error| format!("merge {memory_id}: {error}"))?;
     }
     let mut merged = merge_tasks(state, &handoff.state, from, handoff.created_at, accept_incoming)?;
-    merged.memories = handoff.state.memories.len();
+    merged.memories = handoff.state.memories.len() - refused.len();
+    merged.refused.splice(0..0, refused);
     merged.policies_kept = merge_policies(&mut state.policies, &handoff.state.policies);
     Ok(merged)
 }
@@ -285,8 +306,13 @@ fn merge_tasks(
     created_at: i64,
     accept_incoming: bool,
 ) -> NodeResult<Merged> {
-    let mut merged = Merged { memories: 0, tasks: 0, conflicts: 0, policies_kept: Vec::new() };
+    let mut merged = Merged { memories: 0, tasks: 0, conflicts: 0, refused: Vec::new(), policies_kept: Vec::new() };
     for (task_id, checkpoint) in &incoming.tasks {
+        // Steps are found by position later, also after an effect has run.
+        if checkpoint.steps.iter().enumerate().any(|(position, step)| step.index as usize != position) {
+            merged.refused.push(format!("task {task_id}: its steps are not numbered in order"));
+            continue;
+        }
         if let Some(local) = state.tasks.get_mut(task_id).filter(|local| checkpoint.updated_at <= local.updated_at) {
             // Our copy stays, but what already happened outside is known from now on.
             if local.absorb_effects(checkpoint) {
@@ -376,11 +402,12 @@ pub fn merge_unsigned(state: &mut SubstrateState, incoming: &SubstrateState, fro
     for (memory_id, versions) in &incoming.memories {
         state.merge_memory(memory_id, versions).map_err(|error| format!("merge {memory_id}: {error}"))?;
     }
-    let tasks = merge_tasks(state, incoming, from, at, false)?.tasks;
+    let merged = merge_tasks(state, incoming, from, at, false)?;
     let left_out = merge_policies(&mut state.policies, &incoming.policies);
     Ok(serde_json::json!({
         "memories_merged": incoming.memories.len(),
-        "tasks_added": tasks,
+        "tasks_added": merged.tasks,
+        "records_refused": merged.refused,
         "policies_not_applied": left_out,
     }))
 }

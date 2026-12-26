@@ -21,9 +21,9 @@
     {
       "path": ".github/workflows/agent-os-android.yml",
       "algorithm": "signing-tool",
-      "role": "ban list",
+      "role": "build and ban list",
       "status": "external",
-      "reason": "Text of a check that forbids these packages.",
+      "reason": "Builds the pinned OpenSSL for the Edge channel tests; also the text of a check that forbids packages.",
       "owner": "ci"
     },
     {
@@ -79,7 +79,7 @@
       "algorithm": "sha-256",
       "role": "content hash",
       "status": "approved",
-      "reason": "Audit receipt of a request the user authorised.",
+      "reason": "Ties the reviewed request to the stored draft; the audit trail gets only an HMAC of it.",
       "owner": "android"
     },
     {
@@ -398,6 +398,14 @@
       "role": "ids and session tokens",
       "status": "approved",
       "reason": "Operating system random source.",
+      "owner": "core"
+    },
+    {
+      "path": "agent_os/core/src/identity.rs",
+      "algorithm": "sha-256",
+      "role": "format check",
+      "status": "approved",
+      "reason": "Text of an error about the form of a value; nothing is computed here.",
       "owner": "core"
     },
     {
@@ -1746,12 +1754,28 @@
       "owner": "edge app"
     },
     {
+      "path": "android/src/com/inceptless/traceweave/edge/ApprovedPrivateAlignment.java",
+      "algorithm": "sha-256",
+      "role": "integrity",
+      "status": "approved",
+      "reason": "Compares a verifying key with the pinned hash; owner approvals are separate hybrid signatures.",
+      "owner": "edge"
+    },
+    {
       "path": "android/src/com/inceptless/traceweave/edge/BoundServiceFixture.java",
       "algorithm": "random-source",
       "role": "ids and file names",
       "status": "approved",
       "reason": "UUIDs from SecureRandom of the platform.",
       "owner": "edge app"
+    },
+    {
+      "path": "android/src/com/inceptless/traceweave/edge/ColdLineage.java",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Names a report by its content.",
+      "owner": "edge"
     },
     {
       "path": "android/src/com/inceptless/traceweave/edge/ColdTrajectory.java",
@@ -1770,12 +1794,28 @@
       "owner": "edge app"
     },
     {
+      "path": "android/src/com/inceptless/traceweave/edge/ComputationSessions.java",
+      "algorithm": "sha-256",
+      "role": "one-use ledger",
+      "status": "approved",
+      "reason": "Tag of a session that was used; it needs only to be unique.",
+      "owner": "edge"
+    },
+    {
       "path": "android/src/com/inceptless/traceweave/edge/EdgeService.java",
       "algorithm": "random-source",
       "role": "ids and file names",
       "status": "approved",
       "reason": "UUIDs from SecureRandom of the platform.",
       "owner": "edge app"
+    },
+    {
+      "path": "android/src/com/inceptless/traceweave/edge/HistoryForecast.java",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Names the source rows and the cache of a forecast.",
+      "owner": "edge"
     },
     {
       "path": "android/src/com/inceptless/traceweave/edge/MainActivity.java",
@@ -1802,6 +1842,22 @@
       "owner": "edge app"
     },
     {
+      "path": "android/src/com/inceptless/traceweave/edge/NativeCandidateStore.java",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "File name of a model candidate.",
+      "owner": "edge"
+    },
+    {
+      "path": "android/src/com/inceptless/traceweave/edge/NativeColdAudit.java",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Names the rows that a report was made from.",
+      "owner": "edge"
+    },
+    {
       "path": "android/src/com/inceptless/traceweave/edge/NativeDeliveryFixture.java",
       "algorithm": "random-source",
       "role": "ids and file names",
@@ -1816,6 +1872,14 @@
       "status": "approved",
       "reason": "UUIDs from SecureRandom of the platform.",
       "owner": "edge app"
+    },
+    {
+      "path": "android/src/com/inceptless/traceweave/edge/NativeModelRegistry.java",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Names models and calibrations by content.",
+      "owner": "edge"
     },
     {
       "path": "android/src/com/inceptless/traceweave/edge/NativeRegistryFixture.java",
@@ -1834,12 +1898,36 @@
       "owner": "edge app"
     },
     {
+      "path": "android/src/com/inceptless/traceweave/edge/NativeWarmAudit.java",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Names the rows that a report was made from.",
+      "owner": "edge"
+    },
+    {
+      "path": "android/src/com/inceptless/traceweave/edge/NativeWeeklyAudit.java",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Names the rows that a report was made from.",
+      "owner": "edge"
+    },
+    {
       "path": "android/src/com/inceptless/traceweave/edge/NativeWeeklyAuditFixture.java",
       "algorithm": "random-source",
       "role": "ids and file names",
       "status": "approved",
       "reason": "UUIDs from SecureRandom of the platform.",
       "owner": "edge app"
+    },
+    {
+      "path": "android/src/com/inceptless/traceweave/edge/PrivateParticipant.java",
+      "algorithm": "sha-256",
+      "role": "integrity",
+      "status": "approved",
+      "reason": "Compares the circuit file with its pinned hash.",
+      "owner": "edge"
     },
     {
       "path": "android/src/com/inceptless/traceweave/edge/PrivateParticipantFixture.java",
@@ -2174,9 +2262,9 @@
     {
       "path": "scripts/build_native_android.py",
       "algorithm": "rsa",
-      "role": "throwaway APK key",
+      "role": "local development APK key",
       "status": "external",
-      "reason": "Test keys made for one run, or sample tool output.",
+      "reason": "Kept between builds so that installed development builds can be updated. The platform accepts RSA and ECDSA only.",
       "owner": "release"
     },
     {
@@ -2747,7 +2835,7 @@
       "algorithm": "chacha20",
       "role": "random numbers",
       "status": "approved",
-      "reason": "Through uuid, rusqlite or test tools; no protocol uses it directly.",
+      "reason": "Through rand: random numbers of the script engine (boa) in core, test tools in portable. No protocol uses it.",
       "owner": "core"
     },
     {

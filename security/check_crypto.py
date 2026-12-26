@@ -43,7 +43,7 @@ PATTERNS = {
         r"/(?:ECB|CBC|CTR|CFB\d*|OFB\d*)/|modes\.(?:ECB|CBC|CTR|CFB8?|OFB)\b|\bMODE_(?:ECB|CBC|CTR|CFB|OFB)\b"
         r"|\baes[-_]?(?:128|192|256)[-_]?(?:ecb|cbc|ctr|cfb\d*|ofb)\b|\bcipher\.getInstance\(\s*\"\w+\"|\bfernet\b", I),
     # Hashes and codes.
-    "sha-256": re.compile(r"\bsha-?256(?:sum)?\b|sha256(?=[_A-Z(])|Sha256|SHA256", 0),
+    "sha-256": re.compile(r"(?i:\bsha-?256(?:sum)?\b)|sha256(?=[_A-Z(])|Sha256|SHA256", 0),
     "sha-384": re.compile(r"sha-?384", I),
     "sha-512": re.compile(r"sha-?512", I),
     "sha-3": re.compile(r"\bsha-?3(?:[_-](?:256|384|512))?\b|\bshake(?:128|256)|\bkeccak", I),

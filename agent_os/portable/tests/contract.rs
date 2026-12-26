@@ -152,6 +152,11 @@ fn knowledge_about_effects_is_never_lost_in_a_merge() {
         let mut later = doubtful.clone();
         later.effects.get_mut("op-1").unwrap().last_attempt_at = 15;
         assert_eq!(merged(&failed, &later), (true, doubt.clone()));
+        // Also if we have tried more often since: that attempt may have been made elsewhere.
+        let mut retried = failed.clone();
+        retried.begin_effect("op-1", "calendar", "write", 18).unwrap();
+        retried.finish_effect("op-1", EffectOutcome::Failed, 19).unwrap();
+        assert_eq!(merged(&retried, &later), (true, doubt.clone()));
     }
 }
 
