@@ -2,17 +2,15 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 from pathlib import Path
-import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
 
+from scripts import owner_approval_fixture as approvals
+
 
 class TestApprovedPrivateAlignment(unittest.TestCase):
     def test_signatures_and_key_pin_gate_private_input_release(self):
-        if not shutil.which('javac') or not shutil.which('java'):
-            self.skipTest('Java compiler/runtime unavailable')
         root = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as directory:
             script = Path(directory, 'child.py')
@@ -21,7 +19,7 @@ class TestApprovedPrivateAlignment(unittest.TestCase):
             harness.write_text('''package com.inceptless.traceweave.edge;
 import java.io.File;
 import java.nio.file.Files;
-import java.security.*;
+import java.security.MessageDigest;
 public final class ApprovedTest {
     static String hash(byte[] bytes) throws Exception {
         StringBuilder value = new StringBuilder();
@@ -36,21 +34,19 @@ public final class ApprovedTest {
         Files.write(new File(root, "verifying_key.bin").toPath(), key);
         Files.write(new File(root, "public_inputs.bin").toPath(), inputs);
         Files.write(new File(root, "proof.bin").toPath(), proof);
-        KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
-        generator.initialize(new java.security.spec.ECGenParameterSpec("secp256r1"));
-        PublicKey[] owners = new PublicKey[2]; byte[][] signatures = new byte[2][];
-        for (int owner = 0; owner < 2; owner++) {
-            KeyPair pair = generator.generateKeyPair(); owners[owner] = pair.getPublic();
-            Signature signer = Signature.getInstance("SHA256withECDSA"); signer.initSign(pair.getPrivate());
-            signer.update("traceform.gw.owner-approval.v1\\0".getBytes("UTF-8")); signer.update((byte)owner);
-            signer.update(pin.getBytes("UTF-8")); signer.update(inputs); signer.update(proof);
-            signatures[owner] = signer.sign();
-            Files.write(new File(root, "owner" + owner + ".sig").toPath(), signatures[owner]);
-        }
+        String[] signer = {args[3], args[4], args[5]};
+        byte[][] owners = OwnerAuthentication.readOwners(root, "owner"), signatures = new byte[2][];
+        OwnerSigner.approve(signer, root, "proof", pin, inputs, proof);
+        for (int owner = 0; owner < 2; owner++)
+            signatures[owner] = Files.readAllBytes(new File(root, "owner" + owner + ".sig").toPath());
         String[] command = new String[]{args[0], args[1], "1", "unused", marker.getAbsolutePath(), "", "", "",
             new String(new char[64]).replace('\\0', '0')};
-        for (int test = 0; test < 3; test++) {
+        byte[] computeApproval = OwnerSigner.sign(signer, 0, 0, "compute", pin, inputs, proof);
+        for (int test = 0; test < 6; test++) {
             if (test == 0) Files.write(new File(root, "owner0.sig").toPath(), signatures[1]);
+            if (test == 3) Files.write(new File(root, "owner0.sig").toPath(), computeApproval);
+            if (test == 4) Files.write(new File(root, "owner0.sig").toPath(), new byte[OwnerAuthentication.MAX_SIGNATURE_BYTES + 1]);
+            if (test == 5) Files.write(new File(root, "public_inputs.bin").toPath(), new byte[]{1});
             if (test == 1) Files.write(new File(root, "verifying_key.bin").toPath(), new byte[]{8});
             if (test == 2) Files.write(new File(root, "proof.bin").toPath(), new byte[191]);
             boolean rejected = false;
@@ -60,6 +56,7 @@ public final class ApprovedTest {
             Files.write(new File(root, "owner0.sig").toPath(), signatures[0]);
             Files.write(new File(root, "verifying_key.bin").toPath(), key);
             Files.write(new File(root, "proof.bin").toPath(), proof);
+            Files.write(new File(root, "public_inputs.bin").toPath(), inputs);
         }
         String output = ApprovedPrivateAlignment.run(command, circuit, root, hash(new byte[]{3}), root, pin, owners, "101");
         if (!marker.exists() || output.length() != 849) throw new AssertionError("approved execution failed");
@@ -83,9 +80,8 @@ public final class ApprovedTest {
     }
 }''')
             sources = ['PrivateAlignmentOutput', 'PrivateParticipant', 'OwnerAuthentication', 'ApprovedPrivateAlignment']
-            subprocess.run(['javac', '--release', '8', '-d', directory,
-                *(str(root / f'android/src/com/inceptless/traceweave/edge/{name}.java') for name in sources), str(harness)],
-                check=True, capture_output=True)
-            result = subprocess.run(['java', '-cp', directory, 'com.inceptless.traceweave.edge.ApprovedTest',
-                sys.executable, str(script), directory], capture_output=True, timeout=15)
+            approvals.compile_java(directory, [
+                *(root / f'android/src/com/inceptless/traceweave/edge/{name}.java' for name in sources), harness])
+            result = approvals.java(directory, 'com.inceptless.traceweave.edge.ApprovedTest',
+                                    sys.executable, script, directory, *approvals.owners(directory))
             self.assertEqual(result.returncode, 0, result.stderr.decode())

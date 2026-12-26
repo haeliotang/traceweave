@@ -18,7 +18,7 @@ final class SyntheticPrivateLifecycle {
         StringBuilder session = new StringBuilder();
         for (int index = 0; index < 32; index++) session.append(String.format("%02x", inputs[index < 31 ? 32 + index : 64] & 255));
         File circuit = new File(root, "circuit.txt");
-        String[] command = {new File(context.getApplicationInfo().nativeLibraryDir, "libtraceform_private_participant.so").getAbsolutePath(),
+        String[] command = {new File(context.getApplicationInfo().nativeLibraryDir, "libtraceweave_private_participant.so").getAbsolutePath(),
             "1", "24886", circuit.getAbsolutePath(), new File(root, "1.pem").getAbsolutePath(),
             new File(root, "1.key").getAbsolutePath(), new File(root, "2.pem").getAbsolutePath(),
             new String(OwnerAuthentication.readBounded(new File(root, "2.pin"), 64), "US-ASCII"), session.toString()};
@@ -48,7 +48,7 @@ final class SyntheticPrivateLifecycle {
                         try {
                             if (android.system.Os.stat(process.getAbsolutePath()).st_uid != android.os.Process.myUid()) continue;
                             String args = new String(Files.readAllBytes(new File(process, "cmdline").toPath()), "UTF-8");
-                            if (args.contains("libtraceform_private_participant.so") && args.contains("24886")
+                            if (args.contains("libtraceweave_private_participant.so") && args.contains("24886")
                                     && args.contains("private-circuit-")) child = Integer.parseInt(process.getName());
                         } catch (java.io.IOException | android.system.ErrnoException unavailable) { }
                     }

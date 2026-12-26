@@ -15,6 +15,7 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.verify_guarded_private_sdk_usb import prepare_case, wait_terminal
+from scripts.owner_approval_fixture import sign
 from scripts.preflight_private_computation_fixture import APPROVED_CIRCUIT, approval_bits
 
 PACKAGE = 'com.inceptless.traceweave.edge.synthetic'
@@ -35,7 +36,6 @@ def main():
     parser.add_argument('--adb', type=Path, required=True)
     parser.add_argument('--serial', required=True)
     parser.add_argument('--runtime', type=Path, required=True)
-    parser.add_argument('--openssl', type=Path, required=True)
     parser.add_argument('--pressure-executable', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--resume-prepared', action='store_true', help='Continue an existing prepared cached-priority attempt')
@@ -69,12 +69,8 @@ def main():
         case = prepare_case('different_scale', index, report['run_tag'])
         upload('own.bits', case['own'].encode()); upload('bindings.bin', case['bindings'])
         for owner in range(2):
-            material = base / 'lmk-approval-message.bin'
-            material.write_bytes(b'traceform.gw.compute-approval.v2\0' + bytes([owner])
-                                 + APPROVED_CIRCUIT.encode() + case['bindings'])
-            signature = subprocess.run([str(args.openssl), 'dgst', '-sha256', '-sign',
-                str(identities / f'owner{owner}.key'), str(material)], check=True, capture_output=True).stdout
-            upload(f'owner{owner}.sig', signature)
+            upload(f'owner{owner}.sig', sign(identities / f'owner{owner}.key', owner, 'compute',
+                                             APPROVED_CIRCUIT, case['bindings']))
         return case
 
     def receipt(path, nonce, timeout=35):
@@ -166,7 +162,7 @@ def main():
     shell(['chmod', '755', '/data/local/tmp/traceform_lmk_pressure'])
     if not args.resume_prepared:
         shell(['run-as', PACKAGE, 'mkdir', '-p', ROOT])
-        for name in ('1.pem', '1.key', '2.pem', '2.pin', 'owner0.der', 'owner1.der'):
+        for name in ('1.pem', '1.key', '2.pem', '2.pin', 'owner0.pub', 'owner1.pub'):
             upload(name, (identities / name).read_bytes())
         upload('circuit.txt', circuit.read_bytes()); prepare(0)
         nonce = str(uuid.uuid4())

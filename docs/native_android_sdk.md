@@ -5,6 +5,12 @@ contains an ARM64 C++ library, an Android foreground service, private SQLite
 storage and a start/stop activity. It is development-signed and debuggable; it is
 not a consumer release or a validated medical product.
 
+The databases, model snapshots and receipts of this app are plain files in its private directory.
+They rely on Android's file-based encryption and the app sandbox only: there is no encryption by
+the app itself. Root access to an unlocked phone, or a debug build with `run-as`, can read them.
+Backup is off (`allowBackup="false"`). Android file encryption is symmetric, so a quantum computer
+does not change this. The app is a prototype and must not hold data that needs more protection.
+
 `NativeCore` provides robust scaling, kinetic quantization and Monte Carlo
 occupancy from caller-supplied time-conditioned CDF tables. `ModelEngine` loads
 the model/normalizer asset pair. The generated `traceweave-sdk.jar` requires the
@@ -1473,7 +1479,13 @@ Development builds in separate output directories can reuse an existing signing
 identity with `build_native_android.py --keystore /absolute/path/to/development.keystore`.
 A supplied key must already exist; an absent key fails before native compilation
 rather than generating a replacement identity. With no option, the existing
-per-output-directory development-key behavior remains. Verify the signed APK
+per-output-directory development-key behavior remains. A generated key gets a random password,
+stored next to it in `development.password` (mode 0600, ignored by Git). For a key made elsewhere,
+put its password in an environment variable and pass the variable's name with `--password-env`
+(and its alias with `--key-alias`); a password is never accepted on the command line.
+Older builds used a password that is printed in the public repository history. Treat such a key as
+disclosed if the file ever left this computer: change its password, or make a new key and
+reinstall. Verify the signed APK
 certificate against the installed package before upgrading; never uninstall the
 primary app to work around a certificate mismatch. This is local development
 signing and does not establish release-key management or final deployment.

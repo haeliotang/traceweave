@@ -6,7 +6,6 @@ package com.inceptless.traceweave.edge;
 import android.app.ActivityManager;
 import android.content.Context;
 import java.io.File;
-import java.security.PublicKey;
 
 public final class UniformPrivateAlignment {
     private static final String CIRCUIT_DIGEST = "fbeaf35131dc63a556067e132f0fb1015fcce5abdd2b3fd2ec47b0474f5dfa03";
@@ -25,7 +24,7 @@ public final class UniformPrivateAlignment {
     // Owners approve circuit/session/model bindings, without knowing the result score.
     // A reservation persists even if launching or computation subsequently fails.
     public static String computeApproved(Context context, String[] command, File circuit, File request,
-                                         PublicKey[] trustedOwners, String privateBits) throws Exception {
+                                         byte[][] trustedOwners, String privateBits) throws Exception {
         try (AlignmentQueryLease lease = AlignmentQueryLease.acquire(context.getFilesDir())) {
             recoverInterruptedSnapshots(context.getCacheDir(), context.getFilesDir(), lease);
             byte[] bindings = OwnerAuthentication.verifyComputation(request, APPROVED_CIRCUIT_DIGEST, trustedOwners);

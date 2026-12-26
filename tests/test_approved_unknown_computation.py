@@ -2,17 +2,15 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 from pathlib import Path
-import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
 
+from scripts import owner_approval_fixture as approvals
+
 
 class TestApprovedUnknownComputation(unittest.TestCase):
     def test_approval_reservation_launch_and_unknown_output_order(self):
-        if not shutil.which('javac') or not shutil.which('java'):
-            self.skipTest('Java compiler/runtime unavailable')
         root = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)
@@ -32,9 +30,9 @@ print('PUBLIC_OUTPUT='+'1'+format(score,'080b')[::-1]+'0'*768)
             harness.write_text('''package com.inceptless.traceweave.edge;
 import java.io.File;
 import java.nio.file.Files;
-import java.security.*;
+import java.security.MessageDigest;
 public final class ApprovedUnknownTest {
-    static String run(File root,File circuit,String[] command,String hash,PublicKey[] owners,Runnable resources) throws Exception {
+    static String run(File root,File circuit,String[] command,String hash,byte[][] owners,Runnable resources) throws Exception {
         try (AlignmentQueryLease lease=AlignmentQueryLease.acquire(root)) {
             byte[] approved=OwnerAuthentication.verifyComputation(root,hash,owners);
             byte[] session=java.util.Arrays.copyOfRange(approved,0,32);session[31]=approved[32];
@@ -48,20 +46,14 @@ public final class ApprovedUnknownTest {
         byte[] circuitBytes={1,2,3};Files.write(circuit.toPath(),circuitBytes);
         StringBuilder pin=new StringBuilder();
         for(byte b:MessageDigest.getInstance("SHA-256").digest(circuitBytes)) pin.append(String.format("%02x",b&255));
-        KeyPairGenerator generator=KeyPairGenerator.getInstance("EC");generator.initialize(256);
-        KeyPair[] keys={generator.generateKeyPair(),generator.generateKeyPair()};
-        PublicKey[] owners={keys[0].getPublic(),keys[1].getPublic()};
+        String[] signer={args[3],args[4],args[5]};
+        byte[][] owners=OwnerAuthentication.readOwners(root,"owner");
         byte[] bindings=new byte[192];Files.write(new File(root,"bindings.bin").toPath(),bindings);
-        for(int owner=0;owner<2;owner++) {
-            Signature signer=Signature.getInstance("SHA256withECDSA");signer.initSign(keys[owner].getPrivate());
-            signer.update("traceform.gw.compute-approval.v2\\0".getBytes("UTF-8"));signer.update((byte)owner);
-            signer.update(pin.toString().getBytes("US-ASCII"));signer.update(bindings);
-            Files.write(new File(root,"owner"+owner+".sig").toPath(),signer.sign());
-        }
+        OwnerSigner.approve(signer,root,"compute",pin.toString(),bindings);
         String[] command={args[1],args[2],"valid","unused",ledger.getAbsolutePath(),"","","",
             new String(new char[64]).replace('\\0','0')};
         boolean rejected=false;
-        try { run(root,circuit,command,pin.toString(),new PublicKey[]{owners[1],owners[0]},() -> {}); }
+        try { run(root,circuit,command,pin.toString(),new byte[][]{owners[1],owners[0]},() -> {}); }
         catch(SecurityException expected) { rejected=true; }
         if(!rejected || ledger.exists()) throw new AssertionError("bad approval consumed session");
         Files.write(circuit.toPath(),new byte[]{9});rejected=false;
@@ -81,12 +73,7 @@ public final class ApprovedUnknownTest {
         if(!rejected || !new String(Files.readAllBytes(new File(args[2]+".count").toPath()),"US-ASCII").equals("1"))
             throw new AssertionError("replay launched participant");
         bindings[0]=1;Files.write(new File(root,"bindings.bin").toPath(),bindings);
-        for(int owner=0;owner<2;owner++) {
-            Signature signer=Signature.getInstance("SHA256withECDSA");signer.initSign(keys[owner].getPrivate());
-            signer.update("traceform.gw.compute-approval.v2\\0".getBytes("UTF-8"));signer.update((byte)owner);
-            signer.update(pin.toString().getBytes("US-ASCII"));signer.update(bindings);
-            Files.write(new File(root,"owner"+owner+".sig").toPath(),signer.sign());
-        }
+        OwnerSigner.approve(signer,root,"compute",pin.toString(),bindings);
         command[8]="01"+command[8].substring(2);command[2]="fail";rejected=false;
         try { run(root,circuit,command,pin.toString(),owners,() -> {}); }
         catch(SecurityException expected) { rejected=expected.getMessage().equals("private computation rejected"); }
@@ -100,9 +87,8 @@ public final class ApprovedUnknownTest {
     }
 }''')
             names = ['OwnerAuthentication', 'PrivateAlignmentOutput', 'PrivateParticipant', 'AlignmentQueryLease', 'ComputationSessions']
-            result = subprocess.run(['javac', '--release', '8', '-d', directory,
-                *[str(root / 'android/src/com/inceptless/traceweave/edge' / (name + '.java')) for name in names], str(harness)], capture_output=True)
-            self.assertEqual(result.returncode, 0, result.stderr.decode())
-            result = subprocess.run(['java', '-cp', directory, 'com.inceptless.traceweave.edge.ApprovedUnknownTest', directory,
-                                     sys.executable, str(script)], capture_output=True, timeout=15)
+            approvals.compile_java(directory, [
+                *(root / f'android/src/com/inceptless/traceweave/edge/{name}.java' for name in names), harness])
+            result = approvals.java(directory, 'com.inceptless.traceweave.edge.ApprovedUnknownTest', directory,
+                                    sys.executable, script, *approvals.owners(directory))
             self.assertEqual(result.returncode, 0, result.stderr.decode())

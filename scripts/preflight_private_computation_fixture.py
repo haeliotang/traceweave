@@ -4,7 +4,7 @@
 
 """Check isolated synthetic unknown-score fixtures before USB dispatch.
 
-Fixture DER keys are test identities, not production owner enrollment. This
+Fixture owner keys are test identities, not production owner enrollment. This
 check does not compute the objective, reserve a session or contact a device.
 """
 import argparse
@@ -15,6 +15,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts import owner_approval_fixture as approvals
 from native.private_alignment_probe.verify_uniform_permutation import packed_uniform_message
 
 
@@ -59,27 +60,24 @@ def verify_fixture(directory, circuit):
     if digest.hexdigest() != APPROVED_CIRCUIT:
         raise ValueError('approved circuit digest mismatch')
     bindings = (directory / 'bindings.bin').read_bytes()
-    approvals = verify_private_inputs((directory / 'own.bits').read_text(),
-                                     (directory / 'peer.bits').read_text(), bindings)
+    approved = verify_private_inputs((directory / 'own.bits').read_text(),
+                                    (directory / 'peer.bits').read_text(), bindings)
     root = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory() as temporary:
         harness = Path(temporary, 'FixtureApproval.java')
         harness.write_text('''package com.inceptless.traceweave.edge;
-import java.io.File;import java.security.*;import java.security.spec.X509EncodedKeySpec;
+import java.io.File;
 public final class FixtureApproval {
     public static void main(String[] args) throws Exception {
-        File root = new File(args[0]);PublicKey[] owners = new PublicKey[2];
-        for (int owner=0;owner<2;owner++) owners[owner] = KeyFactory.getInstance("EC").generatePublic(
-            new X509EncodedKeySpec(OwnerAuthentication.readBounded(new File(root,"owner"+owner+".der"),256)));
-        OwnerAuthentication.verifyComputation(root,args[1],owners);
+        File root = new File(args[0]);
+        OwnerAuthentication.verifyComputation(root,args[1],OwnerAuthentication.readOwners(root,"owner"));
     }
 }''')
-        subprocess.run(['javac', '--release', '8', '-d', temporary,
-                        str(root / 'android/src/com/inceptless/traceweave/edge/OwnerAuthentication.java'), str(harness)],
-                       check=True, capture_output=True, timeout=30)
-        subprocess.run(['java', '-cp', temporary, 'com.inceptless.traceweave.edge.FixtureApproval',
-                        str(directory.resolve()), APPROVED_CIRCUIT], check=True, capture_output=True, timeout=10)
-    return approvals
+        approvals.compile_java(temporary, [
+            root / 'android/src/com/inceptless/traceweave/edge/OwnerAuthentication.java', harness])
+        approvals.java(temporary, 'com.inceptless.traceweave.edge.FixtureApproval',
+                       directory.resolve(), APPROVED_CIRCUIT).check_returncode()
+    return approved
 
 
 def main():

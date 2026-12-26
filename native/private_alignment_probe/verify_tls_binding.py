@@ -8,16 +8,62 @@ import hashlib
 import json
 from pathlib import Path
 import ssl
-import socket
 import subprocess
 import tempfile
 import time
+
+# Frame layout: magic and version (8 bytes), role (1), channel (4), session (32), circuit (32).
+FRAME_CASES = [('wrong_role', 8, 1), ('wrong_channel', 12, 1), ('legacy_version_1', 7, 1),
+               ('legacy_version_2', 7, 2), ('unknown_version', 7, 4)]
+
+
+def altered_frame(openssl, command, identities, port, offset, value):
+    """Run party 1 against an authenticated party 2 that changes one byte of its frame.
+
+    The peer is the openssl program: Python's own ssl module can be linked to a release without
+    the hybrid group and ML-DSA.
+    """
+    child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    peer = None
+    try:
+        child.stdin.write(b'0000\n'); child.stdin.close(); child.stdin = None
+        deadline = time.monotonic() + 5
+        while True:
+            peer = subprocess.Popen([str(openssl), 's_client', '-quiet', '-tls1_3', '-groups', 'X25519MLKEM768',
+                '-connect', f'127.0.0.1:{port}', '-CAfile', str(identities / '1.pem'), '-verify_return_error',
+                '-cert', str(identities / '2.pem'), '-key', str(identities / '2.key')], bufsize=0,
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            ready = peer.stdout.read(1)
+            if ready or child.poll() is not None or time.monotonic() >= deadline:
+                break
+            peer.communicate()
+            time.sleep(.05)
+        if ready != b'\1':
+            raise ValueError('authenticated peer was not accepted')
+        peer.stdin.write(b'\1')
+        frame = bytearray()
+        while len(frame) < 77:
+            part = peer.stdout.read(77 - len(frame))
+            if not part:
+                raise ValueError('missing protocol frame')
+            frame.extend(part)
+        frame[8] = 2
+        frame[offset] = value
+        peer.stdin.write(frame)
+        stdout, stderr = child.communicate(timeout=15)
+        return child.returncode, stdout, stderr
+    finally:
+        for process in (child, peer):
+            if process is not None and process.poll() is None:
+                process.kill()
+                process.communicate()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('binary', 'identities', 'circuit', 'output'):
         parser.add_argument('--' + name, type=Path, required=True)
+    parser.add_argument('--openssl', type=Path, default='openssl', help='OpenSSL 3.5 or newer')
     args = parser.parse_args()
     receipts = []
     with tempfile.TemporaryDirectory(prefix='traceform-tls-binding-') as directory:
@@ -59,45 +105,14 @@ def main():
                         child.communicate()
         # A correctly authenticated synthetic peer deliberately sends wrong
         # protocol metadata. TLS identity alone must not accept these frames.
-        for case, offset, value in [('wrong_role', 8, 1), ('wrong_channel', 12, 1),
-                                    ('legacy_version', 7, 1), ('unknown_version', 7, 3)]:
+        for case, offset, value in FRAME_CASES:
             root = args.identities
             pin = hashlib.sha256(ssl.PEM_cert_to_DER_cert((root / '2.pem').read_text())).hexdigest()
-            child = subprocess.Popen([str(args.binary), '1', '23793', str(args.circuit),
-                str(root / '1.pem'), str(root / '1.key'), str(root / '2.pem'), pin, '11' * 32],
-                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            try:
-                child.stdin.write(b'0000\n'); child.stdin.close(); child.stdin = None
-                context = ssl.create_default_context(cafile=str(root / '1.pem'))
-                context.check_hostname = False
-                context.minimum_version = context.maximum_version = ssl.TLSVersion.TLSv1_3
-                context.load_cert_chain(str(root / '2.pem'), str(root / '2.key'))
-                deadline = time.monotonic() + 3
-                while True:
-                    try:
-                        raw = socket.create_connection(('127.0.0.1', 23793), timeout=3)
-                        break
-                    except ConnectionRefusedError:
-                        if time.monotonic() >= deadline: raise
-                        time.sleep(.01)
-                with context.wrap_socket(raw, server_hostname=None) as peer:
-                    assert peer.recv(1) == b'\1'
-                    peer.sendall(b'\1')
-                    frame = bytearray()
-                    while len(frame) < 77:
-                        part = peer.recv(77 - len(frame))
-                        if not part: raise ValueError('missing protocol frame')
-                        frame.extend(part)
-                    frame[8] = 2
-                    frame[offset] = value
-                    peer.sendall(frame)
-                stdout, stderr = child.communicate(timeout=15)
-                assert child.returncode != 0 and b'PUBLIC_OUTPUT=' not in stdout
-                assert b'protocol channel binding rejected' in stderr
-                receipts.append({'case': case, 'passed': True, 'authenticated_peer_metadata_rejected': True})
-            finally:
-                if child.poll() is None:
-                    child.kill(); child.communicate()
+            code, stdout, stderr = altered_frame(args.openssl, [str(args.binary), '1', '23793', str(args.circuit),
+                str(root / '1.pem'), str(root / '1.key'), str(root / '2.pem'), pin, '11' * 32], root, 23793, offset, value)
+            assert code != 0 and b'PUBLIC_OUTPUT=' not in stdout
+            assert b'protocol channel binding rejected' in stderr
+            receipts.append({'case': case, 'passed': True, 'authenticated_peer_metadata_rejected': True})
     args.output.write_text(json.dumps({'passed': True, 'cases': receipts,
         'binary_sha256': hashlib.sha256(args.binary.read_bytes()).hexdigest(),
         'scope': 'synthetic_loopback_tls_session_and_circuit_binding_not_replay_policy'}, indent=2) + '\n')

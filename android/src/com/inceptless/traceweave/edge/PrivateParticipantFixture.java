@@ -23,9 +23,7 @@ final class PrivateParticipantFixture {
         for (int value = 0; value < 32; value++) sessionBytes.append(String.format("%02x", inputs[value < 31 ? 32 + value : 64] & 255));
         String session = sessionBytes.toString();
         String keyPin = approved ? new String(OwnerAuthentication.readBounded(new File(root, "key.pin"), 64), "US-ASCII") : null;
-        java.security.PublicKey[] owners = new java.security.PublicKey[2];
-        if (approved) for (int owner = 0; owner < 2; owner++) owners[owner] = java.security.KeyFactory.getInstance("EC").generatePublic(
-            new java.security.spec.X509EncodedKeySpec(OwnerAuthentication.readBounded(new File(root, "owner" + owner + ".der"), 256)));
+        byte[][] owners = approved ? OwnerAuthentication.readOwners(root, "owner") : null;
         String executable = new File(context.getApplicationInfo().nativeLibraryDir,
             "libtraceweave_private_participant.so").getAbsolutePath();
         ExecutorService workers = Executors.newFixedThreadPool(2);

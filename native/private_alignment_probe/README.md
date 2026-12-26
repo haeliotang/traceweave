@@ -278,13 +278,46 @@ production APK protocol integration or an adversarial security audit. The
 6.9 MB executable also does not satisfy the separate computation-core memory
 target; no private-protocol memory or latency bound is claimed here.
 
+### Post-quantum status and limits
+
+Use synthetic data only. These limits block any use with real models:
+
+- **Base oblivious transfer (not post-quantum).** The pinned EMP protocol starts from an
+  oblivious transfer based on elliptic-curve Diffie-Hellman. A peer that records its own session
+  and later has a quantum computer can attack it and learn the other owner's private input. TLS
+  does not help, because the peer is inside the channel. Only a different, reviewed MPC protocol
+  removes this limit; this repository does not patch the mathematics.
+- **Channel (post-quantum against recording).** An outside observer sees TLS 1.3 with
+  X25519MLKEM768 only. Both sides must hold ML-DSA-65 certificates. The adapter checks version,
+  group and key type again after the handshake and has no fallback.
+- **Identity (ML-DSA only).** The certificate has no classical second signature: this is not the
+  hybrid used elsewhere in Traceweave. The exact certificate pin is provisioned by the caller.
+
+`dependencies.json` records the pins. Both OpenSSL pins (host 3.6.2, Android 3.5.8) have the group
+and the signature; `tls_io.h` does not compile with an OpenSSL older than 3.5.
+`tests/test_private_tls_channel.py` runs the adapter with small socket stand-ins for EMP. The full
+participant has not been rebuilt with this adapter, on the host or for Android. **Every
+`private_tls_*` receipt named below describes the earlier channel with classical certificates and
+frame version 2 or 1, and is not evidence for the current one.**
+
+Make two short-lived synthetic identities with OpenSSL 3.5 or newer:
+
+```sh
+umask 077
+for role in 1 2; do
+  openssl req -x509 -newkey mldsa65 -nodes -days 2 -subj "/CN=synthetic-$role" \
+    -keyout "$role.key" -out "$role.pem"
+done
+```
+
 ### Experimental mutual TLS transport
 
 Compile `smoke.cpp` with `-DTRACEFORM_TLS_PROBE` to select `tls_io.h`. The
 arguments after role/port/circuit are local certificate, local private-key
 path, peer trust-certificate path and exact SHA256 fingerprint of the peer's
 DER certificate. It requires TLS 1.3, verifies the peer chain, requires a peer
-certificate on both sides and checks the provisioned exact fingerprint.
+certificate on both sides and checks the provisioned exact fingerprint. The
+limits above say which algorithms are accepted.
 Each auxiliary Fpre connection performs the same checks. This isolated process
 supports one participant identity, provisioned before auxiliary connections.
 

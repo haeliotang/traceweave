@@ -30,7 +30,7 @@ def main():
     sources = [root / 'native/private_alignment_probe/smoke.cpp', args.emp_tool_source / 'emp-tool/emp-tool.cpp']
     libraries = [args.openssl_build / 'libssl.a', args.openssl_build / 'libcrypto.a']
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    binary = args.output_dir / 'libtraceform_private_participant.so'
+    binary = args.output_dir / 'libtraceweave_private_participant.so'
     command = [str(compiler), '-std=c++11', '-O3', '-pthread', '-DTRACEFORM_TLS_PROBE',
                '-march=armv8-a+simd+crypto+crc', '-static-libstdc++', '-Wl,-z,max-page-size=16384',
                '-I' + str(include), '-I' + str(args.emp_ag2pc_source),

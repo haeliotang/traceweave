@@ -7,6 +7,8 @@ import subprocess
 import tempfile
 import unittest
 
+from scripts.owner_approval_fixture import JAVA_SOURCE
+
 
 class TestPrivateInterruptedSnapshotRecovery(unittest.TestCase):
     def test_lease_bound_cleanup_preserves_legacy_and_symlink_targets(self):
@@ -57,7 +59,7 @@ public final class RecoveryTest {
                      'UniformPrivateAlignment', 'OwnerAuthentication', 'ComputationSessions')
             compiled = subprocess.run(['javac', '--release', '8', '-d', directory,
                 *[str(root / 'android/src/com/inceptless/traceweave/edge' / (name + '.java')) for name in names],
-                str(manager), str(context), str(harness)], capture_output=True)
+                str(JAVA_SOURCE), str(manager), str(context), str(harness)], capture_output=True)
             self.assertEqual(compiled.returncode, 0, compiled.stderr.decode())
             result = subprocess.run(['java', '-cp', directory, 'com.inceptless.traceweave.edge.RecoveryTest', directory],
                                     capture_output=True, timeout=10)

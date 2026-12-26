@@ -6,23 +6,22 @@ package com.inceptless.traceweave.edge;
 import java.io.File;
 import java.nio.file.Files;
 import java.security.MessageDigest;
-import java.security.PublicKey;
 
 public final class ApprovedPrivateAlignment {
     public static String run(String[] command, File circuit, File privateCache, String trustedCircuitDigest,
-                             File publicPackage, String trustedKeyHash, PublicKey[] trustedOwners,
+                             File publicPackage, String trustedKeyHash, byte[][] trustedOwners,
                              String privateBits) throws Exception {
         return run(command, circuit, privateCache, trustedCircuitDigest, publicPackage, trustedKeyHash,
             trustedOwners, privateBits, null);
     }
 
     public static String run(String[] command, File circuit, File privateCache, String trustedCircuitDigest,
-                             File publicPackage, String trustedKeyHash, PublicKey[] trustedOwners,
+                             File publicPackage, String trustedKeyHash, byte[][] trustedOwners,
                              String privateBits, File usedSessions) throws Exception {
         File snapshot = Files.createTempDirectory(privateCache.toPath(), "approved-alignment-").toFile();
         try {
             for (String name : new String[]{"verifying_key.bin", "proof.bin", "public_inputs.bin", "owner0.sig", "owner1.sig"}) {
-                int maximum = name.equals("verifying_key.bin") ? 4096 : name.equals("proof.bin") ? 192 : name.equals("public_inputs.bin") ? 224 : 128;
+                int maximum = name.equals("verifying_key.bin") ? 4096 : name.equals("proof.bin") ? 192 : name.equals("public_inputs.bin") ? 224 : OwnerAuthentication.MAX_SIGNATURE_BYTES;
                 Files.write(new File(snapshot, name).toPath(), OwnerAuthentication.readBounded(new File(publicPackage, name), maximum));
             }
             byte[] key = OwnerAuthentication.readBounded(new File(snapshot, "verifying_key.bin"), 4096);

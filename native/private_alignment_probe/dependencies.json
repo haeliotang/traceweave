@@ -8,6 +8,8 @@
   "android_build_verified": true,
   "android_build_scope": "isolated_arm64_probe_not_production_apk_private_protocol",
   "android_openssl": {"tag": "openssl-3.5.8", "commit": "f4dc4d58b48d346a8270183f89acf826d459b0ca", "linkage": "static_temporary_build"},
+  "tls_channel": {"minimum_openssl_version": "3.5.0", "protocol": "TLSv1.3", "group": "X25519MLKEM768", "certificate_key": "ML-DSA-65", "frame_version": 3, "android_build_verified": false, "participant_build_verified": false, "verified_scope": "adapter_with_stub_sockets_on_host_openssl_only"},
+  "post_quantum_scope": "channel_only_base_oblivious_transfer_is_classical",
   "bounded_gw_relation_generator_implemented": true,
   "complete_private_alignment_implemented": false,
   "private_transport_descent_implemented": true,

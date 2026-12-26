@@ -46,7 +46,7 @@ Synthetic tests reject changed statements, proof points, invalid metrics and
 incorrect marginals. This proves feasibility and the stated objective, not
 global optimality or biological equivalence.
 
-The APK verifier checks two owner signatures over the proof, public statement
+The APK verifier checks two owner signatures (now revision 2, below) over the proof, public statement
 and pinned verification-key digest before verifying the proof. Its private,
 locked session ledger rejects replay across process restarts. Pixel 6a synthetic
 fixtures accepted a fresh signed session, rejected replay, and rejected a changed
@@ -65,6 +65,42 @@ unrelated private score computation cannot close this gap.
 
 The current local solver and witness validator require access to both inputs.
 No external cohort, raw observations or model transfer is enabled.
+
+## Owner approvals, revision 2 (current)
+
+This section replaces every earlier description of owner signatures in this document. The app
+verifies; owners sign outside it. Both messages use the hybrid suite 0x0101 of
+`security/CRYPTO-ARCHITECTURE.md` (ML-DSA-65 together with ECDSA P-256, both must verify) and keys
+of usage `Approval`. The crypto library adds the purpose string, suite and length framing:
+
+| Approval | Purpose string | Message |
+|---|---|---|
+| Proof | `traceweave/approval/proof/v2` | owner byte (0 or 1), verifying-key SHA-256 (64 lowercase hex ASCII), public inputs (224), proof (192) |
+| Computation | `traceweave/approval/compute/v3` | owner byte (0 or 1), circuit SHA-256 (64 lowercase hex ASCII), canonical bindings (192) |
+
+- An encoded owner key has exactly 2020 bytes: suite (2), usage (1), ML-DSA-65 key (1952),
+  uncompressed P-256 point (65). The app reads it from the trusted configuration of the caller.
+- A signature has at most 3383 bytes: suite (2), ML-DSA-65 signature (3309), DER ECDSA (up to 72).
+  A longer file is refused before it is parsed.
+- The two owner keys must differ in both component keys. Owner 0's signature is not valid for
+  owner 1.
+- Revision 1 signatures, unknown suites and keys of another usage are refused. There is no
+  conversion: the owners sign again with new keys.
+- If `libtraceweave_crypto_jni.so` cannot be loaded, every approval is refused.
+
+Not covered: the proof system and the oblivious transfer of the private computation are still
+classical (see the README files in `native/zk_alignment` and `native/private_alignment_probe`).
+Owner enrollment is not implemented. Revision 2 has been tested on the host only, with synthetic
+keys. **All receipts and device results named in this document were made with revision 1. They, and
+any earlier sign-off, do not cover revision 2.**
+
+# Deprecated history: revision 1 approvals
+
+The rest of this document records work done with ECDSA P-256 signatures (`SHA256withECDSA`). The
+formats are no longer accepted. The text is kept because the receipts refer to it. One
+correction: it gives the computation domain as `traceweave.gw.compute-approval.v2`, but the code of
+that time signed `traceform.gw.compute-approval.v2`. The descriptions of the reservation ledger,
+the approved circuit and the packed-v2 relation still apply.
 
 ## Unknown-objective computation approval primitives
 

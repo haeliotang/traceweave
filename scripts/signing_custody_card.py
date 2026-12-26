@@ -19,6 +19,9 @@ DEFAULT_SERVICES = (
     ("recovery key (human readable)", "com.inceptless.traceform.edge.archive.recovery"),
 )
 
+# Container name, and what the drill needs to read it.
+CONTAINERS = {"TFEDGE02": "", "TFEDGE01": "\n  --legacy-container \\"}
+
 CARD = """# Signing recovery card
 
 Keep this card **with the backup archive, off this machine**. It contains no secrets:
@@ -30,7 +33,7 @@ the passphrase stays wherever the holder decided to keep it.
 - SHA-256: `{archive_sha}` ({archive_bytes} bytes)
 - Written: {today}
 - Contents: the signing keystores for Traceweave Agent OS and the Edge app
-- Encrypted with: AES-256-GCM (`TFEDGE01` container), authenticated on every read
+- Container: `{container}`, authenticated on every read
 
 ## Where the passphrase is
 
@@ -52,7 +55,7 @@ The 32-byte archive key is held by the macOS login keychain:
 cd <repository checkout>
 python3 scripts/recover_signing_archive.py \\
   --archive "{archive_path}" \\
-  --keychain-account {keychain_account} \\
+  --keychain-account {keychain_account} \\{legacy_flag}
   --unsigned-apk agent_os/build/agent-os-unsigned.apk \\
   --expect "agent-os-rotation-20261025=9effee32f57b35c256529e97cd8db435813e84025d48601c00770b6adf95a6db" \\
   --expect "traceform=e4bd7ecd43aba24b7759519e054b89d937417c1dbc08def02b7e9fd11584cf0c" \\
@@ -81,9 +84,14 @@ deletes its temporary files.
 
 def card_text(archive, keychain_account, passphrase_location, today, services=DEFAULT_SERVICES):
     data = archive.read_bytes()
+    container = data[:8].decode("ascii", "replace")
+    if container not in CONTAINERS:
+        raise ValueError("not a signing archive: unknown container")
     service_rows = "\n".join(
         "| %s | `%s` | `%s` |" % (label, service, keychain_account) for label, service in services)
     return CARD.format(
+        container=container,
+        legacy_flag=CONTAINERS[container],
         archive_name=archive.name,
         archive_sha=hashlib.sha256(data).hexdigest(),
         archive_bytes=len(data),
@@ -108,7 +116,10 @@ def main():
     if not archive.is_file():
         raise SystemExit("archive not found: %s" % archive)
     today = subprocess.run(["date", "+%Y-%m-%d"], capture_output=True, text=True).stdout.strip()
-    text = card_text(archive, args.keychain_account, args.passphrase_location, today)
+    try:
+        text = card_text(archive, args.keychain_account, args.passphrase_location, today)
+    except ValueError as error:
+        raise SystemExit(str(error))
     output = pathlib.Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(text)

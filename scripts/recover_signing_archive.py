@@ -8,6 +8,10 @@ The drill is read-only against the archive and never prints key material: it
 authenticates the archive, extracts the keystores into a private temporary
 directory, signs a throwaway copy of an APK, verifies the signer certificate
 against the expected fingerprint, and removes everything afterwards.
+
+The drill passes only if every --expect alias was recovered and signed, and every
+keystore in the archive could be opened. Passwords reach the JDK and SDK tools
+through the environment, never through arguments.
 """
 import argparse
 import hashlib
@@ -15,6 +19,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -22,7 +27,11 @@ import tarfile
 import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "agent_os/scripts"))
 import edge_encrypted_archive as eea
+from verify_release_android import parse_signers
+
+PASSWORD_ENV = "TRACEWEAVE_DRILL_STORE_PASSWORD"
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -60,14 +69,20 @@ def read_archive_key(service, account):
     return bytes.fromhex(secret)
 
 
-def read_plaintext(archive_path, key, limit_bytes=64 * 1024 * 1024):
+def tool_environment(**extra):
+    """The smallest environment the JDK and SDK tools need."""
+    names = ("PATH", "HOME", "JAVA_HOME", "ANDROID_HOME", "ANDROID_SDK_ROOT", "TMPDIR", "LANG")
+    return {**{name: os.environ[name] for name in names if name in os.environ}, **extra}
+
+
+def read_plaintext(archive_path, key, limit_bytes=64 * 1024 * 1024, legacy=False):
     """Authenticate the archive and return the whole plaintext (small backups only)."""
     with open(archive_path, "rb") as source:
-        length, digest = eea.verify_archive(io.BytesIO(source.read()), key)
+        length, digest = eea.verify_archive(source, key, eea.SIGNING_KEYS, legacy)
     if length > limit_bytes:
         raise SystemExit("plaintext is %d bytes; this drill only handles small archives" % length)
     with open(archive_path, "rb") as source:
-        plaintext = io.BufferedReader(eea.VerifiedPlaintext(source, key))
+        plaintext = io.BufferedReader(eea.VerifiedPlaintext(source, key, eea.SIGNING_KEYS, legacy))
         data = plaintext.read()
     if len(data) != length:
         raise SystemExit("archive length changed while reading")
@@ -96,9 +111,9 @@ def describe_payload(data):
     return report
 
 
-def extract(archive_path, key, destination):
+def extract(archive_path, key, destination, legacy=False):
     """Authenticate the archive and unpack keystores it carries, whatever the container is."""
-    data, digest = read_plaintext(archive_path, key)
+    data, digest = read_plaintext(archive_path, key, legacy=legacy)
     written = []
 
     # Case 1: tar with databases/files/shared_prefs (the data backup layout).
@@ -170,8 +185,8 @@ def extract(archive_path, key, destination):
 def certificate_digest(keystore, alias, storepass):
     result = subprocess.run(
         [tool("keytool"), "-list", "-v", "-keystore", str(keystore), "-alias", alias,
-         "-storepass", storepass],
-        capture_output=True, text=True)
+         "-storepass:env", PASSWORD_ENV],
+        capture_output=True, text=True, env=tool_environment(**{PASSWORD_ENV: storepass}))
     if result.returncode != 0:
         return None, result.stderr.strip().splitlines()[-1] if result.stderr else "keytool failed"
     for line in result.stdout.splitlines():
@@ -186,19 +201,59 @@ def sign_and_verify(keystore, alias, storepass, unsigned_apk, workdir):
     shutil.copyfile(unsigned_apk, signed)
     result = subprocess.run(
         [tool("apksigner"), "sign", "--ks", str(keystore), "--ks-key-alias", alias,
-         "--ks-pass", "pass:" + storepass, "--out", str(signed), str(unsigned_apk)],
-        capture_output=True, text=True)
+         "--ks-pass", "env:" + PASSWORD_ENV, "--out", str(signed), str(unsigned_apk)],
+        capture_output=True, text=True, env=tool_environment(**{PASSWORD_ENV: storepass}))
     if result.returncode != 0:
         return None, (result.stderr or result.stdout).strip().splitlines()[-1:]
     verify = subprocess.run([tool("apksigner"), "verify", "--print-certs", str(signed)],
                             capture_output=True, text=True)
     if verify.returncode != 0:
         return None, (verify.stderr or verify.stdout).strip().splitlines()[-1:]
-    digest = None
-    for line in verify.stdout.splitlines():
-        if "SHA-256 digest" in line:
-            digest = line.split(":", 1)[1].strip().lower()
-    return digest, None
+    digests = {signer["sha256"] for signer in parse_signers(verify.stdout)}
+    if len(digests) != 1:
+        return None, ["expected one signer in the test APK, found %d" % len(digests)]
+    return digests.pop(), None
+
+
+def keystore_aliases(keystore, storepass):
+    result = subprocess.run(
+        [tool("keytool"), "-list", "-keystore", str(keystore), "-storepass:env", PASSWORD_ENV],
+        capture_output=True, text=True, env=tool_environment(**{PASSWORD_ENV: storepass}))
+    if result.returncode != 0:
+        return []
+    return [line.split(",")[0].strip() for line in result.stdout.splitlines()
+            if "," in line and any(word in line for word in ("PrivateKeyEntry", "trustedCertEntry", "SecretKeyEntry"))]
+
+
+def evaluate(expected, results):
+    """One check per expected alias and per keystore. Anything missing is a failed check."""
+    checks = []
+    rows = [(entry["keystore"], row) for entry in results for row in entry["aliases"]]
+    for alias, fingerprint in sorted(expected.items()):
+        found = [row for _, row in rows if row["alias"] == alias]
+        actual = sorted({row.get("certificate_sha256") or "" for row in found})
+        checks.append({"check": "expected_alias", "alias": alias, "expected": fingerprint,
+                       "actual": actual, "ok": actual == [fingerprint]})
+        checks.append({"check": "expected_alias_signs", "alias": alias,
+                       "ok": bool(found) and all(row.get("signed_apk_signer") == fingerprint for row in found)})
+    for keystore, row in rows:
+        if row.get("signed_apk_signer"):
+            checks.append({"check": "signed_apk_matches_certificate", "keystore": keystore, "alias": row["alias"],
+                           "ok": row["signed_apk_signer"] == row.get("certificate_sha256")})
+    for entry in results:
+        checks.append({"check": "keystore_opened", "keystore": entry["keystore"], "ok": bool(entry["aliases"])})
+    return checks, bool(expected) and all(check["ok"] for check in checks)
+
+
+def parse_expected(items):
+    expected = {}
+    for item in items:
+        alias, _, fingerprint = item.partition("=")
+        fingerprint = fingerprint.replace(":", "").lower()
+        if not alias or not re.fullmatch(r"[0-9a-f]{64}", fingerprint) or alias in expected:
+            raise SystemExit("--expect needs alias=SHA-256 fingerprint, once per alias")
+        expected[alias] = fingerprint
+    return expected
 
 
 def main():
@@ -208,6 +263,8 @@ def main():
     parser.add_argument("--keychain-account", required=True)
     parser.add_argument("--keychain-service-recovery", default=None,
                         help="optional second entry to try if the primary one is denied")
+    parser.add_argument("--legacy-container", action="store_true",
+                        help="the archive is an old TFEDGE01 container")
     parser.add_argument("--unsigned-apk", default=str(ROOT / "agent_os/build/agent-os-unsigned.apk"))
     parser.add_argument("--expect", action="append", default=[],
                         help="alias=fingerprint, e.g. agent-os-rotation-20261025=9effee32…")
@@ -216,15 +273,18 @@ def main():
                         help="print the redacted payload structure instead of running the drill")
     args = parser.parse_args()
 
-    expected = {}
-    for item in args.expect:
-        alias, _, fingerprint = item.partition("=")
-        expected[alias] = fingerprint.lower()
+    expected = parse_expected(args.expect)
+    if not args.inspect:
+        # Without these the drill could pass without proving anything.
+        if not expected:
+            parser.error("name every key that must be recovered with --expect")
+        if not pathlib.Path(args.unsigned_apk).is_file():
+            parser.error("--unsigned-apk must point to an existing file; the drill signs a copy of it")
 
     archive = pathlib.Path(args.archive)
     receipt = {
         "date": subprocess.run(["date", "+%Y-%m-%d"], capture_output=True, text=True).stdout.strip(),
-        "archive": str(archive),
+        "archive": archive.name,
         "archive_sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
         "keychain_service": args.keychain_service,
     }
@@ -238,7 +298,7 @@ def main():
         receipt["keychain_service"] = args.keychain_service_recovery
 
     if args.inspect:
-        data, digest = read_plaintext(archive, key)
+        data, digest = read_plaintext(archive, key, legacy=args.legacy_container)
         report = describe_payload(data)
         report["plaintext_sha256"] = digest
         print(json.dumps(report, ensure_ascii=False, indent=1))
@@ -247,7 +307,7 @@ def main():
     work = pathlib.Path(tempfile.mkdtemp(prefix="traceweave-recovery-"))
     os.chmod(work, 0o700)
     try:
-        members = extract(archive, key, work)
+        members = extract(archive, key, work, args.legacy_container)
         receipt["archive_authenticated"] = True
         receipt["members"] = members
 
@@ -279,30 +339,18 @@ def main():
                     stack.extend(item for item in node if isinstance(item, (dict, list)))
         receipt["password_candidates_tried"] = len(candidates)
 
-        def keytool_aliases(keystore, storepass):
-            result = subprocess.run(
-                [tool("keytool"), "-list", "-keystore", str(keystore), "-storepass", storepass],
-                capture_output=True, text=True)
-            if result.returncode != 0:
-                return []
-            aliases = []
-            for line in result.stdout.splitlines():
-                if "," in line and any(word in line for word in ("PrivateKeyEntry", "trustedCertEntry", "SecretKeyEntry")):
-                    aliases.append(line.split(",")[0].strip())
-            return aliases
-
         results = []
         for keystore in keystores:
             entry = {"keystore": str(keystore.relative_to(work)), "aliases": []}
-            for storepass in candidates:
-                aliases = keytool_aliases(keystore, storepass)
+            for storepass in sorted(candidates):
+                aliases = keystore_aliases(keystore, storepass)
                 if not aliases:
                     continue
                 entry["opened_with_candidate"] = True
                 for alias in aliases:
                     digest, error = certificate_digest(keystore, alias, storepass)
                     row = {"alias": alias, "certificate_sha256": digest, "keytool_error": error}
-                    if digest and args.unsigned_apk and pathlib.Path(args.unsigned_apk).is_file():
+                    if digest:
                         signed_digest, sign_error = sign_and_verify(keystore, alias, storepass,
                                                                     args.unsigned_apk, work)
                         row["signed_apk_signer"] = signed_digest
@@ -312,27 +360,7 @@ def main():
             results.append(entry)
         receipt["recovered"] = results
 
-        checks = []
-        for entry in results:
-            for row in entry["aliases"]:
-                alias = row["alias"]
-                digest = row.get("certificate_sha256")
-                if alias in expected:
-                    checks.append({
-                        "alias": alias,
-                        "expected": expected[alias],
-                        "actual": digest,
-                        "matches": digest == expected[alias],
-                    })
-                if row.get("signed_apk_signer"):
-                    checks.append({
-                        "alias": alias,
-                        "signed_apk_matches_certificate": row["signed_apk_signer"] == digest,
-                    })
-        receipt["checks"] = checks
-        receipt["verified"] = bool(checks) and all(
-            check.get("matches", True) and check.get("signed_apk_matches_certificate", True)
-            for check in checks)
+        receipt["checks"], receipt["verified"] = evaluate(expected, results)
     finally:
         shutil.rmtree(work, ignore_errors=True)
         receipt["temporary_key_material_removed"] = not work.exists()

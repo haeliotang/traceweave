@@ -27,7 +27,7 @@ def main():
     subprocess.run(['cargo', 'build', '--locked', '--offline', '--release', '--target', 'aarch64-linux-android',
                     '--manifest-path', str(crate / 'Cargo.toml'), '--bin', 'verify'], check=True, env=environment)
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    binary = args.output_dir / 'libtraceform_zk_verify.so'
+    binary = args.output_dir / 'libtraceweave_zk_verify.so'
     shutil.copyfile(crate / 'target/aarch64-linux-android/release/verify', binary)
     binary.chmod(0o755)
     sources = [Path(__file__).resolve(), crate / 'Cargo.toml', crate / 'Cargo.lock', *sorted((crate / 'src').rglob('*.rs'))]
