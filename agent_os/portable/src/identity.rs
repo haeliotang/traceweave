@@ -500,6 +500,11 @@ impl IdentityBook {
     pub fn is_empty(&self) -> bool {
         self.log.records.is_empty()
     }
+    /// The records in order, as number, claimed time and statement. For people who have to pick
+    /// the last good record before [`Self::rewound_to`].
+    pub fn history(&self) -> impl Iterator<Item = (u64, i64, &Statement)> {
+        self.log.records.iter().map(|record| (record.seq, record.at, &record.statement))
+    }
     pub fn identity_key(&self) -> &PublicKey {
         &self.view.identity_key
     }
