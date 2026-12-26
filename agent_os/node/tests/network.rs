@@ -214,6 +214,7 @@ fn a_push_reports_what_the_peer_left_out() {
     assert_eq!(result["imported"]["records_refused"], refused, "{result}");
     assert_eq!(result["push_result"]["records_refused"], refused, "{result}");
     assert_eq!(result["push_result"]["memories_merged"], 1, "{result}");
+    assert!(result["push_result"].get("device_id").is_none(), "only the known fields: {result}");
     assert_eq!(show(&a)["memories"], 2);
     drop(server);
     ok(&["add-memory", "--dir", text(&a), "--memory-id", "mem-c", "--content", "x", "--at", "1400"]);

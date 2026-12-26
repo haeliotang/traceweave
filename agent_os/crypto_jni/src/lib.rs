@@ -78,7 +78,7 @@ pub fn device_key(env: &mut JNIEnv, seed: &JByteArray, p256: &JByteArray, signer
         Zeroizing::new(seed.as_slice().try_into().map_err(|_| "seed must be 32 bytes".to_string())?);
     let p256 = bytes(env, p256, 65, "P-256 public key")?;
     let backend = JavaEcdsa::new(env, signer, p256)?;
-    SigningKey::from_backend(KeyUsage::Device, &seed, Box::new(backend)).map_err(|error| error.to_string())
+    SigningKey::from_backend(KeyUsage::Device, seed.as_slice(), Box::new(backend)).map_err(|error| error.to_string())
 }
 
 /// Java names a purpose by number; anything else is refused. Device signatures are not here:

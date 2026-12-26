@@ -74,6 +74,13 @@
       "standard": "RFC 10024; FIPS 203; RFC 7748"
     }
   ],
+  "key_usages": {
+    "identity": ["0x0101", "0x0102"],
+    "recovery": ["0x0102"],
+    "device": ["0x0101"],
+    "release": ["0x0101"],
+    "approval": ["0x0101"]
+  },
   "purposes": [
     "traceweave/identity/genesis/v2",
     "traceweave/identity/genesis-recovery/v2",

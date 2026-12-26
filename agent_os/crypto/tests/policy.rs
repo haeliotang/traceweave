@@ -4,7 +4,7 @@
 //! `security/crypto-policy.json` is what the Java, Python and CI checks read. It must say the
 //! same as the code.
 
-use traceweave_crypto::policy::{approved, purpose, Kind, Status, REGISTRY};
+use traceweave_crypto::policy::{approved, purpose, KeyUsage, Kind, Status, REGISTRY};
 use traceweave_crypto::CryptoError;
 
 #[test]
@@ -24,6 +24,16 @@ fn the_published_policy_matches_the_registry() {
         suite.standard.to_string(),
     )).collect();
     assert_eq!(published, code);
+    let usages = [
+        ("identity", KeyUsage::Identity), ("recovery", KeyUsage::Recovery), ("device", KeyUsage::Device),
+        ("release", KeyUsage::Release), ("approval", KeyUsage::Approval),
+    ];
+    assert_eq!(policy["key_usages"].as_object().unwrap().len(), usages.len());
+    assert!(KeyUsage::from_byte(usages.len() as u8 + 1).is_err(), "all usages are listed");
+    for (name, usage) in usages {
+        let ids: Vec<_> = usage.suites().iter().map(|suite| format!("0x{:04x}", suite.id)).collect();
+        assert_eq!(policy["key_usages"][name], serde_json::json!(ids), "{name}");
+    }
     let contexts: Vec<_> = policy["purposes"].as_array().unwrap().iter().map(|value| value.as_str().unwrap()).collect();
     assert_eq!(contexts, purpose::ALL.iter().map(|purpose| purpose.context()).collect::<Vec<_>>());
 }

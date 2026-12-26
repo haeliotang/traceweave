@@ -27,7 +27,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use traceweave_crypto::encoding::{hex, unhex};
 use traceweave_crypto::hash::labelled;
 use traceweave_crypto::policy::{purpose, KeyUsage, Purpose};
-use traceweave_crypto::sign::{MAX_COMPOSITE_SIGNATURE, MAX_SIGNATURE};
+use traceweave_crypto::sign::MAX_SIGNATURE;
 use traceweave_crypto::{CryptoError, KeyId, PublicKey, SigningKey};
 
 pub const IDENTITY_FORMAT_VERSION: u16 = 2;
@@ -53,6 +53,8 @@ pub enum IdentityError {
     BrokenChain,
     /// Two different continuations of the same log, and no recovery to settle it.
     Fork,
+    /// The new identity key has a weaker suite than the one it replaces.
+    WeakerSuite,
     /// The step would bring back a recovery key that was replaced.
     RecoveryKeyReplaced,
     OtherIdentity,
@@ -72,6 +74,7 @@ impl std::fmt::Display for IdentityError {
             Self::AlreadyRevoked(id) => write!(f, "device is already revoked: {id}"),
             Self::BadSignature => write!(f, "identity record signature does not verify"),
             Self::RecoveryKeyReplaced => write!(f, "the recovery key was replaced later than that record; its change cannot be dropped"),
+            Self::WeakerSuite => write!(f, "the new identity key must not have a weaker algorithm suite than the old one"),
             Self::Fork => write!(f, "identity log has two conflicting continuations, and no recovery with the code that is valid here settles it"),
             Self::OtherIdentity => write!(f, "identity log belongs to another identity"),
             other => write!(f, "{other:?}"),
@@ -319,6 +322,17 @@ impl View {
         Ok(())
     }
 
+    /// Whoever holds the current key, or the recovery key, cannot make the identity weaker.
+    fn replace_identity_key(&mut self, key: PublicKey) -> Result<()> {
+        if KeyUsage::Identity.is_downgrade(self.identity_key.suite_id(), key.suite_id()) {
+            return Err(IdentityError::WeakerSuite);
+        }
+        self.use_key(&key)?;
+        self.identity_key = key;
+        self.identity_epoch += 1;
+        Ok(())
+    }
+
     fn active_device(&mut self, id: &str) -> Result<&mut DeviceEntry> {
         let entry = self.devices.get_mut(id).ok_or_else(|| IdentityError::UnknownDevice(id.to_string()))?;
         if entry.revoked.is_some() {
@@ -335,13 +349,9 @@ impl View {
         }
         let body = record.body()?;
         let purpose = record.statement.purpose();
-        let (authority, limit) = if purpose == purpose::IDENTITY_RECOVERY {
-            (&self.recovery_key, MAX_SIGNATURE)
-        } else {
-            (&self.identity_key, MAX_COMPOSITE_SIGNATURE)
-        };
+        let authority = if purpose == purpose::IDENTITY_RECOVERY { &self.recovery_key } else { &self.identity_key };
         authority
-            .verify(purpose, &body, &signature_bytes(&record.signature, limit)?)
+            .verify(purpose, &body, &signature_bytes(&record.signature, MAX_SIGNATURE)?)
             .map_err(|_| IdentityError::WrongAuthority)?;
 
         let id = *self.id.as_bytes();
@@ -379,9 +389,7 @@ impl View {
             }
             Statement::RotateIdentityKey { key, possession, .. } => {
                 let key = proven_key(key, KeyUsage::Identity, purpose::IDENTITY_POSSESSION, &id, possession)?;
-                self.use_key(&key)?;
-                self.identity_key = key;
-                self.identity_epoch += 1;
+                self.replace_identity_key(key)?;
             }
             Statement::RotateRecoveryKey { key, possession } => {
                 let key = proven_key(key, KeyUsage::Recovery, purpose::RECOVERY_POSSESSION, &id, possession)?;
@@ -391,9 +399,7 @@ impl View {
             }
             Statement::RecoverIdentity { key, possession, reason } => {
                 let key = proven_key(key, KeyUsage::Identity, purpose::IDENTITY_POSSESSION, &id, possession)?;
-                self.use_key(&key)?;
-                self.identity_key = key;
-                self.identity_epoch += 1;
+                self.replace_identity_key(key)?;
                 self.recoveries += 1;
                 let note = format!("identity recovered: {}", match reason {
                     RecoveryReason::KeyLost => "key lost",
@@ -446,7 +452,7 @@ impl TryFrom<Log> for IdentityBook {
         let identity_key = PublicKey::from_hex(&log.genesis.identity_key)?;
         let recovery_key = PublicKey::from_hex(&log.genesis.recovery_key)?;
         let body = encode(&log.genesis)?;
-        identity_key.verify(purpose::IDENTITY_GENESIS, &body, &signature_bytes(&log.genesis_signature, MAX_COMPOSITE_SIGNATURE)?)?;
+        identity_key.verify(purpose::IDENTITY_GENESIS, &body, &signature_bytes(&log.genesis_signature, MAX_SIGNATURE)?)?;
         recovery_key.verify(purpose::IDENTITY_GENESIS_RECOVERY, &body, &signature_bytes(&log.genesis_recovery_signature, MAX_SIGNATURE)?)?;
         let id = IdentityId(labelled("traceweave/identity/id/v2", &[&body]));
         let mut view = View {

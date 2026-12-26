@@ -2121,6 +2121,19 @@ fn run(args: Args) -> NodeResult<String> {
     }
 }
 
+/// The reports are JSON, and names in them may come from other devices. serde_json escapes the
+/// controls below U+0020 only; the others and the marks that turn the direction of the text could
+/// still act on a terminal. Outside of strings none of them occurs, so this changes no value.
+fn printable(output: &str) -> String {
+    let acts = |c: char| {
+        matches!(c, '\u{7f}'..='\u{9f}' | '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    };
+    if !output.starts_with(['{', '[']) || !output.contains(acts) {
+        return output.to_string();
+    }
+    output.chars().map(|c| if acts(c) { format!("\\u{:04x}", c as u32) } else { c.to_string() }).collect()
+}
+
 fn main() -> ExitCode {
     let args = Args::parse();
     if let Ok(parsed) = &args {
@@ -2132,7 +2145,7 @@ fn main() -> ExitCode {
         // A command that showed its result itself returns nothing more.
         Ok(output) => {
             if !output.is_empty() {
-                println!("{output}");
+                println!("{}", printable(&output));
             }
             ExitCode::SUCCESS
         }

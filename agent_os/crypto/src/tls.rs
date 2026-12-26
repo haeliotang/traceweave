@@ -21,10 +21,7 @@ const EXPORTER: &[u8] = b"EXPORTER-traceweave-channel-v2";
 
 pub fn provider() -> Arc<CryptoProvider> {
     Arc::new(CryptoProvider {
-        cipher_suites: vec![
-            lc::cipher_suite::TLS13_AES_256_GCM_SHA384,
-            lc::cipher_suite::TLS13_CHACHA20_POLY1305_SHA256,
-        ],
+        cipher_suites: vec![lc::cipher_suite::TLS13_AES_256_GCM_SHA384],
         kx_groups: vec![lc::kx_group::X25519MLKEM768],
         ..lc::default_provider()
     })

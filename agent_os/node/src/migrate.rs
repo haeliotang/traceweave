@@ -139,7 +139,7 @@ pub fn command_migrate(args: &Args) -> NodeResult<String> {
     // The old format kept markers for removed policies. Here a marker is a decision made on this
     // node, and none was made.
     state.policies.retain(|name, _| !name.starts_with("policy_unset."));
-    let refused = handoff::leave_out_impossible(&mut state);
+    let refused = handoff::leave_out_impossible(&mut state, &node.device_id)?;
     let (memories, tasks, policies) = (state.memories.len(), state.tasks.len(), state.policies.len());
     // The migration itself added one entry.
     let audit_entries = state.audit.len() - 1;
@@ -151,7 +151,7 @@ pub fn command_migrate(args: &Args) -> NodeResult<String> {
     } else {
         handoff::merge_unsigned(&mut node.state, &state, "migrated", at)?
     };
-    merged["records_refused"] = serde_json::json!(refused);
+    merged["records_refused"] = serde_json::json!(&refused);
     node.state.audit.append(format!("migrated:{}:v{from_version}:{source}", old.format).as_bytes());
     node.save()?;
     let mut dropped = vec![format!("{grants_dropped} grants: authorize again what is still needed")];
@@ -161,6 +161,9 @@ pub fn command_migrate(args: &Args) -> NodeResult<String> {
     if old.signed {
         dropped.push("the old signature: it was not checked and proves nothing here".to_string());
     }
+    if !refused.is_empty() {
+        dropped.push(format!("{} records that cannot be right, listed under records_refused: only the source file has them", refused.len()));
+    }
     if !pristine {
         dropped.push(format!("the old audit chain ({audit_entries} entries): this node already has its own"));
     }
@@ -168,7 +171,11 @@ pub fn command_migrate(args: &Args) -> NodeResult<String> {
         "from_format": old.format,
         "from_state_version": from_version,
         "source_sha256": source,
-        "source_file": "not changed; keep it as a backup or destroy it, it is weaker protected than the new state",
+        "source_file": if refused.is_empty() {
+            "not changed; keep it as a backup or destroy it, it is weaker protected than the new state"
+        } else {
+            "not changed; keep it: some of its records are nowhere else. It is weaker protected than the new state"
+        },
         "merged": merged,
         "policies_in_source": policies,
         "tasks_need_authorization": true,

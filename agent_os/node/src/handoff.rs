@@ -22,7 +22,7 @@ use traceweave_crypto::policy::purpose;
 use traceweave_crypto::sign::{MAX_COMPOSITE_SIGNATURE, MAX_PUBLIC_KEY};
 use traceweave_crypto::{KeyId, KeyUsage, PublicKey};
 use traceweave_portable::state::{MAX_STATE_BYTES, RESERVED_STATE_BYTES};
-use traceweave_portable::{AuditChain, ConflictRecord, KeyStatus, StepStatus, SubstrateState, TaskCheckpoint, Trust, Version};
+use traceweave_portable::{AuditChain, Clock, ConflictRecord, KeyStatus, StepStatus, SubstrateState, TaskCheckpoint, Trust, Version};
 use zeroize::Zeroizing;
 
 pub const FORMAT: &str = "TWPH4";
@@ -236,10 +236,6 @@ A newer identity log can still be taken over with identity-import"
     }
     node.local.handoffs.insert(handoff.sender_id.clone(), handoff.sequence);
     node.save()?;
-    // A server has no other place to say it. The names come from outside, so they are escaped.
-    for record in &merged.refused {
-        let _ = writeln!(std::io::stderr(), "handoff from {:?}: left out {record:?}", handoff.sender_id);
-    }
     let warning = obsolete.and_then(|key| node.delete_key(&key).err());
     Ok(serde_json::json!({
         "device_id": handoff.sender_id,
@@ -256,6 +252,20 @@ A newer identity log can still be taken over with identity-import"
         "policies_not_applied": merged.policies_kept,
         "key_store_warning": warning,
     }))
+}
+
+/// Write the records that an import left out to standard error, for commands that do not end and so
+/// give no report. The names come from outside: they are escaped, and only the first ones are listed.
+pub fn log_refused(report: &serde_json::Value) {
+    const LISTED: usize = 20;
+    let refused = report["records_refused"].as_array().map_or(&[][..], Vec::as_slice);
+    let from = report["device_id"].as_str().unwrap_or_default();
+    for record in refused.iter().take(LISTED).filter_map(serde_json::Value::as_str) {
+        let _ = writeln!(std::io::stderr(), "handoff from {from:?}: left out {record:?}");
+    }
+    if refused.len() > LISTED {
+        let _ = writeln!(std::io::stderr(), "handoff from {from:?}: left out {} more", refused.len() - LISTED);
+    }
 }
 
 struct Merged {
@@ -295,15 +305,21 @@ fn wrong_steps(checkpoint: &TaskCheckpoint) -> bool {
     checkpoint.steps.iter().enumerate().any(|(position, step)| step.index as usize != position)
 }
 
-/// Take the records out of an old state that a handoff could not bring either, and name them.
-pub fn leave_out_impossible(state: &mut SubstrateState) -> Vec<String> {
+/// Take the records out of an old state that a handoff could not bring either, and name them. A
+/// deletion stays one, with a clock of `device_id` that is possible: a deleted memory must not return.
+pub fn leave_out_impossible(state: &mut SubstrateState, device_id: &str) -> NodeResult<Vec<String>> {
+    let deletion = Version { clock: Clock([(device_id.to_string(), unused_counter()?)].into()), value: None };
     let mut refused = Vec::new();
     state.memories.retain(|id, versions| {
-        let bad = impossible_counter(versions);
-        if bad {
-            refused.push(format!("memory {id}: {IMPOSSIBLE_COUNTER}"));
+        if !impossible_counter(versions) {
+            return true;
         }
-        !bad
+        if versions.iter().any(|version| version.value.is_none()) {
+            *versions = vec![deletion.clone()];
+            return true;
+        }
+        refused.push(format!("memory {id}: {IMPOSSIBLE_COUNTER}"));
+        false
     });
     state.tasks.retain(|id, checkpoint| {
         let bad = wrong_steps(checkpoint);
@@ -312,7 +328,7 @@ pub fn leave_out_impossible(state: &mut SubstrateState) -> Vec<String> {
         }
         !bad
     });
-    refused
+    Ok(refused)
 }
 
 fn merge(state: &mut SubstrateState, handoff: &Handoff, accept_incoming: bool) -> NodeResult<Merged> {
@@ -670,6 +686,7 @@ fn sync_once(node: &mut Node, mailbox: &Path, passphrase: &str, accept_incoming:
             Ok(result) => {
                 seen.insert(digest);
                 imported += 1;
+                log_refused(&result);
                 for record in result["records_refused"].as_array().into_iter().flatten() {
                     refused.push(serde_json::json!({"file": name, "record": record}));
                 }
@@ -721,7 +738,7 @@ pub fn command_sync(args: &Args) -> NodeResult<String> {
         let mut report = sync_once(&mut node, &mailbox, &passphrase, accept)?;
         imported += report["imported"].as_u64().unwrap_or(0);
         // Only the last report is shown, but a refused record is named in one report alone. A watch
-        // without an end never returns; there the lines of `import` are the record.
+        // without an end never returns; there the lines of `log_refused` are the record.
         if max_runs > 0 {
             refused.extend(report["records_refused"].as_array().into_iter().flatten().cloned());
         }

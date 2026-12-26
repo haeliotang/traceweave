@@ -6,10 +6,10 @@ Where keys live: `CRYPTO-ARCHITECTURE.md`, section 3.
 | --- | --- | --- | --- | --- |
 | Create | `init` on the owner's node | on the device itself; a signed request goes to the owner | from the recovery code, shown once | with the state |
 | Prove possession | signature inside the record that names it | signature inside the request | signature inside the genesis or record | – |
-| Rotate | signed by the old **and** the new key | new request, signed into the log by the identity key | signed by the old and the new recovery key | reseal the state |
-| Revoke | by replacement | identity key signs a revocation; final | by replacement | – |
+| Rotate | signed by the old **and** the new key | new request, signed into the log by the identity key | signed by the old and the new recovery key | not possible alone; a node gets a new one when it becomes a new device |
+| Revoke | by replacement | identity key signs a revocation; final on each node that has the new log | by replacement | – |
 | Lost | recovery code | revoke, then enrol a new one under a new id | rotate it while the old code still exists; without it, a new identity is the only way | restore from a backup |
-| Destroyed | key store item deleted after the log shows the new key | app or node removal | paper destroyed | key store item deleted |
+| Destroyed | key store item deleted after the log shows the new key | old key: like the identity key. Removing the phone app deletes its keys. Deleting a node directory does **not**: delete the items in the Keychain or Secret Service by hand | paper destroyed | with the old device keys, when the node becomes a new device |
 
 ## Three different reasons to replace an identity key
 
@@ -18,11 +18,17 @@ Where keys live: `CRYPTO-ARCHITECTURE.md`, section 3.
 2. **Compromise** (`KeyLost`, `KeyCompromised`). The old key proves nothing. Only the recovery key
    signs. All devices are revoked and enrol again. After a theft the owner first goes back to the
    last good record; peers follow the recovery, not the longer log.
-3. **Algorithm failure** (`AlgorithmFailure`). As in 2, but the new key must belong to a suite that
-   does not contain the broken algorithm. The recovery key needs ML-DSA, ECDSA and SLH-DSA
-   together, so a break of the lattice part does not let anyone forge a recovery.
-   This version has one approved suite only. `recover` therefore refuses this reason, unless the
-   user adds `--accept-same-suite true`: useful while the other half of the suite still holds.
+3. **Algorithm failure** (`AlgorithmFailure`). As in 2, but the new key must belong to a stronger suite.
+   The recovery key needs ML-DSA, ECDSA and SLH-DSA together, so a break of the first two does not
+   let anyone forge a recovery. The new identity key gets the same three parts (suite 0x0102). From
+   there no stronger suite exists yet: `recover` refuses, unless the user adds
+   `--accept-same-suite true`, which makes a new key of the same suite.
+
+A migration also moves to suite 0x0102 (`rotate-identity-key --reason algorithm-migration`). No
+rotation or recovery leads back to a weaker suite.
+
+**After every revocation or recovery, send the new log to every node at once** (`identity-export`,
+`identity-import`). A node that does not have it goes on trusting the old devices.
 
 What recovery does not do: it restores no grants and no authorisations. Tasks wait until the owner
 authorises them again. Two different recoveries of one identity mean that the recovery code itself
@@ -52,6 +58,7 @@ on the other phone.
 
 - A key is never used for a second purpose, and never comes back after rotation or revocation.
 - A key store error stops the operation. It never leads to a new key.
-- Secrets go through standard input or a file descriptor, are wiped from memory after use, and
+- Secrets come from standard input, a private file, a Keychain item or an environment variable (the
+  weakest: other programs of the same user can often read it), are wiped from memory after use, and
   never appear in arguments, logs, errors or Git.
 - Exporting a private key is not a feature. Backups contain state, not keys.

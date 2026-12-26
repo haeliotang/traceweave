@@ -14,6 +14,7 @@ use super::{handoff, now_millis, read_file, secrets, write_file, Args, NodeResul
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use traceweave_crypto::encoding::hex;
+use traceweave_crypto::policy::Suite;
 use traceweave_crypto::recovery::RecoveryCode;
 use traceweave_crypto::{KeyUsage, SigningKey};
 use traceweave_portable::identity::Statement;
@@ -59,7 +60,7 @@ or --key-files true for plain files that anyone with access to the directory can
 
 /// Prepare a directory for a new node, or continue an attempt that stopped before its state was
 /// written. Anything already there that this command did not make stops it.
-fn new_node(args: &Args, with_identity: bool) -> NodeResult<(Node, Option<SigningKey>)> {
+fn new_node(args: &Args, identity: Option<&Suite>) -> NodeResult<(Node, Option<SigningKey>)> {
     let choice = store_choice(args)?;
     let dir = PathBuf::from(args.get("dir")?);
     std::fs::create_dir_all(&dir).map_err(|error| format!("create {}: {error}", dir.display()))?;
@@ -85,7 +86,7 @@ fn new_node(args: &Args, with_identity: bool) -> NodeResult<(Node, Option<Signin
             config
         }
     };
-    Node::create(&dir, config, lock, with_identity)
+    Node::create(&dir, config, lock, identity)
 }
 
 /// Show a secret that exists only now, then put the change in force. If it cannot be shown,
@@ -104,7 +105,7 @@ fn show_then_commit(output: &serde_json::Value, staged: Staged) -> NodeResult<St
 pub fn command_init(args: &Args) -> NodeResult<String> {
     let at = now_millis(args)?;
     if args.flag("join")? {
-        let (mut node, _) = new_node(args, false)?;
+        let (mut node, _) = new_node(args, None)?;
         node.save()?;
         return Ok(serde_json::json!({
             "initialized": node.dir.display().to_string(),
@@ -115,7 +116,7 @@ pub fn command_init(args: &Args) -> NodeResult<String> {
         })
         .to_string());
     }
-    let (mut node, identity) = new_node(args, true)?;
+    let (mut node, identity) = new_node(args, Some(KeyUsage::Identity.suite()))?;
     let identity = identity.ok_or("no identity key")?;
     let code = RecoveryCode::generate().map_err(text)?;
     let mut book = IdentityBook::genesis(&identity, &code.signing_key().map_err(text)?, at).map_err(text)?;
@@ -160,7 +161,7 @@ pub fn command_key_request(args: &Args) -> NodeResult<String> {
             return Err("--new-device is for a device that was revoked".to_string());
         };
         let (old, old_id) = (node.local.clone(), node.device_id.clone());
-        node.become_new_device(false)?;
+        node.become_new_device(None)?;
         node.state.audit.append(format!("new-device-id:{old_id}:{}", node.device_id).as_bytes());
         node.save()?;
         node.settle(&old, &old_id)?;
@@ -251,7 +252,7 @@ pub fn command_rotate_device_key(args: &Args) -> NodeResult<String> {
             let key = node.requested_key(&reference)?;
             (reference, key)
         }
-        None => node.new_key(KeyUsage::Device)?,
+        None => node.new_key(KeyUsage::Device, KeyUsage::Device.suite())?,
     };
     let key_id = reference.key_id.clone();
     let request = DeviceKeyRequest::new(&node.device_id, &key).map_err(text)?;
@@ -290,7 +291,8 @@ pub fn command_rotate_identity_key(args: &Args) -> NodeResult<String> {
         _ => return Err("--reason must be scheduled or algorithm-migration; after a loss or theft use recover".to_string()),
     };
     let current = node.identity_key()?;
-    let (reference, key) = node.new_key(KeyUsage::Identity)?;
+    let suite = next_identity_suite(node.book()?, reason == RotationReason::AlgorithmMigration)?;
+    let (reference, key) = node.new_key(KeyUsage::Identity, suite)?;
     let key_id = reference.key_id.clone();
     let mut book = node.book()?.clone();
     book.rotate_identity(&current, &key, reason, at).map_err(|error| format!("rotate identity key: {error}"))?;
@@ -304,6 +306,7 @@ pub fn command_rotate_identity_key(args: &Args) -> NodeResult<String> {
         "identity_id": node.identity_id_hex(),
         "identity_key_id": key_id,
         "identity_epoch": epoch,
+        "identity_suite": suite.name,
         "key_store_warnings": warnings,
         "at": at,
     })
@@ -432,6 +435,7 @@ pub fn log_json(book: &IdentityBook) -> serde_json::Value {
     serde_json::json!({
         "identity_id": book.id().to_hex(),
         "identity_key_id": book.identity_key().id().to_hex(),
+        "identity_suite": KeyUsage::Identity.accept(book.identity_key().suite_id()).map_or("unknown", |suite| suite.name),
         "identity_epoch": book.identity_epoch(),
         "recovery_key_id": book.recovery_key().id().to_hex(),
         "recovery_epoch": book.recovery_epoch(),
@@ -456,6 +460,20 @@ pub fn command_key(args: &Args) -> NodeResult<String> {
         "holds_identity_key": node.local.identity.is_some(),
     })
     .to_string())
+}
+
+/// The suite of the next identity key: the one in use, or a stronger one if `stronger`. Never a
+/// weaker one, whatever the first suite of this version is.
+fn next_identity_suite(book: &IdentityBook, stronger: bool) -> NodeResult<&'static Suite> {
+    let current = book.identity_key().suite_id();
+    if !stronger {
+        return KeyUsage::Identity.accept(current).map_err(text);
+    }
+    KeyUsage::Identity.next_suite(current).ok_or_else(|| {
+        "this version has no stronger algorithm suite for the identity key than the one in use; install a newer version. \
+For a recovery, --accept-same-suite true makes a new key of the same suite, which holds while one of its parts does"
+            .to_string()
+    })
 }
 
 /// Take the identity back with the recovery code: on a new device from a backup (`--in`), or on
@@ -508,24 +526,18 @@ see identity-log, or verify-state for a backup"
         return Err("recovery code does not match this identity".to_string());
     }
     // The replacement must not rest on the algorithm that failed.
-    if reason == RecoveryReason::AlgorithmFailure && !args.flag("accept-same-suite")? {
-        if KeyUsage::Identity.suite().id == book.identity_key().suite_id() {
-            return Err("this build can only make an identity key of the suite that failed; install a version with a \
-newer suite, or pass --accept-same-suite true if only one half of the suite is broken"
-                .to_string());
-        }
-    }
+    let suite = next_identity_suite(&book, reason == RecoveryReason::AlgorithmFailure && !args.flag("accept-same-suite")?)?;
     let discarded = source.identity.as_ref().map_or(0, IdentityBook::len) - book.len();
     let mut state = recover_state(source);
 
     let (mut node, identity, old) = match existing.take() {
         Some(mut node) => {
             let old = (node.local.clone(), node.device_id.clone());
-            let identity = node.become_new_device(true)?;
+            let identity = node.become_new_device(Some(suite))?;
             (node, identity, Some(old))
         }
         None => {
-            let (node, identity) = new_node(args, true)?;
+            let (node, identity) = new_node(args, Some(suite))?;
             (node, identity, None)
         }
     };
@@ -548,6 +560,7 @@ newer suite, or pass --accept-same-suite true if only one half of the suite is b
         "memories": node.state.live_memory_count(),
         "tasks": node.state.tasks.len(),
         "devices_revoked": revoked,
+        "identity_suite": suite.name,
         "records_discarded": discarded,
         "grants": node.state.grants.len(),
         "audit_entries": node.state.audit.len(),

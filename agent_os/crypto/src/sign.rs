@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Hybrid signatures: ML-DSA-65 with ECDSA P-256 (RFC 10073), and the same plus SLH-DSA for the
-//! recovery authority. **Every** component must verify; there is no "one is enough" path.
+//! recovery authority and for identity keys that moved to that suite. **Every** component must verify; there is no "one is enough" path.
 //!
 //! The two private halves may live in different stores (RFC 10073 section 3.2 allows it), which
 //! is how a P-256 key that never leaves Android Keystore or the macOS keychain takes part: see
@@ -10,7 +10,7 @@
 
 use crate::encoding::{hex, unhex, Reader, Writer};
 use crate::error::{CryptoError, Result};
-use crate::policy::{approved, KeyUsage, Kind, Purpose, SIG_RECOVERY};
+use crate::policy::{KeyUsage, Purpose, Suite, SIG_COMPOSITE, SIG_RECOVERY};
 use crate::{hash, random};
 use aws_lc_rs::signature::{
     self as lc, EcdsaKeyPair, KeyPair, ParsedPublicKey, PqdsaKeyPair, PqdsaVerifier,
@@ -37,9 +37,9 @@ const SLH_CONTEXT: &[u8] = b"traceweave/recovery/slhdsa-sha2-192s/v1";
 /// Upper bounds for parsers and buffers.
 pub const MAX_PUBLIC_KEY: usize = 3 + COMPOSITE_PUBLIC + SLH_PUBLIC;
 pub const MAX_SIGNATURE: usize = 2 + SLH_SIGNATURE + MLDSA_SIGNATURE + 72;
-/// Upper bound for a signature by any key except a recovery key.
+/// Upper bound for a signature without a hash-based part: every key except recovery and identity.
 pub const MAX_COMPOSITE_SIGNATURE: usize = 2 + MLDSA_SIGNATURE + 72;
-/// Secret length for every usage except recovery.
+/// Secret length without and with a hash-based part. The length tells which suite a stored key has.
 pub const SECRET_LEN: usize = 64;
 pub const RECOVERY_SECRET_LEN: usize = SECRET_LEN + SLH_SECRET_SEED;
 
@@ -81,17 +81,18 @@ impl std::fmt::Debug for PublicKey {
     }
 }
 
+fn hash_based(suite: &Suite) -> bool {
+    suite.id == SIG_RECOVERY.id
+}
+
 impl PublicKey {
     /// Parse and validate, including that both component keys are usable. The suite must be
-    /// approved and must be the one policy assigns to the key's usage.
+    /// approved and must be one that policy allows for the key's usage.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let mut reader = Reader::new(bytes, "public key");
-        let suite = approved(reader.u16()?, Kind::Signature)?;
+        let suite = reader.u16()?;
         let usage = KeyUsage::from_byte(reader.u8()?)?;
-        if usage.suite() != suite {
-            return Err(CryptoError::SuiteNotAllowed(suite.id));
-        }
-        if usage == KeyUsage::Recovery {
+        if hash_based(usage.accept(suite)?) {
             reader.raw(SLH_PUBLIC)?;
         }
         let mldsa = reader.raw(MLDSA_PUBLIC)?;
@@ -159,12 +160,13 @@ impl PublicKey {
     pub fn verify(&self, purpose: Purpose, message: &[u8], signature: &[u8]) -> Result<()> {
         purpose.require_usage(self.usage)?;
         let mut reader = Reader::new(signature, "signature");
-        let suite = approved(reader.u16()?, Kind::Signature)?;
-        if suite != self.usage.suite() {
+        let suite = self.usage.accept(reader.u16()?)?;
+        // The suite of the key, not merely one that would be allowed.
+        if suite.id != self.suite_id() {
             return Err(CryptoError::SuiteNotAllowed(suite.id));
         }
         let representative = representative(purpose.context().as_bytes(), message)?;
-        if suite.id == SIG_RECOVERY.id {
+        if hash_based(suite) {
             let slh = reader.raw(SLH_SIGNATURE)?;
             self.verify_slh(&representative, slh)?;
         }
@@ -266,8 +268,14 @@ impl std::fmt::Debug for SigningKey {
 impl SigningKey {
     /// Fresh random secret bytes for [`Self::from_secret`].
     pub fn generate_secret(usage: KeyUsage) -> Result<Zeroizing<Vec<u8>>> {
+        Self::generate_secret_in(usage, usage.suite())
+    }
+
+    /// The same for one of the suites of this usage.
+    pub fn generate_secret_in(usage: KeyUsage, suite: &Suite) -> Result<Zeroizing<Vec<u8>>> {
+        let len = if hash_based(usage.accept(suite.id)?) { RECOVERY_SECRET_LEN } else { SECRET_LEN };
         loop {
-            let mut secret = Zeroizing::new(vec![0u8; Self::secret_len(usage)]);
+            let mut secret = Zeroizing::new(vec![0u8; len]);
             random::fill(&mut secret)?;
             // A random P-256 scalar is out of range with probability 2^-32.
             if SoftwareP256::from_scalar(&secret[32..SECRET_LEN]).is_ok() {
@@ -276,30 +284,38 @@ impl SigningKey {
         }
     }
 
+    /// The length for the first suite of this usage.
     pub fn secret_len(usage: KeyUsage) -> usize {
-        if usage == KeyUsage::Recovery { RECOVERY_SECRET_LEN } else { SECRET_LEN }
+        if hash_based(usage.suite()) { RECOVERY_SECRET_LEN } else { SECRET_LEN }
+    }
+
+    /// Fresh random bytes for [`Self::from_backend`].
+    pub fn generate_backend_secret(usage: KeyUsage, suite: &Suite) -> Result<Zeroizing<Vec<u8>>> {
+        let len = if hash_based(usage.accept(suite.id)?) { 32 + SLH_SECRET_SEED } else { 32 };
+        let mut secret = Zeroizing::new(vec![0u8; len]);
+        random::fill(&mut secret)?;
+        Ok(secret)
     }
 
     /// `ml-dsa seed 32 | p256 scalar 32 | [slh-dsa seeds 72]`.
     pub fn from_secret(usage: KeyUsage, secret: &[u8]) -> Result<Self> {
-        if secret.len() != Self::secret_len(usage) {
+        if ![SECRET_LEN, RECOVERY_SECRET_LEN].contains(&secret.len()) {
             return Err(CryptoError::Malformed("secret key"));
         }
         let ecdsa = Box::new(SoftwareP256::from_scalar(&secret[32..SECRET_LEN])?);
-        let slh = (usage == KeyUsage::Recovery).then(|| {
-            let seeds = &secret[SECRET_LEN..];
-            slh_dsa::SigningKey::slh_keygen_internal(&seeds[..24], &seeds[24..48], &seeds[48..])
-        });
-        Self::assemble(usage, &secret[..32], ecdsa, slh)
+        Self::assemble(usage, &secret[..32], ecdsa, &secret[SECRET_LEN..])
     }
 
     /// A key whose classical half stays in a key store. Not available for recovery keys, which
-    /// are kept offline as one secret.
-    pub fn from_backend(usage: KeyUsage, mldsa_seed: &[u8; 32], ecdsa: Box<dyn EcdsaBackend>) -> Result<Self> {
+    /// are kept offline as one secret. `secret` is `ml-dsa seed 32 | [slh-dsa seeds 72]`.
+    pub fn from_backend(usage: KeyUsage, secret: &[u8], ecdsa: Box<dyn EcdsaBackend>) -> Result<Self> {
         if usage == KeyUsage::Recovery {
             return Err(CryptoError::WrongKeyUsage);
         }
-        Self::assemble(usage, mldsa_seed, ecdsa, None)
+        if ![32, 32 + SLH_SECRET_SEED].contains(&secret.len()) {
+            return Err(CryptoError::Malformed("secret key"));
+        }
+        Self::assemble(usage, &secret[..32], ecdsa, &secret[32..])
     }
 
     /// Derive a key from 256 bits of entropy, such as a [`crate::recovery`] code.
@@ -319,11 +335,16 @@ impl SigningKey {
         usage: KeyUsage,
         seed: &[u8],
         ecdsa: Box<dyn EcdsaBackend>,
-        slh: Option<slh_dsa::SigningKey<Sha2_192s>>,
+        slh_seeds: &[u8],
     ) -> Result<Self> {
+        let suite = if slh_seeds.is_empty() { SIG_COMPOSITE } else { SIG_RECOVERY };
+        // A secret of another length than this usage allows is not a key of this usage.
+        usage.accept(suite.id).map_err(|_| CryptoError::Malformed("secret key"))?;
+        let slh = hash_based(&suite)
+            .then(|| slh_dsa::SigningKey::<Sha2_192s>::slh_keygen_internal(&slh_seeds[..24], &slh_seeds[24..48], &slh_seeds[48..]));
         let mldsa = PqdsaKeyPair::from_seed(&ML_DSA_65_SIGNING, seed)
             .map_err(|_| CryptoError::Malformed("secret key"))?;
-        let mut encoded = Writer::new().u16(usage.suite().id).u8(usage as u8);
+        let mut encoded = Writer::new().u16(suite.id).u8(usage as u8);
         if let Some(slh) = &slh {
             encoded = encoded.raw(&slh.as_ref().to_bytes());
         }
@@ -340,7 +361,7 @@ impl SigningKey {
     pub fn sign(&self, purpose: Purpose, message: &[u8]) -> Result<Vec<u8>> {
         purpose.require_usage(self.public.usage)?;
         let representative = representative(purpose.context().as_bytes(), message)?;
-        let mut out = Writer::new().u16(self.public.usage.suite().id);
+        let mut out = Writer::new().u16(self.public.suite_id());
         if let Some(slh) = &self.slh {
             let hedge = random::bytes::<24>()?;
             let signature = slh

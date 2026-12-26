@@ -362,6 +362,33 @@ fn write_golden() {
     std::fs::write(format!("{folder}/identity-v2.expected.json"), serde_json::to_vec_pretty(&expected).unwrap()).unwrap();
 }
 
+/// The same for a log whose identity key moved from suite 0x0101 to 0x0102.
+#[test]
+fn golden_log_with_two_suites_is_stable() {
+    let read = |name: &str| std::fs::read(format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    let book = IdentityBook::from_canonical_bytes(&read("identity-v2-two-suites.json")).expect("suites 0x0101 and 0x0102 are readable");
+    let expected: serde_json::Value = serde_json::from_slice(&read("identity-v2-two-suites.expected.json")).unwrap();
+    assert_eq!((book.id().to_hex(), hex(book.head())), (expected["id"].as_str().unwrap().into(), expected["head"].as_str().unwrap().into()));
+    assert_eq!((book.len(), book.identity_epoch(), book.identity_key().suite_id()), (3, 2, 0x0102));
+    assert_eq!((book.trust("phone"), book.trust("laptop")), (Trust::Active, Trust::Active));
+}
+
+#[test]
+#[ignore = "writes the fixture"]
+fn write_golden_with_two_suites() {
+    let (owner, mut book) = owner();
+    let suite = KeyUsage::Identity.next_suite(0x0101).unwrap();
+    let secret = traceweave_crypto::SigningKey::generate_secret_in(KeyUsage::Identity, suite).unwrap();
+    let next = traceweave_crypto::SigningKey::from_secret(KeyUsage::Identity, &secret).unwrap();
+    book.enroll(&owner.identity, request("phone", 7), 1).unwrap();
+    book.rotate_identity(&owner.identity, &next, RotationReason::AlgorithmMigration, 2).unwrap();
+    book.enroll(&next, request("laptop", 8), 3).unwrap();
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
+    std::fs::write(format!("{folder}/identity-v2-two-suites.json"), book.canonical_bytes().unwrap()).unwrap();
+    let expected = serde_json::json!({ "id": book.id().to_hex(), "head": hex(book.head()) });
+    std::fs::write(format!("{folder}/identity-v2-two-suites.expected.json"), serde_json::to_vec_pretty(&expected).unwrap()).unwrap();
+}
+
 #[test]
 fn recovery_keeps_history_but_clears_authority() {
     let mut state = SubstrateState::new();
@@ -396,4 +423,48 @@ fn recovery_keeps_history_but_clears_authority() {
         restored.tasks["task-1"].clone().begin_effect("op-1", "calendar", "write", 30),
         Err(traceweave_portable::CheckpointError::NeedsReconciliation("op-1".into()))
     );
+}
+
+/// A log with keys of two suites: what the old key signed stays valid, the id and the devices stay,
+/// and nobody can lead the identity back to the weaker suite.
+#[test]
+fn an_identity_moves_to_a_stronger_suite_and_keeps_its_history() {
+    let strong = || {
+        let suite = KeyUsage::Identity.next_suite(KeyUsage::Identity.suite().id).unwrap();
+        let secret = traceweave_crypto::SigningKey::generate_secret_in(KeyUsage::Identity, suite).unwrap();
+        traceweave_crypto::SigningKey::from_secret(KeyUsage::Identity, &secret).unwrap()
+    };
+    let (owner, mut book) = owner();
+    let id = book.id();
+    book.enroll(&owner.identity, request("phone", 7), 1).unwrap();
+    let before = book.clone();
+
+    // Planned: the old key signs its successor, devices stay enrolled.
+    let next = strong();
+    book.rotate_identity(&owner.identity, &next, RotationReason::AlgorithmMigration, 2).unwrap();
+    book.enroll(&next, request("laptop", 8), 3).unwrap();
+    assert_eq!((book.id(), book.identity_key().suite_id()), (id, 0x0102));
+    assert_eq!((book.trust("phone"), book.trust("laptop")), (Trust::Active, Trust::Active));
+    assert_eq!(reload(&book), book);
+    let mut peer = before.clone();
+    assert_eq!(peer.adopt(&book), Ok(Adoption::Extended { records: 2 }));
+    assert_eq!(peer, book);
+
+    // Neither the identity key nor the recovery key leads back.
+    let kept = book.clone();
+    let weak = key(KeyUsage::Identity, 3);
+    assert_eq!(book.rotate_identity(&next, &weak, RotationReason::Scheduled, 4), Err(IdentityError::WeakerSuite));
+    assert_eq!(book.recover_identity(&owner.recovery, &weak, RecoveryReason::KeyLost, 4), Err(IdentityError::WeakerSuite));
+    assert_eq!(book, kept);
+    book.rotate_identity(&next, &strong(), RotationReason::Scheduled, 4).unwrap();
+
+    // After a break: only the recovery key signs. A peer that knows the old log follows.
+    let mut broken = before.clone();
+    broken.recover_identity(&owner.recovery, &strong(), RecoveryReason::AlgorithmFailure, 5).unwrap();
+    assert_eq!((broken.id(), broken.identity_key().suite_id()), (id, 0x0102));
+    assert!(matches!(broken.trust("phone"), Trust::Revoked { .. }));
+    assert_eq!(broken.enroll(&owner.identity, request("ghost", 9), 6), Err(IdentityError::WrongAuthority));
+    let mut peer = before;
+    peer.adopt(&reload(&broken)).unwrap();
+    assert_eq!(peer, broken);
 }

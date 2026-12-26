@@ -393,6 +393,19 @@ public final class SessionHostTest {
         store.getWritableDatabase().execSQL("UPDATE tasks SET sealed_payload=zeroblob(60) WHERE id='" + id + "'");
     }
 
+    private static org.json.JSONObject draft() throws Exception {
+        return ExternalAction.calendarDraft("Call", 1000, 2000).put("draftId", "draft-1");
+    }
+
+    /** A task whose calendar draft waits for the user. */
+    private static String readyTask(AgentStore store) throws Exception {
+        String id = store.createTask("Task one").id;
+        store.savePlan(id, calendarPlan(id));
+        store.getWritableDatabase().execSQL("UPDATE tasks SET status='active', execution_version=2 WHERE id='" + id + "'");
+        store.prepareExternalDraft(id, 0, draft().toString());
+        return id;
+    }
+
     /** The archive is from before the action ran, so its copy must not offer the action again. */
     static void testRestoredTaskDoesNotRepeatAnAction() throws Exception {
         AgentStore store = new AgentStore(app());
@@ -423,14 +436,78 @@ public final class SessionHostTest {
         store.close();
     }
 
-    static void testRestoredTaskStaysCancelled() throws Exception {
+    /** The app knows that nothing was handed off, so the user may try again. */
+    static void testRestoredTaskAfterAFailedLaunch() throws Exception {
+        AgentStore store = new AgentStore(app());
+        String id = readyTask(store);
+        String attempt = store.claimExternalAction(id, 0, "draft-1", draft());
+        that(store.recordExternalOutcome(id, 0, attempt, true, "launch_exception"), "the launch failed");
+        byte[] failed = store.exportArchive(PASSPHRASE);
+        damageTask(store, id);
+        store.importReviewedArchive(review(store, failed), new HashMap<>());
+        same(AgentStore.FAILED + " " + ExecutionPlan.STEP_FAILED,
+            store.getTask(id).status + " " + store.getTask(id).plan.steps.get(0).status, "retry is possible");
+        store.close();
+    }
+
+    /** With the attempt from the audit trail the file can still be verified. */
+    static void testRestoredTaskKeepsTheAttempt() throws Exception {
+        AgentStore store = new AgentStore(app());
+        String id = readyTask(store);
+        byte[] ready = store.exportArchive(PASSPHRASE);
+        String attempt = store.claimExternalAction(id, 0, "draft-1", draft());
+        damageTask(store, id);
+        store.importReviewedArchive(review(store, ready), new HashMap<>());
+        same(attempt, new org.json.JSONObject(store.getTask(id).plan.steps.get(0).observation).optString("attemptId"), "attempt");
+        store.close();
+    }
+
+    /** An outcome that is unknown stays so, also if the trail lost the hand-off and the copy has no steps yet. */
+    static void testRestoredTaskWithoutItsHistory() throws Exception {
         AgentStore store = new AgentStore(app());
         String id = store.createTask("Task one").id;
+        store.savePlan(id, new ExecutionPlan(id, "Task", java.util.Collections.emptyList(), 1, 0));
+        byte[] archive = store.exportArchive(PASSPHRASE);
+        store.getWritableDatabase().execSQL("UPDATE tasks SET status='outcome_unknown' WHERE id='" + id + "'");
+        damageTask(store, id);
+        store.importReviewedArchive(review(store, archive), new HashMap<>());
+        same(AgentStore.OUTCOME_UNKNOWN, store.getTask(id).status, "not planned again");
+        store.close();
+    }
+
+    /** A task that never had an external action comes back as the archive has it. */
+    static void testRestoredTaskWithoutActionStaysCompleted() throws Exception {
+        AgentStore store = new AgentStore(app());
+        String id = store.createTask("Task one").id;
+        byte[] queued = store.exportArchive(PASSPHRASE);
+        // A completed task without a result would not be a valid record.
+        android.content.ContentValues values = new android.content.ContentValues();
+        values.put("status", AgentStore.COMPLETED);
+        values.put("sealed_payload", SealedBlob.seal(new StoreKeys(), StoreKeys.CURRENT, new org.json.JSONObject().put("title", "Task one")
+            .put("result", "Done").toString().getBytes(StandardCharsets.UTF_8), AgentStore.place("tasks", id)));
+        values.put("execution_version", 2);
+        store.getWritableDatabase().update("tasks", values, "id=?", new String[]{id});
+        byte[] completed = store.exportArchive(PASSPHRASE);
+        for (byte[] archive : new byte[][]{completed, queued}) {
+            store.getWritableDatabase().execSQL("UPDATE tasks SET status='completed' WHERE id='" + id + "'");
+            damageTask(store, id);
+            store.importReviewedArchive(review(store, archive), new HashMap<>());
+            same(archive == completed ? AgentStore.COMPLETED : AgentStore.QUEUED, store.getTask(id).status, "as in the archive");
+        }
+        that(!recorded(store, "imported_action_outcome_unknown"), "no false note");
+        store.close();
+    }
+
+    static void testRestoredTaskStaysCancelled() throws Exception {
+        AgentStore store = new AgentStore(app());
+        String id = readyTask(store);
         byte[] archive = store.exportArchive(PASSPHRASE);
         store.getWritableDatabase().execSQL("UPDATE tasks SET status='cancelled' WHERE id='" + id + "'");
         damageTask(store, id);
         store.importReviewedArchive(review(store, archive), new HashMap<>());
-        same(AgentStore.CANCELLED + " Task one", store.getTask(id).status + " " + store.getTask(id).title, "cancelled");
+        AgentStore.Task task = store.getTask(id);
+        same(AgentStore.CANCELLED + " " + ExecutionPlan.STEP_CANCELLED + " Task one",
+            task.status + " " + task.plan.steps.get(0).status + " " + task.title, "cancelled");
         store.close();
     }
 

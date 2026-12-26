@@ -384,18 +384,64 @@ fn recovery_after_a_theft_discards_what_the_thief_signed() {
     assert_eq!(show(&dir)["memories"], 1);
 }
 
+/// The whole way: a node with history leaves the suite that failed. The id, the memories and the
+/// other node's trust in the log survive, and every signed file works with the new kind of key.
 #[test]
-fn recovery_from_a_broken_algorithm_needs_another_one() {
+fn recovery_from_a_broken_algorithm_moves_to_a_stronger_one() {
     let sandbox = Sandbox::new("algorithm-failure");
-    let dir = sandbox.dir("node");
+    let (dir, other) = (sandbox.dir("node"), sandbox.dir("other"));
     let secret = code(&init(&dir, "1000"));
     let id = identity_id(&dir);
+    join(&dir, &other, "1100");
+    add_memory(&dir, "mem-1");
+    let suite = |dir: &Path| json(&ok(&["identity-log", "--dir", text(dir)]))["identity_suite"].as_str().unwrap().to_string();
+    let (first, second) = ("mldsa65-ecdsa-p256-sha512", "mldsa65-ecdsa-p256-sha512+slhdsa-sha2-192s");
+    assert_eq!(suite(&dir), first);
     let args = [
         "recover", "--dir", text(&dir), "--identity-id", &id, "--recovery-code", &secret, "--reason", "algorithm-failure",
     ];
-    refused(&args, "suite that failed");
-    assert_eq!(status(&dir)["active_devices"], 1, "nothing changed");
-    ok(&[&args[..], &["--accept-same-suite", "true"]].concat());
+    assert_eq!(json(&ok(&args))["identity_suite"], second);
+    assert_eq!((suite(&dir), identity_id(&dir), show(&dir)["memories"].as_u64()), (second.to_string(), id.clone(), Some(1)));
     let log = ok(&["identity-log", "--dir", text(&dir)]);
     assert!(log.contains("AlgorithmFailure"), "the reason is part of the signed record: {log}");
+
+    // The other node follows, comes back as a new device and exchanges content.
+    let adopted = json(&ok(&["identity-import", "--dir", text(&other), "--in", text(&identity_log(&dir))]));
+    assert_eq!(adopted["device_status"], "revoked");
+    let request = sandbox.file("again.json");
+    ok(&["key-request", "--dir", text(&other), "--out", text(&request), "--new-device", "true"]);
+    trust(&dir, &request, &[]);
+    ok(&["identity-import", "--dir", text(&other), "--in", text(&identity_log(&dir))]);
+    ok(&import_args(&other, &sealed(&sandbox, &dir, &other, "4500")));
+    assert_eq!(show(&other)["memories"], 1);
+
+    // Files signed by the identity key are larger now and still checked.
+    let (plain, signed) = (write(&sandbox, "pin.json", br#"{"version":1,"max_age_ms":1000}"#), sandbox.file("pin.signed"));
+    ok(&["pin-sign", "--dir", text(&dir), "--in", text(&plain), "--out", text(&signed)]);
+    // Nothing listens there: the pin was accepted if the connection is what fails.
+    let pull = ["sync-url", "--dir", text(&other), "--url", "https://127.0.0.1:1", "--token", "token-test-1234567890",
+        "--require-signed-pins", "true", "--pin-file"];
+    refused(&[&pull[..], &[text(&signed)]].concat(), "connect");
+    refused(&[&pull[..], &[text(&plain)]].concat(), "sign");
+
+    // A planned change stays with the stronger suite, and there is none after it.
+    assert_eq!(json(&ok(&["rotate-identity-key", "--dir", text(&dir)]))["identity_suite"], second);
+    refused(&["rotate-identity-key", "--dir", text(&dir), "--reason", "algorithm-migration"], "no stronger algorithm suite");
+    refused(&args, "no stronger algorithm suite");
+    assert_eq!(status(&dir)["active_devices"], 2, "nothing changed");
+    assert_eq!(json(&ok(&[&args[..], &["--accept-same-suite", "true"]].concat()))["identity_suite"], second);
+}
+
+#[test]
+fn a_planned_migration_keeps_the_devices() {
+    let sandbox = Sandbox::new("algorithm-migration");
+    let (dir, other) = (sandbox.dir("node"), sandbox.dir("other"));
+    init(&dir, "1000");
+    join(&dir, &other, "1100");
+    let rotated = json(&ok(&["rotate-identity-key", "--dir", text(&dir), "--reason", "algorithm-migration"]));
+    assert_eq!(rotated["identity_suite"], "mldsa65-ecdsa-p256-sha512+slhdsa-sha2-192s");
+    ok(&["identity-import", "--dir", text(&other), "--in", text(&identity_log(&dir))]);
+    add_memory(&other, "mem-1");
+    ok(&import_args(&dir, &sealed(&sandbox, &other, &dir, "4500")));
+    assert_eq!((status(&dir)["active_devices"].clone(), show(&dir)["memories"].clone()), (2.into(), 1.into()));
 }

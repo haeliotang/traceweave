@@ -431,11 +431,18 @@ impl Server {
 
     fn serve_stream(&self, stream: &mut (impl Read + Write), remote: &str, peer: Option<&Peer>) {
         let response = match read_request(stream, self.max_body) {
-            Ok(request) => self.answer(&request, remote, peer).unwrap_or_else(|error| {
-                // The detail concerns this node, not the caller.
-                eprintln!("request failed: {error}");
-                Response::error("500 Internal Server Error", "the node could not answer")
-            }),
+            Ok(request) => {
+                let response = self.answer(&request, remote, peer).unwrap_or_else(|error| {
+                    // The detail concerns this node, not the caller.
+                    eprintln!("request failed: {error}");
+                    Response::error("500 Internal Server Error", "the node could not answer")
+                });
+                // Here and not in the import: a log that is not read must not stop the other requests.
+                if (request.method.as_str(), request.path.as_str()) == ("POST", "/handoff") {
+                    handoff::log_refused(&serde_json::from_slice(&response.body).unwrap_or_default());
+                }
+                response
+            }
             Err(error) if error.contains("too large") => Response::error("413 Payload Too Large", "request body too large"),
             Err(_) => return,
         };
@@ -862,6 +869,22 @@ impl Channel {
     }
 }
 
+/// What the peer says about our handoff. Only the known fields, with their types: the rest of the
+/// answer is the peer's text and has no place in our report.
+fn push_report(answer: &[u8]) -> NodeResult<serde_json::Value> {
+    #[derive(serde::Deserialize, serde::Serialize)]
+    struct Report {
+        memories_merged: u64,
+        tasks_added: u64,
+        task_conflicts: u64,
+        records_refused: Vec<String>,
+        policies_not_applied: Vec<String>,
+    }
+    let report: Report = serde_json::from_slice(answer)
+        .map_err(|error| format!("the peer took the push, but its answer is not understood: {error}"))?;
+    serde_json::to_value(report).map_err(text)
+}
+
 pub fn command_sync_url(args: &Args) -> NodeResult<String> {
     let mut node = Node::open(Path::new(args.get("dir")?))?;
     let pin = match args.optional("pin-file") {
@@ -982,7 +1005,7 @@ pub fn command_sync_url(args: &Args) -> NodeResult<String> {
         };
         let answer = channel.exchange(&client.authority, "POST", "/handoff", &auth, &body, "push")?;
         // The peer took the handoff, but it may have left out some of its records.
-        push_result = serde_json::from_slice(&answer).map_err(|error| format!("the answer to the push: {error}"))?;
+        push_result = push_report(&answer)?;
     }
     Ok(serde_json::json!({
         "imported": imported,

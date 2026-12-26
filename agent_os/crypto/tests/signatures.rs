@@ -241,3 +241,57 @@ fn debug_output_has_no_secret() {
     assert!(!text.contains(&traceweave_crypto::encoding::hex(&secret[..8])));
     assert!(text.len() < 120, "{text}");
 }
+
+/// An identity key may move to the suite with a hash-based part; a device key may not.
+#[test]
+fn an_identity_key_can_have_the_stronger_suite() {
+    let (first, second) = (KeyUsage::Identity.suite(), KeyUsage::Identity.next_suite(0x0101).unwrap());
+    assert_eq!((first.id, second.id, KeyUsage::Identity.next_suite(0x0102)), (0x0101, 0x0102, None));
+    let secret = SigningKey::generate_secret_in(KeyUsage::Identity, second).unwrap();
+    let key = SigningKey::from_secret(KeyUsage::Identity, &secret).unwrap();
+    assert_eq!(key.public().suite_id(), 0x0102);
+    assert_eq!(&PublicKey::decode(key.public().encode()).unwrap(), key.public());
+
+    let sign = |message: &[u8]| key.sign(purpose::IDENTITY_RECORD, message).unwrap();
+    let verify = |signature: &[u8]| key.public().verify(purpose::IDENTITY_RECORD, b"m", signature);
+    let (good, other) = (sign(b"m"), sign(b"x"));
+    verify(&good).unwrap();
+    // Every part counts, also when only the two parts of the first suite are good.
+    let (slh, mldsa) = (2 + SLH_SIG, 2 + SLH_SIG + MLDSA_SIG);
+    for mixed in [
+        [&other[..slh], &good[slh..]].concat(),
+        [&good[..slh], &other[slh..mldsa], &good[mldsa..]].concat(),
+        [&good[..mldsa], &other[mldsa..]].concat(),
+    ] {
+        assert_eq!(verify(&mixed), Err(CryptoError::BadSignature));
+    }
+    // 0x0101 is allowed for identity keys, but not for this one.
+    let stripped = [&[1u8, 1u8], &good[slh..]].concat();
+    assert_eq!(verify(&stripped), Err(CryptoError::SuiteNotAllowed(0x0101)));
+
+    for usage in [KeyUsage::Device, KeyUsage::Release, KeyUsage::Approval] {
+        assert_eq!(SigningKey::generate_secret_in(usage, second).unwrap_err(), CryptoError::SuiteNotAllowed(0x0102));
+        assert!(SigningKey::from_secret(usage, &secret).is_err(), "{usage:?}");
+        assert_eq!(usage.next_suite(0x0101), None);
+    }
+    assert!(SigningKey::from_secret(KeyUsage::Recovery, &secret[..64]).is_err());
+    assert!(KeyUsage::Identity.is_downgrade(0x0102, 0x0101));
+    assert!(!KeyUsage::Identity.is_downgrade(0x0101, 0x0102) && !KeyUsage::Identity.is_downgrade(0x0102, 0x0102));
+}
+
+#[test]
+fn a_key_store_half_works_with_the_stronger_suite() {
+    use aws_lc_rs::signature::{EcdsaKeyPair, ECDSA_P256_SHA256_ASN1_SIGNING};
+    let store = || Box::new(Store {
+        inner: EcdsaKeyPair::generate(&ECDSA_P256_SHA256_ASN1_SIGNING).unwrap(),
+        fault: Arc::new(Mutex::new(None)),
+    });
+    let suite = KeyUsage::Identity.next_suite(0x0101).unwrap();
+    let secret = SigningKey::generate_backend_secret(KeyUsage::Identity, suite).unwrap();
+    let key = SigningKey::from_backend(KeyUsage::Identity, &secret, store()).unwrap();
+    assert_eq!(key.public().suite_id(), 0x0102);
+    let signature = key.sign(purpose::IDENTITY_RECORD, b"m").unwrap();
+    key.public().verify(purpose::IDENTITY_RECORD, b"m", &signature).unwrap();
+    assert!(SigningKey::from_backend(KeyUsage::Device, &secret, store()).is_err());
+    assert!(SigningKey::from_backend(KeyUsage::Identity, &secret[..64], store()).is_err());
+}

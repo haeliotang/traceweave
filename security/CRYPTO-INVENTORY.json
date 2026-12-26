@@ -813,14 +813,6 @@
     },
     {
       "path": "agent_os/crypto/src/tls.rs",
-      "algorithm": "chacha20-poly1305",
-      "role": "TLS record encryption",
-      "status": "approved",
-      "reason": "256-bit key; offered next to AES-256.",
-      "owner": "capability layer"
-    },
-    {
-      "path": "agent_os/crypto/src/tls.rs",
       "algorithm": "crypto-library",
       "role": "implementation",
       "status": "approved",
@@ -844,14 +836,6 @@
       "reason": "The only group offered.",
       "owner": "capability layer",
       "part_of": "0x0301"
-    },
-    {
-      "path": "agent_os/crypto/src/tls.rs",
-      "algorithm": "sha-256",
-      "role": "TLS transcript hash",
-      "status": "approved",
-      "reason": "TLS_CHACHA20_POLY1305_SHA256 is offered next to AES-256.",
-      "owner": "capability layer"
     },
     {
       "path": "agent_os/crypto/src/tls.rs",
@@ -1175,6 +1159,38 @@
       "status": "external",
       "reason": "Test of the engine above.",
       "owner": "node"
+    },
+    {
+      "path": "agent_os/node/tests/identity.rs",
+      "algorithm": "ecdsa-p256",
+      "role": "test",
+      "status": "external",
+      "reason": "Text of a suite name in the output; nothing is computed here.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/node/tests/identity.rs",
+      "algorithm": "ml-dsa",
+      "role": "test",
+      "status": "external",
+      "reason": "Text of a suite name in the output; nothing is computed here.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/node/tests/identity.rs",
+      "algorithm": "sha-512",
+      "role": "test",
+      "status": "external",
+      "reason": "Text of a suite name in the output; nothing is computed here.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/node/tests/identity.rs",
+      "algorithm": "slh-dsa",
+      "role": "test",
+      "status": "external",
+      "reason": "Text of a suite name in the output; nothing is computed here.",
+      "owner": "tests"
     },
     {
       "path": "agent_os/node/tests/keys.rs",

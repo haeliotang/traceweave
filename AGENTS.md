@@ -5,7 +5,8 @@
 These rules follow from `docs/adr_crypto_agility_2026-12-26.md`.
 
 1. Use `agent_os/crypto`. Do not call a crypto library, name an algorithm or open a TLS
-   configuration anywhere else. Android Keystore keys are the only exception.
+   configuration anywhere else. The exceptions are in the inventory: Android Keystore keys, the reader
+   for old phone archives, the key agent, and the Edge channel and backup. Do not add one.
 2. Pick a purpose from `policy::purpose`. A new kind of signed or sealed data needs a new purpose.
 3. Refuse what you do not know: unknown suite, version, usage, extra bytes. Never fall back.
 4. If a check, a key store or the random source fails, stop. Never continue in plaintext and never

@@ -34,8 +34,8 @@ It is a headless, cross-platform Rust node with the same state semantics on macO
 
 | Layer | What exists today |
 | :--- | :--- |
-| **PC-0 portable core** | canonical state v6, vector-clock memories with tombstones, task checkpoints, effect records, policy merge, SHA-256 audit chain — 39 tests |
-| **PC-1 reference node** | headless CLI, hybrid ML-DSA-65 + P-256 device identity, signed/sealed handoffs, loopback HTTP serve/sync, pinned device/identity/audit-head, effect reconciliation — 107 tests |
+| **PC-0 portable core** | canonical state v6, vector-clock memories with tombstones, task checkpoints, effect records, policy merge, SHA-256 audit chain |
+| **PC-1 reference node** | headless CLI, hybrid ML-DSA-65 + P-256 device identity, signed/sealed handoffs, loopback HTTP serve/sync, pinned device/identity/audit-head, effect reconciliation |
 | **PC-2 identity & recovery** | personal identity root separate from device keys, device enrollment/revocation, encrypted recovery that keeps history but drops grants |
 | **PC-3 task continuity** | checkpoints resume on another node without replaying external effects; a changed model needs its own grant |
 | **Proof H** | Android → macOS continuity passed (real Pixel archive, Keystore-signed handoff) |
@@ -45,8 +45,8 @@ Run the whole thing with `agent_os/scripts/portable_verify_all.sh` (tests plus t
 [the phase summary](docs/portable_substrate_phase_summary_2026-11-14.md) for a one-page orientation,
 [the status matrix](docs/portable_substrate_status_2026-11-14.md) for what is proven, simulated, or
 still missing, or [the next-steps report](docs/portable_substrate_next_steps_2026-11-14.md) for the
-short version and the bounded follow-ups. Track A (0.1.5) stays frozen; Track B works on a local branch and does not change the
-frozen database or wire format.
+short version and the bounded follow-ups. Track A (0.1.5) stays frozen. The branch `security/pqc-migration` changes the database schema,
+the archive format and the sync protocol; see [the migration report](security/PQC-MIGRATION-REPORT.md).
 
 ## 0. Download and Install
 
@@ -84,10 +84,12 @@ Every published build is a **development-key side load**, not a store build and 
    | :--- | :--- |
    | 0.1.0 – 0.1.3 | 13 |
    | 0.1.4 | 17 |
+   | this branch, not released | 21 |
 
    An older APK refuses to open a newer database (`onUpgrade` has no path and `onDowngrade`
-   throws). To go back to an older build: export an encrypted archive first, uninstall, install
-   the old APK, then import. Keep the previous APK until the new one has started successfully.
+   throws). Archives only move forward too: a build of this branch writes archive format `TAOS4`,
+   which 0.1.x cannot read. **Before you upgrade, export an archive with the old version** and keep
+   it with the old APK. It is the only way back, and it does not contain anything newer.
 
 **Permissions the app can request:** `INTERNET` (optional cloud planning, only after a per-request
 preview), `RECORD_AUDIO` (voice input, only while you hold the mic), `POST_NOTIFICATIONS`
@@ -162,8 +164,8 @@ Current status:
 
 | Workstream | Deliverable | Needs a second Android phone |
 | :--- | :--- | :--- |
-| **PC-0 portable core** | Started: [`agent_os/portable/`](agent_os/portable) — records, policy, checkpoints, audit, canonical state format v5 with identity, golden bytes, parity with the existing Rust core, identity + revocation + recovery simulation, 39 tests | No |
-| **PC-1 reference node** | Started: [`agent_os/node/`](agent_os/node) — headless one-shot node, hybrid ML-DSA-65 + P-256 device identity (file, macOS Keychain or non-exportable Keychain key via key agent), encrypted state exchange, post-restart recovery, recovery-secret rebuild, Agent Sessions, Linux Secret Service backend (verified on Linux), Android archive extraction, sealed signed handoffs, task-step export, end-to-end PC-3 with HTTP effects and capability negotiation, clipboard, Reminders, Calendar, local Ollama models, model-generated plans, plan execution with per-step payloads, canonical state v3, Android v3 handoffs, Argon2id envelopes, signed external adapters, Android step continuation, revocation-enforced imports, model-backed Android synthesis with scope-selected models with node-level strict synthesis, state-carried policies (v4), Android v5 handoffs with a policy option, real note reading, model allowlists, tombstones, two-way task continuity, import previews, audit inspection, signed audit segments, node summaries, deduplicated foreign audit segments, unresolved-effect and step-regression import guards with canonical conflict records (v5), adapter allowlists, policy history, TWPH3 Argon2id handoffs, offline envelope/handoff verification, TWPH1 signing, three-node coordination, mailbox sync, loopback HTTP transport, recovery drill, private passphrase/token sources, labeled multi-token serve, token-device binding, signed HTTP challenges, serving timeouts, body caps, concurrency, a shared node lock, reproducible HTTP audit and protocol negotiation, a connection cap and recovery checks, sealed HTTP pushes, clear errors and sealed recovery, richer status, remote head pinning, allowlist merge, adapter denies, policy-unset tombstones, policy summaries, effect reconciliation counts, HTTP pending view, protocol discovery, client checks and separated identity fingerprints, preview identity checks, identity pinning, pin files, pin validation and versioned pins, signed pin files and state-hash pins, an isolated Android TWPH3 device round-trip with synthetic data, handoff timestamp guards and pin max-age, 128 CLI acceptance tests, a one-command continuity demo (`agent_os/scripts/portable_continuity_demo.sh`); **Proof H v1–v12 passed**: real Pixel archive migration, Keystore-signed handoff, real-data signing, production-device-key signing, task continuation, and strict-synthesis Android v5 states verified on macOS ([record](docs/proof_h_heterogeneous_2026-11-13.md)) | No |
+| **PC-0 portable core** | Started: [`agent_os/portable/`](agent_os/portable) — records, policy, checkpoints, audit, canonical state format v6 with identity, golden bytes, parity with the existing Rust core, identity + revocation + recovery simulation | No |
+| **PC-1 reference node** | **Now:** state version 6, handoff format `TWPH4`, pull protocol TRPT 2; older formats are read by `migrate` only ([formats](security/CRYPTO-ARCHITECTURE.md)). **History**, with the formats of that time: [`agent_os/node/`](agent_os/node) — headless one-shot node, hybrid ML-DSA-65 + P-256 device identity (file, macOS Keychain or non-exportable Keychain key via key agent), encrypted state exchange, post-restart recovery, recovery-secret rebuild, Agent Sessions, Linux Secret Service backend (verified on Linux), Android archive extraction, sealed signed handoffs, task-step export, end-to-end PC-3 with HTTP effects and capability negotiation, clipboard, Reminders, Calendar, local Ollama models, model-generated plans, plan execution with per-step payloads, canonical state v3, Android v3 handoffs, Argon2id envelopes, signed external adapters, Android step continuation, revocation-enforced imports, model-backed Android synthesis with scope-selected models with node-level strict synthesis, state-carried policies (v4), Android v5 handoffs with a policy option, real note reading, model allowlists, tombstones, two-way task continuity, import previews, audit inspection, signed audit segments, node summaries, deduplicated foreign audit segments, unresolved-effect and step-regression import guards with canonical conflict records (v5), adapter allowlists, policy history, TWPH3 Argon2id handoffs, offline envelope/handoff verification, TWPH1 signing, three-node coordination, mailbox sync, loopback HTTP transport, recovery drill, private passphrase/token sources, labeled multi-token serve, token-device binding, signed HTTP challenges, serving timeouts, body caps, concurrency, a shared node lock, reproducible HTTP audit and protocol negotiation, a connection cap and recovery checks, sealed HTTP pushes, clear errors and sealed recovery, richer status, remote head pinning, allowlist merge, adapter denies, policy-unset tombstones, policy summaries, effect reconciliation counts, HTTP pending view, protocol discovery, client checks and separated identity fingerprints, preview identity checks, identity pinning, pin files, pin validation and versioned pins, signed pin files and state-hash pins, an isolated Android TWPH3 device round-trip with synthetic data, handoff timestamp guards and pin max-age, a one-command continuity demo (`agent_os/scripts/portable_continuity_demo.sh`); **Proof H v1–v12 passed**: real Pixel archive migration, Keystore-signed handoff, real-data signing, production-device-key signing, task continuation, and strict-synthesis Android v5 states verified on macOS ([record](docs/proof_h_heterogeneous_2026-11-13.md)) | No |
 | **PC-2 identity & recovery** | Design + host simulation: [portable_identity_recovery_design_2026-11-13.md](docs/portable_identity_recovery_design_2026-11-13.md) — PRS-rooted personal identity, device enrollment/revocation/rotation, recovery that clears grants, identity in the canonical envelope (10 identity/state tests) | Design and simulation only |
 | **PC-3 task continuity** | Started: [`agent_os/node/`](agent_os/node) task commands — resume across devices, reconcile unknown effects, never replay a succeeded effect, re-authorize on the receiving device; a **real `file.write`** effect ran exactly once, and an **engine swap** (native vs openssl) kept task identity/history with per-engine grants ([record](docs/pc3_task_continuity_2026-11-14.md)) | Real capability + engine swap; LLM inference still out of scope |
 
@@ -174,7 +176,8 @@ and the new **Proof H** (Android ↔ macOS memory continuity) are in
 Two tracks keep the release honest: **Track A** is the frozen 0.1.5 release candidate — it only
 accepts fixes for critical Proof 1 defects and its acceptance stays `BLOCKED_BY_HARDWARE` until
 two Android devices run it; **Track B** is the Portable Substrate research line ([architecture](docs/portable_substrate_architecture_2026-11-14.md), [status](docs/portable_substrate_status_2026-11-14.md)), which must not
-change the frozen database, wire protocol or release status.
+change the release status. The database and wire protocol are frozen for 0.1.5 only; the branch
+`security/pqc-migration` replaces both.
 
 ---
 
@@ -187,7 +190,7 @@ change the frozen database, wire protocol or release status.
 | **Traceweave Runtime** | Rust 2021, C-ABI JNI | Experimental native core; the Rust daemon and its IPC runtime are disabled |
 | **Local planner and Rust core** | Rule planner in the APK; optional user-imported GGUF model; Rust components remain experimental | No model is bundled; the app can run a user-selected model file | No throughput benchmark claimed |
 | **App data and archive** | Android Keystore AES-GCM; passphrase-encrypted archive | Archive format versioned; not independently audited | No zero-knowledge or hardware-backing guarantee |
-| **Traceweave protocol** | JSON schemas, Android Binder, experimental Rust sync | Daemon IPC is disabled | Manual pairing + sync ships in the app and is validated on two installs of one device. **Single-writer assumption**: merge is tombstone-first vector-clock; two devices editing the same memory at once is unverified. Cross-device sync is unverified. The sync seed is wrapped by a non-exportable Keystore key |
+| **Traceweave protocol** | JSON schemas, Android Binder, experimental Rust sync | Daemon IPC is disabled | Manual pairing + sync ships in the app. The released version, with the old protocol, was validated on two installs of one device; protocol 2 on this branch has run on a computer only. **Single-writer assumption**: merge is tombstone-first vector-clock; two devices editing the same memory at once is unverified. Cross-device sync is unverified. The sync seed is wrapped by a non-exportable Keystore key |
 | **Traceweave Research** | Python research package | Recurrence and dynamical-systems methods | Research metrics require their own reproducible evidence |
 
 ---
@@ -210,7 +213,7 @@ concern in Android-specific machinery, which is exactly what PC-0 and PC-1 must 
 |  Audit hash chain + Keystore anchor | JobScheduler execution | Android View UI          |
 +-----------------------------------------------------------------------------------------+
           |
-          | Rust JNI boundary (sync transport only; agentosd remains disabled)
+          | Rust JNI boundary (sync, envelopes, signatures; agentosd is disabled)
           v
 +-----------------------------------------------------------------------------------------+
 |  Rust components: post-quantum TLS 1.3 sync, hybrid signatures, task journal,           |
@@ -243,7 +246,7 @@ The `TraceweaveProvider` ([`TraceweaveProvider.java`](agent_os/android/src/com/i
 
 ## 6. Practical Application Scenarios & Real-World Use Cases
 
-This section describes product hypotheses and experimental components, not capabilities delivered by the current app prototype. The repository does not contain an AOSP/GrapheneOS fork, a deployed third-party daemon, cross-app autonomous control, continuous sensor monitoring, wearable integration, or unattended background device-to-device sync. A manual pairing-and-sync entry ships in the released app and was validated on two isolated installs of one device; cross-device sync has not been verified. The sync runtime is included in every release and its packaging is checked by the release verifier. The Rust daemon is disabled pending authenticated IPC and encrypted persistence; performance and power figures below are not release guarantees.
+This section describes product hypotheses and experimental components, not capabilities delivered by the current app prototype. The repository does not contain an AOSP/GrapheneOS fork, a deployed third-party daemon, cross-app autonomous control, continuous sensor monitoring, wearable integration, or unattended background device-to-device sync. A manual pairing-and-sync entry ships in the released app and was validated there, with the old protocol, on two isolated installs of one device; the new protocol has not run on a phone, and cross-device sync has not been verified. The sync runtime is included in every release and its packaging is checked by the release verifier. The Rust daemon is disabled pending authenticated IPC and encrypted persistence; performance and power figures below are not release guarantees.
 
 ### 6.1 Third-Party Agent & Standalone Bot Ecosystem Integration
 

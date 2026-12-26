@@ -739,6 +739,18 @@ fn sync_watch_runs_bounded() {
     assert_eq!(show(&b)["memories"], 1);
 }
 
+#[test]
+fn text_from_another_device_does_not_act_on_the_terminal() {
+    let (sandbox, dir, mut phone) = with_phone("terminal");
+    let name = "task-\u{9b}2J\u{202e}\u{7f}é";
+    let mut state = SubstrateState::new();
+    state.put_task(task(name, 7, "g", 2000)).unwrap();
+    let file = write(&sandbox, "one.twph", &phone.handoff(&dir, 3000, &state));
+    let output = ok(&import_args(&dir, &file));
+    assert!(!output.contains(['\u{9b}', '\u{202e}', '\u{7f}']) && output.contains('é'), "{output:?}");
+    assert_eq!(json(&output)["records_refused"][0], format!("task {name}: its steps are not numbered in order"), "the value is the same");
+}
+
 /// The run that finds a bad record is not the last one, so the report of all runs names it.
 #[test]
 fn sync_watch_names_every_refused_record() {

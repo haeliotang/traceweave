@@ -6,16 +6,19 @@ A test fails if they differ. This page gives the reasons.
 ## States
 
 - **Approved**: may create and accept.
-- **Deprecated**: may be read by a `migrate` command, never created.
+- **Deprecated**: may be read by `migrate`, and by the phone app and `import-archive` after a
+  confirmation; never created.
 - **Forbidden**: refused everywhere.
 - **External**: used by a platform or a third party. Listed in the inventory with an owner and a
   reason. Grants no authority inside Traceweave.
 
 Unknown means refused.
 
-`check_crypto.py` enforces this outside tests: no status permits a forbidden algorithm, a replaced
-certificate check, or an algorithm name in Rust outside the capability layer. Exceptions are listed
-there with a reason. "Deprecated" is accepted only for the readers of old data named there.
+`check_crypto.py` enforces a part of this outside tests. No status permits MD5, SHA-1, DES, RC4,
+secp256k1, an unsafe cipher mode, a replaced certificate check, or an algorithm name in Rust outside
+the capability layer. A classical algorithm in Java, Python or C cannot be listed as approved, but it
+passes as "external" with an owner and a reason; whether that is right is for the reviewer to decide.
+Exceptions are listed in the script with a reason. "Deprecated" is accepted only for the readers of old data named there.
 
 ## Decisions
 
@@ -24,8 +27,10 @@ there with a reason. "Deprecated" is accepted only for the readers of old data n
 | Key establishment | X25519MLKEM768 only | RFC 10024, recommended by IANA; hybrid; the one group every supported stack has. No classical group is offered, so nothing can be downgraded |
 | Signatures | ML-DSA-65 with ECDSA P-256, composite | RFC 10073 is a published standard; P-256 can stay in phone and Mac key stores |
 | Recovery | plus SLH-DSA-SHA2-192s | hash-based: another kind of mathematics for the one key that overrules all others. Large and slow, but used only a few times |
+| Identity | first the composite; the recovery suite after a migration or an algorithm failure | the second suite holds when ML-DSA or ECDSA breaks. It is not the first choice because of its size and because its library has no audit |
 | Not chosen | FN-DSA, HQC | no final standard on 2026-12-26 |
 | Not chosen | composite X.509 certificates in TLS | still a draft; the device statement in a certificate extension gives the same binding with published parts |
+| TLS records | AES-256-GCM with SHA-384 only | one choice, nothing to negotiate |
 | Symmetric | AES-256-GCM, a new data key for each envelope | already strong enough; a key is used once, so nonces cannot repeat |
 | Hashes | SHA-256 stays for the audit chain, SHA-384 for new labels and ids | SHA-256 is not weakened in a way that matters here; replacing it would only change history |
 | Passphrases | Argon2id, 64 MiB, 3 passes, 4 lanes, at least 12 characters | RFC 9106, second recommended profile |

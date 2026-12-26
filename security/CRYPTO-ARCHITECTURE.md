@@ -6,10 +6,13 @@ component must do. What was tested, and what was not, is in `VERIFICATION-REPORT
 ## 1. Rules
 
 1. `agent_os/crypto` is the only Rust crate that names an algorithm. Other code names a *purpose*
-   and passes a key. Java names an algorithm only for keys that live in the Android Keystore.
+   and passes a key. Code that cannot call the crate names algorithms itself: Android Keystore keys,
+   the phone's reader for old archives, the macOS key agent, the Edge channel (OpenSSL) and the Edge
+   backup container (Python). Each use is in `CRYPTO-INVENTORY.json`.
 2. A suite is a number for one complete combination (`security/crypto-policy.json`). There are no
    per-algorithm switches, no negotiation and no fallback. Unknown, deprecated and forbidden
-   numbers are refused. A new suite needs a new number and a new format version.
+   numbers are refused. A new suite needs a new number. Where the data carries the number and a
+   reader refuses numbers it does not know, the format version stays; anywhere else it changes.
 3. Every signature is made for one purpose from a closed list. Every key has one usage. The
    usage is part of the key encoding and of the key id.
 4. All component signatures of a suite must verify. "Any one is enough" does not exist.
@@ -17,17 +20,26 @@ component must do. What was tested, and what was not, is in `VERIFICATION-REPORT
 6. Order and revocation come from the signed identity log, never from a time a signer wrote.
 7. If a check, a key store or the random source fails, the operation fails. Nothing is written
    or sent in plaintext instead.
-8. Old formats are read only by commands named `migrate`. There is no writer for them.
+8. Old formats are read only where section 11 says so: `migrate`, the phone and `import-archive`
+   after a confirmation, and once by the phone's storage upgrade. There is no writer for them.
 
 ## 2. Suites
 
 | Id | Use | Construction |
 | --- | --- | --- |
 | 0x0101 | identity, device, release and approval signatures | ML-DSA-65 + ECDSA P-256, composite (RFC 10073) |
-| 0x0102 | recovery signatures | 0x0101 + SLH-DSA-SHA2-192s, all required |
+| 0x0102 | recovery signatures; identity signatures after a move to the stronger suite | 0x0101 + SLH-DSA-SHA2-192s, all required |
 | 0x0201 | passphrase envelope | Argon2id (64 MiB, t=3, p=4), HKDF-SHA384, AES-256-GCM |
 | 0x0202 | key envelope | HKDF-SHA384, AES-256-GCM |
 | 0x0301 | key establishment | X25519MLKEM768 in TLS 1.3 (RFC 9846, RFC 10024) |
+
+The parts of 0x0102 are published standards; the way they are joined is this project's own: the
+SLH-DSA part signs the key id and the RFC 10073 message representative under a fixed context. It can
+only add a requirement. An independent review should look at it.
+
+The Edge backup container `TFEDGE02` (`scripts/edge_encrypted_archive.py`) uses the same algorithms
+as 0x0201 and 0x0202 and writes these numbers, but it derives the content key directly and has no
+wrapped data key. It is another format: `agent_os/crypto` cannot open it.
 
 Integrity-only hash chains (audit) keep SHA-256. New labelled hashes use SHA-384.
 
@@ -51,7 +63,7 @@ whether a key may act for a device.
 
 All network traffic between Traceweave devices uses `traceweave_crypto::tls`:
 
-- TLS 1.3, group X25519MLKEM768 only, no resumption, no early data, no key log.
+- TLS 1.3, AES-256-GCM with SHA-384, group X25519MLKEM768 only, no resumption, no early data, no key log.
 - Both sides present a certificate whose ML-DSA-65 key is vouched for by the composite device
   key. A `PeerPolicy` decides during the handshake whether that device may connect.
 - `require_hybrid` checks the group that was actually negotiated.
@@ -74,7 +86,8 @@ One interface, three backends: Secret Service (Linux), Keychain (macOS), files w
 (explicit choice). Each stores: device secret, identity secret (owner's node only), state key.
 With the macOS key agent the P-256 half stays non-exportable and signs through `EcdsaBackend`;
 the ML-DSA seed is a Keychain item. Secrets, passphrases and messages never go through command
-line arguments; use standard input or a file descriptor. A lookup error is an error, never
+line arguments. They come from standard input, a private file, a Keychain item or an environment
+variable; other programs of the same user can often read the last one. A lookup error is an error, never
 "no key yet": `init` creates keys only when the store says that the item does not exist.
 
 ### 5.2 State file
@@ -112,10 +125,17 @@ log, and the user must confirm the identity id. The signer in the backup proves 
 
 ### 5.4 TRPT 2 and HTTP
 
-Requests and responses are only accepted inside the TLS above. Each is signed by the device key
-over the channel binding and the full message (`TRPT_REQUEST`, `TRPT_RESPONSE`; the response also
-covers the hash of the request). A bearer token limits what a device may do; without the device
-it was issued to it is worth nothing. Tokens are stored as hashes and compared in constant time.
+Both run inside the TLS above, where both devices are enrolled and proven.
+
+- **TRPT** (`--trpt true`): one request for a handoff. Request and response are signed by the device
+  keys over the channel binding and the full message (`TRPT_REQUEST`, `TRPT_RESPONSE`; the response
+  also covers the hash of the request). Enrolment is the only permission: it needs no token, and
+  withdrawing a token does not stop it.
+- **HTTP** (`/handoff`, `/status`, `/protocol`): needs a bearer token as well. These messages have no
+  signature of their own; the handoff inside does. A token works for every enrolled device unless it
+  is given as `label:token:device-id`. Tokens are stored as hashes and compared in constant time.
+- With `--insecure-loopback` there is no channel. Handoffs are then sealed and need a signed
+  challenge, but `/status` answers to the token alone, in plaintext.
 
 ### 5.5 Audit segments, format 2 (`TWAS2`)
 
@@ -124,8 +144,10 @@ our log, checks that the segment continues the head we hold, and reports the sig
 
 ### 5.6 Signed policy files
 
-Pin files and the adapter list are signed by the identity key with their own purposes and carry
-version, purpose, signer key id and a sequence number that may not go back.
+Pin files and the adapter list can be signed by the identity key with their own purposes. A signed one
+carries version, purpose, signer key id and a sequence number that may not go back. By default an
+unsigned file is accepted. `--require-signed-pins true` and the policy for signed adapters refuse
+it, and so does a node that has once accepted a signed adapter list.
 
 ## 6. Phone sync, protocol 2
 
@@ -272,11 +294,31 @@ itself is a platform boundary and stays classical.
 
 ## 10. Replacing an algorithm
 
-Add a suite with a new number, make it the suite of its key usages, raise the format versions that
-carry it, then rotate: identity key by the recovery key (`AlgorithmFailure`) if the old suite is
-broken, or by the old identity key (`AlgorithmMigration`) if it is only ageing; then devices. Ids,
-memories, tasks and the audit chain do not change. Mark the old suite forbidden when no key of it
-is active.
+Each key carries its suite number, and each usage has an ordered list of suites
+(`KeyUsage::suites`). The first is for new keys; a later one holds where the one before it breaks.
+So one identity log can hold keys of several suites: old records stay valid under the key that
+signed them.
+
+What works now, with tests, for the identity key:
+
+- `rotate-identity-key --reason algorithm-migration`: the old key signs a successor of the next suite.
+  Devices stay enrolled.
+- `recover --reason algorithm-failure`: the recovery key puts a key of the next suite in place. Devices
+  enrol again.
+- The id, memories, tasks and the audit chain do not change. Every other rotation keeps the suite in
+  use. The log refuses an identity key of an earlier suite, whoever signs it.
+
+The next suite is 0x0102. It still contains the parts of 0x0101 and adds a hash-based one. The move
+helps against a break of ML-DSA and of ECDSA, but not against one of SHA-2.
+
+What a new algorithm needs: a suite number in `policy.rs` and `crypto-policy.json`, its place in the
+lists of its usages, code for its parts in `sign.rs`, and test vectors. Two things are **not**
+possible yet:
+
+- Device, release and approval keys have one suite. After a break of both of its parts nothing but a
+  new version of the software helps.
+- An old suite cannot be switched off while an identity log contains a key of it, because the log is
+  checked from the start. This needs a state "verify old records only", which does not exist.
 
 ## 11. Format register
 
@@ -286,7 +328,7 @@ for a retired format say nothing about its successor.
 | Data | Retired | Now | Who still reads the old one |
 | --- | --- | --- | --- |
 | Node state | versions 1 to 5, not sealed | version 6, sealed (`TWNS1` inside 0x0202) | `migrate`: content only, no authority |
-| Identity | book version 1 | signed log, version 2 | nobody; devices enrol again |
+| Identity | book version 1 | signed log, version 2; its keys carry a suite number (0x0101 or 0x0102) | nobody; devices enrol again |
 | Handoff | `TWPN1`, `TWPN2`, `TWPH1` to `TWPH3` | `TWPH4` | `migrate`: content only |
 | Audit segment | `TWAS1` | `TWAS2` | nobody |
 | Pull protocol | TRPT 1 | TRPT 2 | nobody |

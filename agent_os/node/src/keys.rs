@@ -12,6 +12,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use traceweave_crypto::encoding::{hex, unhex};
+use traceweave_crypto::policy::Suite;
 use traceweave_crypto::{hash, random, EcdsaBackend, KeyUsage, SigningKey};
 use zeroize::Zeroizing;
 
@@ -138,12 +139,11 @@ impl KeyStore {
         let Some(point) = agent::public(&tag)? else {
             return Err(format!("key store: {account} is incomplete: the key agent has no key for it"));
         };
-        let seed: Zeroizing<[u8; 32]> =
-            Zeroizing::new(secret.as_slice().try_into().map_err(|_| format!("key store: {account} is damaged"))?);
-        SigningKey::from_backend(usage, &seed, Box::new(agent::AgentKey { tag, point })).map(Some).map_err(damaged)
+        SigningKey::from_backend(usage, &secret, Box::new(agent::AgentKey { tag, point })).map(Some).map_err(damaged)
     }
 
-    pub fn signing_key_or_new(&self, usage: KeyUsage, account: &str) -> NodeResult<SigningKey> {
+    /// The key under this name, made now with the suite `suite` if the store has none.
+    pub fn signing_key_or_new(&self, usage: KeyUsage, suite: &Suite, account: &str) -> NodeResult<SigningKey> {
         if self.get(account)?.is_none() {
             if let StoreChoice::KeyAgent { tag } = &self.choice {
                 // The agent's half first: the other item then marks the pair as complete.
@@ -151,14 +151,18 @@ impl KeyStore {
                 if agent::public(&tag)?.is_none() {
                     agent::create(&tag)?;
                 }
-                let seed = Zeroizing::new(random::bytes::<32>().map_err(|error| error.to_string())?);
-                self.create(account, seed.as_ref())?;
+                let secret = SigningKey::generate_backend_secret(usage, suite).map_err(|error| error.to_string())?;
+                self.create(account, &secret)?;
             } else {
-                let secret = SigningKey::generate_secret(usage).map_err(|error| error.to_string())?;
+                let secret = SigningKey::generate_secret_in(usage, suite).map_err(|error| error.to_string())?;
                 self.create(account, &secret)?;
             }
         }
-        self.signing_key(usage, account)?.ok_or_else(|| format!("key store: {account} disappeared"))
+        let key = self.signing_key(usage, account)?.ok_or_else(|| format!("key store: {account} disappeared"))?;
+        if key.public().suite_id() != suite.id {
+            return Err(format!("key store: {account} was made by an earlier attempt with another algorithm suite; use a new directory"));
+        }
+        Ok(key)
     }
 }
 

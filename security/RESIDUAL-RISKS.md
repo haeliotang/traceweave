@@ -23,12 +23,21 @@ What remains after the migration. Ordered by consequence. "Owner" is who can cha
 
 - **A replaced recovery code** still works against nodes and backups that do not know the change.
   See `KEY-LIFECYCLE.md`.
-- **Algorithm failure.** A recovery for this reason needs a build with a second approved identity
-  suite. None exists today, so it is refused unless the user adds `--accept-same-suite true`. That
-  makes new keys of the same kind, which helps only while one half of the suite still holds.
-- **Rollback.** Whoever can replace the whole node directory, or the phone's database together with
-  its witness file, can put an old complete copy back. Neither platform gives this project a
-  counter it could use to notice.
+- **Algorithm failure.** The identity key can move to a suite with a hash-based part, once. Device,
+  release and approval keys have one suite; if both of its parts break, only new software helps. An
+  old suite cannot be switched off while an identity log contains a key of it.
+- **A revocation holds only where it is known.** A node that has not received the new identity log still
+  accepts a revoked device and gives it its state. Send the log to every node at once.
+- **The combination in suite 0x0102** (how SLH-DSA is joined to the RFC 10073 composite) is this
+  project's own. It can only add a requirement, but nobody independent has reviewed it.
+- **TRPT needs no token.** With `--trpt true` every enrolled device can fetch the state. Withdrawing a
+  token does not stop it; revoking the device does.
+- **Unsigned pin files and adapter lists** are accepted unless the options for signed ones are set.
+- **Key files.** With `--key-files true` the keys lie beside the state, so sealing does not help against
+  anyone who can read the directory. The Edge app does not encrypt its data itself.
+- **Rollback.** Whoever can put an older `state.bin` back on a node, or the phone's database together with
+  its witness file, brings the old content back. On a node that undoes revocations and lets old
+  handoffs in again. Neither platform gives this project a counter it could use to notice.
 - **Phones have no identity log.** Trust is per pair, and a lost phone must be removed on each
   other phone.
 - **Hardware.** ML-DSA keys live in process memory while they are used; no supported key store
@@ -65,7 +74,8 @@ What remains after the migration. Ordered by consequence. "Owner" is who can cha
 - **Edge participant keys** are unencrypted PEM files with restricted permissions, and the pinned
   certificates are not derived from the owners' identities.
 - **Loopback HTTP** (`--insecure-loopback`, for tests) does not name the server in its challenge, so
-  a hostile local process can pass one on. What it gets is sealed with the passphrase.
+  a hostile local process can pass one on. Handoffs that it gets are sealed with the passphrase;
+  `/status` is plaintext and needs only the token.
 - **Builds.** The APK is not proven reproducible. System packages and the JDK patch level on the CI
   runner, and the packages of `research/`, are not pinned.
 - **The inventory check** guards against accidents, not against someone who hides a use on purpose.

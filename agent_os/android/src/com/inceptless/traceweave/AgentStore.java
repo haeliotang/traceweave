@@ -30,7 +30,8 @@ import java.util.concurrent.locks.ReentrantLock;
 final class AgentStore extends SQLiteOpenHelper {
     private static final String DATABASE_NAME = "agent_os.db";
     private static final int DATABASE_VERSION = 21;
-    private static final java.util.regex.Pattern HANDED_OFF_STEP = java.util.regex.Pattern.compile("action_handed_off:step_(\\d{1,4}):");
+    private static final java.util.regex.Pattern ACTION_STEP =
+        java.util.regex.Pattern.compile("action_(handed_off|failed):step_(\\d{1,4}):(?:attempt_)?(.*)");
     /** Outside the database and never backed up; see {@link AuditAnchor}. */
     private static final String WITNESS_FILE = "audit_witness.v2";
     private static final String MEMORY_PAYLOAD_FORMAT = "com.inceptless.traceweave.memory_record";
@@ -3340,17 +3341,38 @@ final class AgentStore extends SQLiteOpenHelper {
         }
     }
 
-    /** The steps whose external action was handed off, as the audit trail of the task has it. */
-    private static Set<Integer> dispatchedSteps(SQLiteDatabase database, String id) {
-        Set<Integer> steps = new HashSet<>();
-        try (Cursor cursor = database.query("audit", new String[]{"event"}, "task_id=? AND event LIKE 'action_handed_off:step_%'",
-                new String[]{id}, null, null, null)) {
+    /** The steps whose external action was handed off, with the attempt, as the audit trail of the
+     *  task has it. Not those that this device then failed to start. */
+    private static java.util.TreeMap<Integer, String> dispatchedSteps(SQLiteDatabase database, String id) {
+        java.util.TreeMap<Integer, String> steps = new java.util.TreeMap<>();
+        try (Cursor cursor = database.query("audit", new String[]{"event", "origin"}, "task_id=? AND event LIKE 'action_%'",
+                new String[]{id}, null, null, "rowid ASC")) {
             while (cursor.moveToNext()) {
-                java.util.regex.Matcher step = HANDED_OFF_STEP.matcher(cursor.getString(0));
-                if (step.lookingAt()) steps.add(Integer.parseInt(step.group(1)) - 1);
+                java.util.regex.Matcher step = ACTION_STEP.matcher(cursor.getString(0));
+                if (!step.matches()) continue;
+                int index = Integer.parseInt(step.group(2)) - 1;
+                if ("handed_off".equals(step.group(1))) steps.put(index, step.group(3));
+                // A failure in the history of another device may belong to an earlier attempt.
+                else if ("local".equals(cursor.getString(1))) steps.remove(index);
             }
         }
         return steps;
+    }
+
+    /** Whether the trail reaches back to the creation of the task. Only its oldest rows are ever missing. */
+    private static boolean trailIsComplete(SQLiteDatabase database, String id) {
+        try (Cursor cursor = database.query("audit", new String[]{"event"}, "task_id=? AND event='task_created'",
+                new String[]{id}, null, null, null)) {
+            return cursor.moveToFirst();
+        }
+    }
+
+    /** Keeps the attempt, without which the effect could never be verified later. */
+    private static ExecutionPlan.Step unknownStep(ExecutionPlan.Step step, String taskId, String attempt) throws Exception {
+        if (attempt.isEmpty()) return unknownStep(step);
+        JSONObject value = step.observation.isEmpty() ? new JSONObject() : new JSONObject(step.observation);
+        value.put("attemptId", attempt).put("taskId", taskId);
+        return unknownStep(step.withStatusAndObservation(step.status, value.toString(), step.executedAt));
     }
 
     /** True if the row exists and can never be opened again. Throws if the key store fails now. */
@@ -3477,7 +3499,8 @@ final class AgentStore extends SQLiteOpenHelper {
                     continue;
                 }
                 String lostStatus = "";
-                java.util.TreeSet<Integer> dispatched = new java.util.TreeSet<>();
+                java.util.TreeMap<Integer, String> dispatched = new java.util.TreeMap<>();
+                boolean lostHistory = false;
                 if (exists(database, "tasks", task.id)) {
                     if (!(review == null ? preferArchiveMemories && damaged(database, "tasks", task.id)
                             : review.damagedTasks.contains(task.id))) {
@@ -3485,7 +3508,8 @@ final class AgentStore extends SQLiteOpenHelper {
                         continue;
                     }
                     lostStatus = taskStatus(database, task.id);
-                    dispatched.addAll(dispatchedSteps(database, task.id));
+                    dispatched = dispatchedSteps(database, task.id);
+                    lostHistory = !trailIsComplete(database, task.id);
                     database.delete("tasks", "id=?", new String[]{task.id});
                     appendAudit(database, task.id, "task_restored_from_archive", System.currentTimeMillis());
                 }
@@ -3520,23 +3544,32 @@ final class AgentStore extends SQLiteOpenHelper {
                 }
                 // The archive may be older than what this device did: the copy must not offer an action
                 // again that was handed off here, nor revive a task that was cancelled.
-                if (OUTCOME_UNKNOWN.equals(lostStatus) || COMPLETED.equals(lostStatus)) {
+                boolean unplanned = importedPlan == null || importedPlan.steps.isEmpty();
+                if (OUTCOME_UNKNOWN.equals(lostStatus) || (COMPLETED.equals(lostStatus) && lostHistory && !COMPLETED.equals(task.status))) {
                     int open = firstUnverifiedAction(importedPlan);
-                    if (open >= 0) dispatched.add(open);
-                    else if (importedPlan == null) importedStatus = OUTCOME_UNKNOWN;
+                    if (open >= 0) dispatched.putIfAbsent(open, "");
+                    else if (unplanned) importedStatus = OUTCOME_UNKNOWN;
                 }
-                for (int index : dispatched.descendingSet()) {
-                    ExecutionPlan.Step step = importedPlan != null && index >= 0 && index < importedPlan.totalSteps()
+                for (Map.Entry<Integer, String> action : dispatched.descendingMap().entrySet()) {
+                    int index = action.getKey();
+                    ExecutionPlan.Step step = !unplanned && index >= 0 && index < importedPlan.totalSteps()
                         ? importedPlan.steps.get(index) : null;
                     if (step != null && step.isExternalAction()) {
                         if (ExecutionPlan.STEP_DONE.equals(step.status) || ExecutionPlan.STEP_UNKNOWN.equals(step.status)) continue;
-                        importedPlan = importedPlan.withStepUpdated(index, unknownStep(step), index);
+                        importedPlan = importedPlan.withStepUpdated(index, unknownStep(step, task.id, action.getValue()), index);
                         importedStep = index;
                     }
                     // Without a matching step the archive has no plan yet, or another one.
                     importedStatus = OUTCOME_UNKNOWN;
                 }
-                if (CANCELLED.equals(lostStatus)) importedStatus = CANCELLED;
+                if (CANCELLED.equals(lostStatus)) {
+                    importedStatus = CANCELLED;
+                    ExecutionPlan.Step step = !unplanned && importedStep < importedPlan.totalSteps() ? importedPlan.steps.get(importedStep) : null;
+                    if (step != null && step.isExternalAction() && !ExecutionPlan.STEP_DONE.equals(step.status)
+                            && !ExecutionPlan.STEP_UNKNOWN.equals(step.status))
+                        importedPlan = importedPlan.withStepUpdated(importedStep,
+                            step.withStatusAndObservation(ExecutionPlan.STEP_CANCELLED, step.observation, step.executedAt), importedStep);
+                }
                 if (importedPlan != null) payload.put("plan", importedPlan.toJson());
                 ContentValues values = new ContentValues();
                 values.put("id", task.id);

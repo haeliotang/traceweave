@@ -46,7 +46,8 @@ pub const SIG_COMPOSITE: Suite = Suite {
     pq_category: 3,
     standard: "RFC 10073; FIPS 204; FIPS 186-5",
 };
-/// The composite plus a hash-based signature. All three are required.
+/// The composite plus a hash-based signature. All three are required, so it holds as long as one of
+/// the three does. Always used for the recovery key, and for an identity key after a migration.
 pub const SIG_RECOVERY: Suite = Suite {
     id: 0x0102,
     name: "mldsa65-ecdsa-p256-sha512+slhdsa-sha2-192s",
@@ -169,12 +170,37 @@ impl KeyUsage {
         })
     }
 
-    /// The only signature suite accepted for keys of this usage.
-    pub fn suite(self) -> &'static Suite {
+    /// The suites that a key of this usage may have, from the first to the strongest. The number is
+    /// in each key, so a log can hold keys of several suites.
+    pub fn suites(self) -> &'static [Suite] {
         match self {
-            Self::Recovery => &SIG_RECOVERY,
-            _ => &SIG_COMPOSITE,
+            Self::Identity => &[SIG_COMPOSITE, SIG_RECOVERY],
+            Self::Recovery => &[SIG_RECOVERY],
+            Self::Device | Self::Release | Self::Approval => &[SIG_COMPOSITE],
         }
+    }
+
+    /// The suite of a new key, unless the caller moves on to a later one.
+    pub fn suite(self) -> &'static Suite {
+        &self.suites()[0]
+    }
+
+    /// The approved suite for this usage, or an error.
+    pub fn accept(self, id: u16) -> Result<&'static Suite> {
+        let suite = approved(id, Kind::Signature)?;
+        if self.suites().contains(suite) { Ok(suite) } else { Err(CryptoError::SuiteNotAllowed(id)) }
+    }
+
+    /// The suite to move to when `id` is ageing or has failed. Each one holds where the one
+    /// before it breaks.
+    pub fn next_suite(self, id: u16) -> Option<&'static Suite> {
+        self.suites().iter().skip_while(|suite| suite.id != id).nth(1)
+    }
+
+    /// Whether replacing a key of the suite `old` by one of the suite `new` gives something up.
+    pub fn is_downgrade(self, old: u16, new: u16) -> bool {
+        let position = |id| self.suites().iter().position(|suite| suite.id == id);
+        position(new) < position(old)
     }
 }
 

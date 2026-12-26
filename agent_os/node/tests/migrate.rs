@@ -101,6 +101,8 @@ fn impossible_old_records_are_left_out() {
     for (id, counter) in [("last", 1u64 << 53), ("beyond", (1 << 53) + 1)] {
         old["memories"][id] = serde_json::json!([{"clock": {"node-old": counter}, "value": "x"}]);
     }
+    // A deletion in a memory with such a counter still is one.
+    old["memories"]["deleted"] = serde_json::json!([{"clock": {"node-old": (1u64 << 60) + 1}, "value": null}]);
     let source = write(&sandbox, "old.json", old.to_string().as_bytes());
     for used in [false, true] {
         let dir = sandbox.dir(if used { "used" } else { "new" });
@@ -114,7 +116,9 @@ fn impossible_old_records_are_left_out() {
         assert_eq!(merged["records_refused"], serde_json::json!([
             "memory beyond: impossible counter", "task task-2: its steps are not numbered in order",
         ]), "{output}");
-        assert_eq!((&merged["memories_merged"], &merged["tasks_added"]), (&3.into(), &1.into()), "{output}");
+        assert_eq!((&merged["memories_merged"], &merged["tasks_added"]), (&4.into(), &1.into()), "{output}");
+        assert!(output.contains("keep it: some of its records are nowhere else") && !output.contains("destroy"), "{output}");
+        assert_eq!(show(&dir)["tombstones"], 2, "the fixture has one deletion of its own");
         let state = opened(&dir).1;
         assert!(state["memories"].get("beyond").is_none() && state["memories"].get("last").is_some());
         assert!(state["tasks"].get("task-2").is_none() && state["tasks"].get("task-1").is_some());

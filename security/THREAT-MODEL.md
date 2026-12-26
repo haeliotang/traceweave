@@ -23,11 +23,11 @@ reviews and sign-offs do not carry over.
 | Recorder ("harvest now, decrypt later") | store all traffic and stolen backups today and own a large quantum computer later | yes, for traffic between Traceweave devices and for sealed files |
 | Active network attacker | intercept, change, replay, impersonate, downgrade | yes |
 | Quantum forger | break ECDSA on demand | yes, for keys of this project: ML-DSA is also required |
-| Lattice breaker | break ML-DSA or ML-KEM by a new classical attack | signatures: ECDSA is also required, and recovery also needs SLH-DSA. Key exchange: X25519 still protects against anyone without a quantum computer |
-| Stolen or revoked device | use old keys, backdate, resend | yes: order comes from the log, revocation is final |
+| Lattice breaker | break ML-DSA or ML-KEM by a new classical attack | signatures: ECDSA is also required, and recovery also needs SLH-DSA; an identity key can move to that suite. Key exchange: X25519 still protects against anyone without a quantum computer |
+| Stolen or revoked device | use old keys, backdate, resend | only on nodes that have the new log: there, order comes from the log and revocation is final. A node that has not heard of it still accepts the device and gives it its state |
 | Holder of a stolen identity key | enrol devices, fork the log | recovery key settles it; until then the thief can act |
 | Local app without root | call exported components, read shared storage | partly; see the Android sections of the audit |
-| Thief of a powered-off phone or disk image | read storage | sealed content; depends on the platform key store |
+| Thief of a powered-off phone or disk image | read storage | sealed content on nodes and phones, as strong as the platform key store. **No** for a node with `--key-files true`: its keys lie beside the state. **No** for the data of the Edge app, which only Android's file encryption protects |
 | Malicious dependency or build host | ship changed code | only detection (lock files, advisories, signed manifest) |
 
 ## Not covered

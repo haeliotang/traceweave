@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use traceweave_crypto::encoding::{hex, Reader, Writer};
 use traceweave_crypto::envelope::{self, Unlock};
 use traceweave_crypto::hash::sha256;
-use traceweave_crypto::policy::purpose;
+use traceweave_crypto::policy::{purpose, Suite};
 use traceweave_crypto::{CryptoError, KeyId, KeyUsage, SigningKey};
 use traceweave_portable::{Adoption, IdentityBook, SubstrateState, Trust};
 use zeroize::Zeroizing;
@@ -253,24 +253,24 @@ impl Node {
 
     /// A new node in a directory whose lock the caller holds. Nothing is in force until the
     /// state is saved. Keys left by an interrupted attempt are used: nobody has seen them.
-    pub fn create(dir: &Path, config: Config, lock: fs::File, with_identity: bool) -> NodeResult<(Self, Option<SigningKey>)> {
+    pub fn create(dir: &Path, config: Config, lock: fs::File, identity: Option<&Suite>) -> NodeResult<(Self, Option<SigningKey>)> {
         let store = KeyStore::new(&config.key_store, dir);
         store.remove_stale();
         files::remove_stale(dir, Some(CONFIG_FILE));
         files::remove_stale(dir, Some(STATE_FILE));
         let device_id = config.device_id.clone();
         let state_key = store.symmetric_key_or_new(&state_account(&device_id))?;
-        let (local, identity) = Self::first_keys(&store, &device_id, with_identity)?;
+        let (local, identity) = Self::first_keys(&store, &device_id, identity)?;
         let state = SubstrateState::new();
         let node = Self { dir: dir.to_path_buf(), device_id, state, local, config, store, state_key, saved: None, lock: Some(lock) };
         Ok((node, identity))
     }
 
-    fn first_keys(store: &KeyStore, device_id: &str, with_identity: bool) -> NodeResult<(Local, Option<SigningKey>)> {
+    fn first_keys(store: &KeyStore, device_id: &str, identity: Option<&Suite>) -> NodeResult<(Local, Option<SigningKey>)> {
         let account = format!("{device_id}.device-1");
-        let device = KeyRef::new(account.clone(), &store.signing_key_or_new(KeyUsage::Device, &account)?);
+        let device = KeyRef::new(account.clone(), &store.signing_key_or_new(KeyUsage::Device, KeyUsage::Device.suite(), &account)?);
         let account = format!("{device_id}.identity-1");
-        let identity = if with_identity { Some(store.signing_key_or_new(KeyUsage::Identity, &account)?) } else { None };
+        let identity = identity.map(|suite| store.signing_key_or_new(KeyUsage::Identity, suite, &account)).transpose()?;
         let local = Local {
             device,
             identity: identity.as_ref().map(|key| KeyRef::new(account, key)),
@@ -284,12 +284,12 @@ impl Node {
 
     /// Continue as a new device, with new keys and the same content. A revoked device id is
     /// never enrolled again. Takes effect with [`Self::save`]; call [`Self::settle`] after it.
-    pub fn become_new_device(&mut self, with_identity: bool) -> NodeResult<Option<SigningKey>> {
+    pub fn become_new_device(&mut self, identity: Option<&Suite>) -> NodeResult<Option<SigningKey>> {
         let device_id = new_device_id()?;
         self.config.next_device_id = Some(device_id.clone());
         self.config.save(&self.dir)?;
         self.state_key = self.store.symmetric_key_or_new(&state_account(&device_id))?;
-        let (local, identity) = Self::first_keys(&self.store, &device_id, with_identity)?;
+        let (local, identity) = Self::first_keys(&self.store, &device_id, identity)?;
         self.local = Local {
             handoffs: std::mem::take(&mut self.local.handoffs),
             audit_heads: std::mem::take(&mut self.local.audit_heads),
@@ -343,11 +343,11 @@ impl Node {
     }
 
     /// Make a key under a fresh name. The caller records it and saves, or deletes it.
-    pub fn new_key(&self, usage: KeyUsage) -> NodeResult<(KeyRef, SigningKey)> {
+    pub fn new_key(&self, usage: KeyUsage, suite: &Suite) -> NodeResult<(KeyRef, SigningKey)> {
         let tag = traceweave_crypto::random::bytes::<8>().map_err(|error| error.to_string())?;
         let role = if usage == KeyUsage::Identity { "identity" } else { "device" };
         let account = format!("{}.{role}-{}", self.device_id, hex(&tag));
-        let key = self.store.signing_key_or_new(usage, &account)?;
+        let key = self.store.signing_key_or_new(usage, suite, &account)?;
         Ok((KeyRef::new(account, &key), key))
     }
 

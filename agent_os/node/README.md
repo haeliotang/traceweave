@@ -211,8 +211,9 @@ Plan step detail is not reconstructed.
 - `--reason key-compromised --keep-records N`: someone else had the identity key. Everything in
   the identity log after record N is discarded; `identity-log` and `verify-state` list the
   records.
-- `--reason algorithm-failure`: the signature algorithm is broken. A version with another
-  suite is needed; `--accept-same-suite true` overrides this if only half of the suite is broken.
+- `--reason algorithm-failure`: the signature algorithm is broken. The new identity key gets the next
+  suite, which adds a hash-based signature. If the identity already has it, a newer version is
+  needed; `--accept-same-suite true` makes a new key of the same suite instead.
 
 Every device is revoked, the recovering node becomes a new device with new keys, all grants are
 dropped and every task needs authorization. Nodes that learn the new log follow it, even if they

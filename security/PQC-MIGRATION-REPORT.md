@@ -12,13 +12,13 @@ sources on 2026-12-26. What was run, and where, is in `VERIFICATION-REPORT.md`.
 
 | Topic | Before | Now |
 | --- | --- | --- |
-| Where algorithms are chosen | in each program | in `agent_os/crypto` only; a policy file, code and a CI check must agree |
-| Identity | an ECDSA P-256 key was the identity | the id is the hash of the first record of a signed log; every key can be replaced, the id stays |
+| Where algorithms are chosen | in each program | in Rust in `agent_os/crypto` only, with a policy file, code and a test that must agree; the other places are listed in the inventory |
+| Identity | an ECDSA P-256 key was the identity | the id is the hash of the first record of a signed log; every key can be replaced, the id stays; the identity key can move to a stronger suite |
 | Losing the identity key | end of the identity | recovery key, printed once as a code |
 | Node to node | TLS with classical groups, or plaintext HTTP with a token | TLS 1.3 with X25519MLKEM768 only, both devices authenticated |
 | Phone to phone | libp2p, Noise with X25519, Ed25519 peer id | the same channel as the nodes, with pairing by commitment and a 12-digit code |
 | State and keys of a node | plaintext files by default | sealed; key in the platform key store, or in files if the user chooses so |
-| Archives and backups | PBKDF2 or a weak Argon2 setting | one envelope format, Argon2id with 64 MiB |
+| Archives and backups | PBKDF2 or a weak Argon2 setting | one envelope format for nodes and phones, another for Edge backups; both Argon2id with 64 MiB |
 | Phone audit trail | unkeyed chain, anchor beside it | keyed anchor with a counter; origin covered |
 | Edge approvals | ECDSA; the computation could be repeated | hybrid signatures; one approval, one attempt |
 | Releases | checksums on the same page | a signed manifest; the release key does not exist yet |
@@ -33,7 +33,8 @@ sources on 2026-12-26. What was run, and where, is in `VERIFICATION-REPORT.md`.
 | PBKDF2, Argon2id with 19 MiB (read once by `migrate` or after a confirmation) | Argon2id 64 MiB, 3 passes, 4 lanes: RFC 9106; HKDF-SHA384: RFC 5869 |
 | ChaCha20-Poly1305 (Noise) | AES-256-GCM: SP 800-38D |
 
-New: SLH-DSA-SHA2-192s (FIPS 205) as an additional signature of the recovery key.
+New: SLH-DSA-SHA2-192s (FIPS 205) as an additional signature of the recovery key, and of an identity key that
+was moved to suite 0x0102.
 
 Kept: AES-256-GCM, SHA-256 for chains and content names, SHA-384 for labels and ids, HMAC-SHA-256
 in the Android Keystore. A quantum computer weakens these only by Grover's algorithm, and their
@@ -53,9 +54,9 @@ draft.
 | Phone to phone (sync 2) | hybrid | hybrid, the same |
 | Pairing | hybrid | the user compares a code; one guess in a million for each side |
 | Handoff file, backup, archive | symmetric; as strong as the passphrase | handoffs hybrid. Backups: recovery code. Phone archives: the passphrase only |
-| Node state, phone storage | symmetric; as strong as the platform key store | not applicable |
+| Node state, phone storage | symmetric; as strong as the platform key store. No protection by it on a node with `--key-files true` | not applicable |
 | Identity log, revocation, rotation | public within the identity | hybrid; recovery also SLH-DSA |
-| Signed policies, pins, audit segments | not applicable | hybrid |
+| Policy files and pins if signed (optional), audit segments | not applicable | hybrid |
 | Edge approvals | not applicable | hybrid |
 | Edge participant channel | hybrid group in TLS 1.3; the channel code was tested alone, the whole participant program was **not built** with it | ML-DSA certificates, exactly pinned; same limit |
 | Edge private computation (MPC) | **classical** between the participants (base OT on curves) | see the channel |
@@ -75,7 +76,7 @@ Everything that was sent before this change stays exposed to a recorder.
 | rustls | 0.23.49 | TLS 1.3 |
 | rcgen, x509-parser | 0.14.12, 0.18.1 | device certificates |
 | argon2 | 0.6.0 | passphrases |
-| slh-dsa | 0.2.0 | recovery signatures; not audited, only an additional requirement |
+| slh-dsa | 0.2.0 | recovery signatures and the second identity suite; not audited, only an additional requirement |
 | zeroize | 1.9.0 to 1.9.2, see the inventory | clearing secrets |
 | ml-dsa | 0.1.3 | tests only: a second implementation to compare with |
 | OpenSSL | 3.5.8 for Android and CI, 3.6.2 on the development computer | TLS of the Edge participant channel |
@@ -97,7 +98,7 @@ about 10). Medians of 6 to 500 runs. No phone was measured.
 | Operation | Time |
 | --- | --- |
 | Composite signature: make a key, sign, verify | 95 µs, 157 µs, 74 µs |
-| Recovery signature: make a key, sign, verify | 19 ms, 190 ms, 0.32 ms |
+| Recovery signature, or identity signature of suite 0x0102: make a key, sign, verify | 19 ms, 190 ms, 0.32 ms |
 | TLS handshake, both sides: hybrid, X25519 for comparison | 584 µs, 336 µs |
 | Envelope with 1 MiB: seal, open | 0.20 ms, 0.52 ms |
 | Argon2id for a passphrase | 98 ms |
@@ -115,10 +116,8 @@ signatures and certificates as well as the key exchange. To repeat it, in `agent
 ## Not implemented
 
 - Pure post-quantum suites without a classical half.
-- A second approved identity suite. Until there is one, a recovery for the reason "algorithm
-  failure" is refused unless the user adds `--accept-same-suite true`. The new keys then use the
-  same algorithms, which helps only while one half of the suite still holds. The plan in
-  `CRYPTO-ARCHITECTURE.md` section 10 is only prepared.
+- A second suite for device, release and approval keys. The identity key has one.
+- Switching off an old suite while an identity log contains a key of it.
 - Hardware protection of ML-DSA keys: no platform key store offers it to this project.
 - Paging of phone sync, and a reason for the dialing phone when the listener refuses.
 - A post-quantum replacement for the MPC base OT and for Groth16.

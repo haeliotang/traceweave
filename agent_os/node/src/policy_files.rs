@@ -14,7 +14,7 @@ use std::path::Path;
 use traceweave_crypto::encoding::{hex, unhex, Writer};
 use traceweave_crypto::hash::sha384;
 use traceweave_crypto::policy::{purpose, Purpose};
-use traceweave_crypto::sign::MAX_COMPOSITE_SIGNATURE;
+use traceweave_crypto::sign::MAX_SIGNATURE;
 
 const VERSION: u32 = 2;
 
@@ -62,7 +62,7 @@ impl Signature {
         if self.signer_key_id != key.id().to_hex() {
             return Err("not signed by the current identity key".to_string());
         }
-        if self.signature.len() > 2 * MAX_COMPOSITE_SIGNATURE {
+        if self.signature.len() > 2 * MAX_SIGNATURE {
             return Err("signature is too long".to_string());
         }
         let digest = sha384(content);

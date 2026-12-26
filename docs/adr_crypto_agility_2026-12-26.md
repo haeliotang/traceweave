@@ -14,7 +14,9 @@ format said which algorithm it used.
 2. Replacing an algorithm must not change ids, memories, tasks or evidence.
 3. Policy is explicit, versioned and in one place. Anything it does not name is refused.
 4. No silent downgrade and no negotiation of weaker options.
-5. Published standards and maintained implementations only. No own primitives or combiners.
+5. Published standards and maintained implementations only. No own primitives. One own combination:
+   suite 0x0102 requires an SLH-DSA signature next to the published composite, so it can only be
+   harder to forge than either.
 6. Security claims say what was tested. Limits of platforms and others are written down.
 
 The design is in `security/CRYPTO-ARCHITECTURE.md`, the choices in `security/CRYPTO-POLICY.md`.
