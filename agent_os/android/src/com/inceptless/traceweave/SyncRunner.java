@@ -14,12 +14,15 @@ final class SyncRunner {
         RuntimeException[] refusal = new RuntimeException[1];
         try {
             byte[] request = store.syncRequest(peer);
+            CheckedKey checked = new CheckedKey(store, peer, key, refusal);
             byte[] response;
             try {
-                response = SyncTransport.dial(new CheckedKey(store, peer, key, refusal), host, port, peer.publicKey(),
-                    request, timeoutMs);
+                response = SyncTransport.dial(checked, host, port, peer.publicKey(), request, timeoutMs);
             } catch (Exception error) {
-                throw refusal[0] == null ? error : refusal[0];
+                if (refusal[0] != null) throw refusal[0];
+                if (checked.proven() && "closed".equals(SyncFailure.reason(error)))
+                    throw new java.io.IOException(SyncFailure.CLOSED_LATE);
+                throw error;
             }
             int applied = SyncRecords.merge(store, peer, response);
             store.appendSystemAudit("sync_session_accepted:dial:" + peer.shortId() + ":applied=" + applied);
@@ -67,14 +70,16 @@ final class SyncRunner {
     }
 
     /**
-     * The device key for one session. It signs after the connection is made and before anything is
-     * sent, so a device that was removed meanwhile gets no records.
+     * The device key for one session. It signs twice: the certificate before the connection is made,
+     * and the proof after that and before anything is sent. Each time the pairing is checked, so a
+     * device that was removed meanwhile gets no records.
      */
     private static final class CheckedKey implements SyncTransport.DeviceKey {
         private final AgentStore store;
         private final AgentStore.Pairing peer;
         private final SyncTransport.DeviceKey key;
         private final RuntimeException[] refusal;
+        private int signatures;
 
         CheckedKey(AgentStore store, AgentStore.Pairing peer, SyncTransport.DeviceKey key, RuntimeException[] refusal) {
             this.store = store;
@@ -98,7 +103,14 @@ final class SyncRunner {
                 refusal[0] = error;
                 throw error;
             }
-            return key.sign(message);
+            byte[] signature = key.sign(message);
+            signatures++;
+            return signature;
+        }
+
+        /** True once the proof was signed, so the other side was reached. */
+        boolean proven() {
+            return signatures > 1;
         }
     }
 

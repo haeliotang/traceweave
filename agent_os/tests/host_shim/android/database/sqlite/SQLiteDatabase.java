@@ -31,6 +31,11 @@ public final class SQLiteDatabase {
     public static volatile String killBefore;
     public static volatile String killAfter;
 
+    /** How often the file was rewritten since a test set this to 0. */
+    public static final java.util.concurrent.atomic.AtomicInteger REWRITES = new java.util.concurrent.atomic.AtomicInteger();
+    /** If set, rewriting the file fails, as it does without enough free space. */
+    public static volatile boolean noSpace;
+
     private final Process process;
     private final OutputStream input;
     private final BufferedReader output;
@@ -70,6 +75,10 @@ public final class SQLiteDatabase {
 
     private synchronized List<Object[]> run(String sql, Object... arguments) {
         if (hits(killBefore, sql)) kill();
+        if (sql.equals("VACUUM")) {
+            REWRITES.incrementAndGet();
+            if (noSpace) throw new SQLiteException("database or disk is full");
+        }
         StringBuilder line = new StringBuilder(hex(sql.getBytes(StandardCharsets.UTF_8)));
         for (Object argument : arguments) line.append('\t').append(encode(argument));
         List<Object[]> rows = new ArrayList<>();
@@ -80,7 +89,11 @@ public final class SQLiteDatabase {
                 String answer = output.readLine();
                 if (answer == null) throw new SQLiteException("sqlite is gone");
                 String[] parts = answer.split("\t", -1);
-                if ("E".equals(parts[0])) throw new SQLiteException(text(parts[1]) + " in " + sql);
+                if ("E".equals(parts[0])) {
+                    String message = text(parts[1]) + " in " + sql;
+                    throw message.startsWith("database is locked") ? new SQLiteDatabaseLockedException(message)
+                        : new SQLiteException(message);
+                }
                 if ("D".equals(parts[0])) {
                     changes = Long.parseLong(parts[1]);
                     lastRow = Long.parseLong(parts[2]);

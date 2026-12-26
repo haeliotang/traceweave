@@ -52,13 +52,14 @@ public final class AgentJobService extends JobService {
             return;
         }
         AgentStore store = new AgentStore(this);
+        boolean again = false;
         try {
             new AgentExecutor(store, new CapabilityBroker(this, store), new HybridReasoningEngine(this, store)).execute(run.taskId, run.stopped);
         } catch (Exception error) {
-            if (store.isTaskActive(run.taskId)) store.markExecutionFailed(run.taskId);
+            again = AgentExecutor.mustRunAgain(store, run.taskId, error);
         } finally {
             store.close();
-            finish(run, false);
+            finish(run, again);
         }
     }
 

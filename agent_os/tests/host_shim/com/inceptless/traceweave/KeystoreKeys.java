@@ -24,6 +24,8 @@ final class KeystoreKeys {
     static final Map<String, Object> ENTRIES = new ConcurrentHashMap<>();
     static final java.util.Set<String> HIDDEN = ConcurrentHashMap.newKeySet();
     static volatile boolean broken;
+    /** If set, runs before a secret key is handed out, with its name. */
+    static volatile java.util.function.Consumer<String> asked;
 
     private KeystoreKeys() {}
 
@@ -38,6 +40,7 @@ final class KeystoreKeys {
 
     static SecretKey secret(String alias) throws Exception {
         check();
+        if (asked != null) asked.accept(alias);
         return HIDDEN.contains(alias) ? null : (SecretKey) ENTRIES.get(alias);
     }
 

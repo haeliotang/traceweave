@@ -70,6 +70,8 @@ What remains after the migration. Ordered by consequence. "Owner" is who can cha
 - Any real phone: Keystore behaviour, StrongBox, upgrade of a real old database, the user interface,
   mDNS, and pairing or sync between two devices.
 - Two computers over a real network.
+- The Edge participant program as a whole. Its channel was tested alone, against OpenSSL on the
+  development computer; the program and its Android library were not rebuilt with it.
 - An independent review of protocol and code. FIPS validation is not claimed for anything here.
 
 ## Decisions that only the maintainer can take

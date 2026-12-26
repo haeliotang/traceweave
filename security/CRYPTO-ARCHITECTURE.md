@@ -150,7 +150,8 @@ signs its proof. A device that was removed meanwhile gets nothing, and nothing f
 
 One session carries one request and one answer of the phone app, each at most 500 records and
 1 MiB. Each side checks its own records before it connects or listens. If the answer would be too
-large, the merge is undone. Received records must follow the rules of the memory archive; one
+large, the merge is undone; the dialer then sees only a closed connection and shows a hint at the
+limit. Deletion markers and open conflicts count as records. Received records must follow the rules of the memory archive; one
 invalid record refuses the whole batch.
 
 ### 6.1 Pairing 2
@@ -222,7 +223,16 @@ Details of this boundary:
   after an explicit confirmation, and their import is marked as legacy.
 - A new archive is opened again before the app reports success. Damaged or invalid records are left
   out; their number is in the archive (root field `omittedRecords`), in the audit trail and on
-  screen. If the audit trail does not verify, the archive carries only its newest part that does.
+  screen. If the audit trail is too large or does not verify, the archive carries only its newest
+  part that does, and says why (`auditReason`: `size_limit`, `rows_unverified` or `anchor_broken`;
+  other words are refused). Both users see it, and the head of a broken trail is not offered as
+  proof. An import takes the reason as a hint, reports what it verified itself, and records both.
+  These fields and audit digest version 3 belong to archive data schema 7; in an older schema they
+  are refused.
+- A local row that is damaged for good may be replaced by the archive's copy; the user sees this
+  before confirming. A key store that fails for the moment still stops the import.
+- After a storage upgrade the file is rewritten to remove old plain text. Only the storage gate does
+  this, at most once per process, and it is tried again at later starts until it is done.
 - The audit chain is anchored with a Keystore HMAC over (length, head, monotonic counter) in the
   same transaction as the entry. A missing or older anchor is a failure, not a new start. New rows
   use digest version 3, which also covers the origin of the row (this device or an archive). Rows
@@ -283,7 +293,7 @@ for a retired format say nothing about its successor.
 | Phone sync | libp2p with Noise, `TWX3`, `TFB1` | sync protocol 2 | nobody; phones pair again |
 | Pairing | six-digit code | pairing 2 | nobody |
 | Phone audit row | digest versions 1 and 2 | digest version 3 | the app and archive import: checked, origin not covered |
-| Memory archive | `TAOS` 1 to 3 | `TAOS4` | the app and `import-archive`, after a confirmation |
+| Memory archive | `TAOS` 1 to 3, data schemas 1 to 6 | `TAOS4`, data schema 7 | the app and `import-archive`, after a confirmation |
 | Edge backup | `TFEDGE01` | `TFEDGE02` | `migrate` and an explicit option |
 | Owner approvals | ECDSA only | revision 2, hybrid | nobody |
 | Release | checksums only | signed manifest, version 1 | – |

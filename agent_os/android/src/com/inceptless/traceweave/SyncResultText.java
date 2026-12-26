@@ -17,6 +17,7 @@ final class SyncResultText {
         }
         if ("failed:timeout".equals(result) || "failed:network".equals(result)) return T.s("pair.peer_offline", en);
         if ("failed:too_large".equals(result)) return T.s("pair.sync_too_large", en);
+        if ("failed:closed_late".equals(result)) return T.s("pair.sync_closed_late", en);
         if (result.startsWith("failed:")) return T.s("pair.sync_error", en);
         return result;
     }

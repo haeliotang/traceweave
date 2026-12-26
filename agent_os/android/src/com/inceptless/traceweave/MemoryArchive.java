@@ -21,7 +21,9 @@ import java.util.UUID;
 /** The records inside an archive. {@link ArchiveContainer} protects them. */
 final class MemoryArchive {
     private static final String FORMAT = ArchiveCompat.FORMAT;
-    private static final int SCHEMA_VERSION = 6;
+    private static final int SCHEMA_VERSION = 7;
+    /** The first version that says what is missing and covers the origin of audit rows. */
+    private static final int SCHEMA_STATED = 7;
     static final int MAX_RECORDS = 20000;
 
     static final class Data {
@@ -35,11 +37,12 @@ final class MemoryArchive {
         /** Chain head of the audit rows inside this archive, so an outside copy can be checked. */
         String auditHead = "";
         int auditCount;
-        /** False when the archive's history could not be verified (pre-chain archive). */
-        boolean auditVerified;
-        String auditVerification = "";
-        /** True when the archive carries only the newest audit rows (the trail outgrew the cap). */
+        /** What the import found out about these rows; never read from the archive. */
+        String auditChecked = ArchiveAudit.UNVERIFIED;
+        /** True when the archive carries only the newest audit rows; {@link #auditReason} says why. */
         boolean auditTrimmed;
+        /** What the exporting device says about its trail; empty if nothing is wrong or missing. */
+        String auditReason = "";
         int auditTotal;
         /** Records that were unreadable or invalid on the exporting device and are not in this archive. */
         int omitted;
@@ -102,10 +105,9 @@ final class MemoryArchive {
         root.put("tombstones", tombstones);
         root.put("auditHead", data.auditHead == null ? "" : data.auditHead);
         root.put("auditCount", data.auditCount);
-        if (data.auditTrimmed) {
-            root.put("auditTrimmed", true);
-            root.put("auditTotal", data.auditTotal);
-        }
+        if (data.auditTrimmed) root.put("auditTrimmed", true);
+        if (data.auditTrimmed || !data.auditReason.isEmpty()) root.put("auditTotal", data.auditTotal);
+        if (!data.auditReason.isEmpty()) root.put("auditReason", data.auditReason);
         if (data.omitted > 0) root.put("omittedRecords", data.omitted);
         return root.toString();
     }
@@ -161,6 +163,10 @@ final class MemoryArchive {
         int schemaVersion = root.getInt("schemaVersion");
         if (schemaVersion < 1 || schemaVersion > SCHEMA_VERSION)
             throw new IOException("Unsupported archive data version");
+        // Older writers did not have these, so an old version with them was made by something else.
+        if (schemaVersion < SCHEMA_STATED && (root.has("auditReason") || root.has("omittedRecords")))
+            throw new IOException("The archive contains a field of a newer version");
+        int newestDigest = schemaVersion < SCHEMA_STATED ? AuditChain.DIGEST_VERSION_LENGTH_PREFIXED : AuditChain.CURRENT_DIGEST_VERSION;
         Data data = new Data();
         data.exportedAt = nonNegative(root.getLong("exportedAt"), "exportedAt");
         JSONArray tasks = root.getJSONArray("tasks");
@@ -169,7 +175,13 @@ final class MemoryArchive {
         JSONArray tombstones = root.getJSONArray("tombstones");
         data.auditHead = root.optString("auditHead", "");
         data.auditTrimmed = root.optBoolean("auditTrimmed", false);
-        data.auditTotal = root.optInt("auditTotal", 0);
+        data.auditTotal = Math.max(0, root.optInt("auditTotal", 0));
+        if (root.has("auditReason")) {
+            data.auditReason = root.getString("auditReason");
+            if (!ArchiveAudit.knownReason(data.auditReason)) throw new IOException("The archive contains an unknown audit reason");
+        } else if (data.auditTrimmed) {
+            data.auditReason = ArchiveAudit.UNSTATED;
+        }
         data.auditCount = root.optInt("auditCount", 0);
         data.omitted = Math.max(0, root.optInt("omittedRecords", 0));
         long total = (long) tasks.length() + memories.length() + audit.length() + tombstones.length();
@@ -221,7 +233,7 @@ final class MemoryArchive {
             String prevHash = item.optString("prevHash", "");
             int digestVersion = item.has("digestVersion") ? item.getInt("digestVersion")
                 : AuditChain.DIGEST_VERSION_LEGACY;
-            if (digestVersion < AuditChain.DIGEST_VERSION_LEGACY || digestVersion > AuditChain.CURRENT_DIGEST_VERSION)
+            if (digestVersion < AuditChain.DIGEST_VERSION_LEGACY || digestVersion > newestDigest)
                 throw new IOException("The archive contains an unknown audit digest version");
             // Only the digest of version 3 covers the origin; without that it would be a mere claim.
             String origin = digestVersion >= AuditChain.DIGEST_VERSION_ORIGIN ? item.getString("origin") : "";

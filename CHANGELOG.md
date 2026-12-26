@@ -22,6 +22,8 @@ What changed:
   and handoffs (`TWPH4`), and `.edgea` archives (`TFEDGE02`). Archives fetched from a phone are
   encrypted now.
 - Pairing shows twelve digits; each person types the half that the other screen shows.
+- Memory archives have data schema 7. They say how many damaged records were left out and why an audit
+  trail is not complete.
 - The app database is version 21: history is stored sealed and the audit chain has a keyed anchor.
 - Release directories can carry a signed manifest. The release key does not exist yet, so there is
   no signed release.

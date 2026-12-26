@@ -211,7 +211,8 @@ fn an_incomplete_archive_says_so() {
     let dir = sandbox.dir("node");
     init(&dir, "1000");
     let row = r#"{"id": "a", "occurredAt": 1, "event": "x", "prevHash": "", "hash": "00", "digestVersion": 3, "origin": "local"}"#;
-    let current = ARCHIVE.replace(r#""audit": []"#, &format!(r#""audit": [{row}], "omittedRecords": 2"#));
+    let current = ARCHIVE.replace(r#""audit": []"#, &format!(r#""audit": [{row}], "auditReason": "rows_unverified", "omittedRecords": 2"#))
+        .replace(r#""schemaVersion": 6"#, r#""schemaVersion": 7"#);
     let import = |content: &str, name: &str| {
         let file = write(&sandbox, name, &archive(content));
         node(&["import-archive", "--dir", text(&dir), "--in", text(&file), "--from-device", "my-phone", "--passphrase", "phone"])
@@ -219,9 +220,19 @@ fn an_incomplete_archive_says_so() {
     let (success, output) = import(&current.replace("Records\": 2", "Records\": -2"), "bad");
     assert!(!success && output.contains("omitted records"), "{output}");
     assert_eq!(show(&dir)["memories"], 0);
+    for (what, changed) in [
+        ("unknown reason", current.replace("rows_unverified", "all_good")),
+        ("data version", current.replace("Version\": 7", "Version\": 8")),
+        ("data version", current.replace("\"schemaVersion\": 7,", "")),
+    ] {
+        assert_ne!(changed, current);
+        let (success, output) = import(&changed, "refused");
+        assert!(!success && output.contains(what), "{output}");
+    }
     let (success, output) = import(&current, "incomplete");
     assert!(success, "{output}");
     assert_eq!((&json(&output)["left_out_by_phone"], &json(&output)["memories"]), (&2.into(), &1.into()));
+    assert_eq!(json(&output)["audit_trail_incomplete_by_phone"], "rows_unverified");
     let (_, output) = import(ARCHIVE, "complete");
     assert_eq!(json(&output)["left_out_by_phone"], 0);
 }

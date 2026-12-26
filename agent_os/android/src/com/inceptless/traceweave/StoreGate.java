@@ -12,7 +12,8 @@ import java.io.RandomAccessFile;
 
 /**
  * An upgrade seals every row again and rewrites the file, which can take long. It runs here, on a
- * background thread, before a screen or a service opens the database.
+ * background thread, before a screen or a service opens the database. If only the clean-up fails,
+ * the app goes on with the new database, and the next start of the process tries it again.
  */
 final class StoreGate {
     /** Set before an upgrade and removed when its clean-up is done, so an interrupted one is seen. */
@@ -40,7 +41,7 @@ final class StoreGate {
                 throw new IllegalStateException("The upgrade could not be started");
             try (AgentStore store = new AgentStore(context)) {
                 store.getWritableDatabase();
-                if (!store.cleanupPending()) preferences(context).edit().remove(RUNNING).commit();
+                if (store.finishUpgrade()) preferences(context).edit().remove(RUNNING).commit();
             }
         }
         ready = AgentStore.databaseFile(context).getPath();

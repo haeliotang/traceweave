@@ -49,6 +49,7 @@ public final class SessionHostTest {
         KeystoreKeys.ENTRIES.clear();
         KeystoreKeys.HIDDEN.clear();
         KeystoreKeys.broken = false;
+        KeystoreKeys.asked = null;
         return more();
     }
 
@@ -210,6 +211,218 @@ public final class SessionHostTest {
         source.close();
     }
 
+    private static AgentStore.ArchiveReview review(AgentStore store, byte[] archive) throws Exception {
+        return store.reviewArchive(new ByteArrayInputStream(archive), PASSPHRASE, false);
+    }
+
+    private static String head(AgentStore store) {
+        try (android.database.Cursor cursor = store.getReadableDatabase().rawQuery("SELECT hash FROM audit ORDER BY rowid DESC LIMIT 1", null)) {
+            cursor.moveToFirst();
+            return cursor.getString(0);
+        }
+    }
+
+    /** A cut or broken trail is named on both devices and in the audit event of the import. */
+    static void testBrokenTrailIsNeverSilent() throws Exception {
+        String[][] cases = {
+            // Reason, what the import finds out, rows carried, change.
+            {"", "from_start", "4", null},
+            {"rows_unverified", "later_part", "2", "UPDATE audit SET event='edited' WHERE event='first'"},
+            {"rows_unverified", "none", "0", "UPDATE audit SET event='edited' WHERE event='third'"},
+            {"rows_unverified", "later_part", "3", "DELETE FROM audit WHERE event='zero'"},
+            {"anchor_broken", "from_start", "3", "DELETE FROM audit WHERE event='third'"},
+        };
+        for (String[] item : cases) {
+            AgentStore source = new AgentStore(app());
+            for (String event : new String[]{"zero", "first", "second", "third"}) source.appendSystemAudit(event);
+            source.createMemory("fact", "Memory one");
+            if (item[3] != null) source.getWritableDatabase().execSQL(item[3]);
+            AgentStore.ExportScope before = source.exportScope();
+            AgentStore.Export export = source.export(PASSPHRASE);
+            for (AgentStore.ExportScope scope : new AgentStore.ExportScope[]{before, export.scope}) {
+                same(item[0] + " " + item[2], scope.auditReason + " " + scope.auditCarried, "the exporting device: " + item[3]);
+                same(item[0].isEmpty(), !scope.proofHead.isEmpty(), "only a whole trail offers its head: " + item[3]);
+            }
+            for (boolean en : new boolean[]{true, false}) {
+                String warning = en ? "Warning" : "警告";
+                same(!item[0].isEmpty(), ArchiveText.exportScope(before, en).contains(warning), "before the export: " + item[3]);
+                String after = ArchiveText.exported(export.scope, en);
+                same(!item[0].isEmpty(), after.contains(warning), "after the export: " + item[3]);
+                same(item[0].isEmpty(), after.contains(head(source).substring(0, 16)), "the head: " + item[3]);
+            }
+            source.close();
+
+            AgentStore target = new AgentStore(more());
+            AgentStore.ArchiveReview review = review(target, export.archive);
+            same(item[0] + " " + item[1] + " " + item[2],
+                review.auditStated() + " " + review.auditChecked() + " " + review.auditCarried(), "the importing device: " + item[3]);
+            for (boolean en : new boolean[]{true, false}) {
+                String text = ArchiveText.importConfirm(review, en);
+                that(text.contains(en ? "Checked on this device" : "本机校验"), "what was checked here");
+                same(!item[0].isEmpty(), text.contains(en ? "The exporting device says" : "导出设备声明"), "and what is only said: " + item[3]);
+            }
+            same(1, target.importReviewedArchive(review, new HashMap<>()).memoriesImported, "the backup is kept");
+            that(recorded(target, "archive_imported:taos4:history=" + item[1]
+                + (item[0].isEmpty() ? "" : ":stated=" + item[0])), "recorded: " + item[3]);
+            target.close();
+        }
+
+        // The statement is a hint: without it the missing start is still found.
+        AgentStore source = new AgentStore(app());
+        for (String event : new String[]{"first", "second", "third"}) source.appendSystemAudit(event);
+        source.getWritableDatabase().execSQL("UPDATE audit SET event='edited' WHERE event='second'");
+        MemoryArchive.Data data = MemoryArchive.decrypt(new ByteArrayInputStream(source.exportArchive(PASSPHRASE)), PASSPHRASE, false);
+        data.auditReason = "";
+        data.auditTrimmed = false;
+        AgentStore.ArchiveReview silent = review(source, MemoryArchive.encrypt(data, PASSPHRASE));
+        same(" later_part", silent.auditStated() + " " + silent.auditChecked(), "found here");
+        data.auditTrimmed = true;
+        same("unstated", review(source, MemoryArchive.encrypt(data, PASSPHRASE)).auditStated(), "cut without a reason");
+        data.auditReason = "size_limit";
+        AgentStore.ArchiveReview limited = review(source, MemoryArchive.encrypt(data, PASSPHRASE));
+        that(ArchiveText.importConfirm(limited, true).contains("size limit"), "another reason, another text");
+        data.auditReason = "all_fine";
+        byte[] unknown = MemoryArchive.encrypt(data, PASSPHRASE);
+        fails(IOException.class, () -> review(source, unknown), "an unknown reason is refused");
+        source.close();
+    }
+
+    /** Each data version has its own fields. An old version with a new field was not made by this app. */
+    static void testArchiveDataVersions() throws Exception {
+        AgentStore source = new AgentStore(app());
+        source.createMemory("fact", "Memory one");
+        source.appendSystemAudit("event");
+        String current = new String(ArchiveContainer.open(source.exportArchive(PASSPHRASE), PASSPHRASE, false), StandardCharsets.UTF_8);
+        source.close();
+        that(current.contains("\"schemaVersion\":7") && current.contains("\"digestVersion\":3"), "what is written now");
+        String noAudit = new org.json.JSONObject(current).put("audit", new org.json.JSONArray()).toString();
+        String old = noAudit.replace("\"schemaVersion\":7", "\"schemaVersion\":6");
+        same(1, opened(old).memories.size(), "version 6 is still read");
+        same(1, opened(current).memories.size(), "version 7");
+        fails(IOException.class, () -> opened(current.replace("\"schemaVersion\":7", "\"schemaVersion\":6")), "a new audit digest in version 6");
+        fails(IOException.class, () -> opened(current.replace("\"schemaVersion\":7", "\"schemaVersion\":8")), "a later version");
+        for (String field : new String[]{"\"omittedRecords\":1", "\"auditReason\":\"size_limit\""}) {
+            opened(noAudit.replace("\"schemaVersion\"", field + ",\"schemaVersion\""));
+            fails(IOException.class, () -> opened(old.replace("\"schemaVersion\"", field + ",\"schemaVersion\"")), field + " in version 6");
+        }
+    }
+
+    private static MemoryArchive.Data opened(String content) throws Exception {
+        byte[] archive = ArchiveContainer.seal(content.getBytes(StandardCharsets.UTF_8), PASSPHRASE);
+        return MemoryArchive.decrypt(new ByteArrayInputStream(archive), PASSPHRASE, false);
+    }
+
+    /** The trail is complete, but more rows than an archive can hold. */
+    static void testSizeLimitIsNamed() throws Exception {
+        AgentStore source = new AgentStore(app());
+        for (int index = 0; index < 3; index++) source.appendSystemAudit("event");
+        source.getWritableDatabase().execSQL("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<" + (MemoryArchive.MAX_RECORDS - 1)
+            + ") INSERT INTO tombstones SELECT 'memory', printf('%08x-0000-4000-8000-000000000000', i), 1 FROM n");
+        AgentStore.Export export = source.export(PASSPHRASE);
+        same("size_limit 1 3", export.scope.auditReason + " " + export.scope.auditCarried + " " + export.scope.auditTotal, "the newest row");
+        String text = ArchiveText.exported(export.scope, true);
+        that(!text.contains("Warning") && text.contains("Only the newest 1 ") && text.contains("Audit head at export"), "no alarm: " + text);
+        source.close();
+    }
+
+    /** The note cannot be written, but the finished archive is there. */
+    static void testFullStorageDoesNotLoseTheArchive() throws Exception {
+        AgentStore source = new AgentStore(app());
+        source.createMemory("fact", "Memory one");
+        String damaged = source.createMemory("fact", "Memory two").id;
+        source.getWritableDatabase().execSQL("UPDATE memories SET sealed_payload=zeroblob(60) WHERE id='" + damaged + "'");
+        source.getWritableDatabase().execSQL("CREATE TRIGGER full_storage BEFORE INSERT ON audit "
+            + "BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END");
+        fails(android.database.SQLException.class, () -> source.appendSystemAudit("x"), "nothing can be recorded");
+        byte[] archive = source.exportArchive(PASSPHRASE);
+        that(!recorded(source, "archive_export_incomplete"), "no note");
+        source.close();
+        AgentStore target = new AgentStore(more());
+        same(1, review(target, archive).omitted(), "the archive names the number");
+        same(1, importInto(target, archive, false).memoriesImported, "and can be imported");
+        target.close();
+    }
+
+    private static String only(AgentStore store) throws Exception {
+        return store.listMemories().size() == 1 ? store.listMemories().get(0).content : "not one memory";
+    }
+
+    /** The archive with the good copies helps the device whose own copies are damaged. */
+    static void testArchiveReplacesDamagedRows() throws Exception {
+        AgentStore store = new AgentStore(app());
+        String memory = store.createMemory("fact", "Memory one").id;
+        String task = store.createTask("Task one").id;
+        String healthy = store.createTask("Task two").id;
+        byte[] archive = store.exportArchive(PASSPHRASE);
+        same("0 0", review(store, archive).conflicts.size() + " " + review(store, archive).damagedTasks.size(), "nothing to replace");
+        for (String table : new String[]{"memories WHERE id='" + memory, "tasks WHERE id='" + task})
+            store.getWritableDatabase().execSQL("UPDATE " + table.replace(" WHERE", " SET sealed_payload=zeroblob(60) WHERE") + "'");
+
+        AgentStore.ArchiveReview review = review(store, archive);
+        same(null, review.conflicts.get(memory).local, "the user sees that the local copy cannot be read");
+        same("Memory one", review.conflicts.get(memory).incoming.content, "and the other one");
+        same(java.util.Collections.singleton(task), review.damagedTasks, "the damaged task");
+        for (boolean en : new boolean[]{true, false})
+            that(ArchiveText.importConfirm(review, en).contains(T.format("archive.damaged_tasks", en, 1)), "is named before the import");
+        fails(IllegalArgumentException.class, () -> store.importReviewedArchive(review, new HashMap<>()), "the user decides");
+        HashMap<String, Boolean> choice = new HashMap<>();
+        choice.put(memory, false);
+        same(0, store.importReviewedArchive(review, choice).memoriesReplaced, "kept if the user wants that");
+        same("Task one", store.getTask(task).title, "the task is back");
+        same("Task two", store.getTask(healthy).title, "the other one is not touched");
+        that(recorded(store, "task_restored_from_archive"), "recorded");
+
+        fails(IllegalStateException.class, () -> store.importReviewedArchive(review, choice), "the review is out of date now");
+        choice.put(memory, true);
+        AgentStore.ArchiveReview second = review(store, archive);
+        same(0, second.damagedTasks.size(), "nothing left to do for the task");
+        same(1, store.importReviewedArchive(second, choice).memoriesReplaced, "replaced");
+        same("Memory one", only(store), "the memory is back");
+        same(1, store.exportSyncRecords().size(), "and can be synced");
+        that((Boolean) store.auditIntegrity().get("ok"), "audit trail");
+        store.close();
+    }
+
+    /** A key store that fails now says nothing about the row, so nothing is replaced. */
+    static void testBusyKeyStoreStopsTheImport() throws Exception {
+        Context context = app();
+        AgentStore store = new AgentStore(context);
+        store.createMemory("fact", "Memory one");
+        store.createTask("Task one");
+        byte[] archive = store.exportArchive(PASSPHRASE);
+        store.close();
+        // The store remembers a key once it had it, so ask a new one.
+        AgentStore busy = new AgentStore(context);
+        busy.countTasks();
+        KeystoreKeys.broken = true;
+        fails(java.security.KeyStoreException.class, () -> review(busy, archive), "the import fails");
+        KeystoreKeys.broken = false;
+        same("Memory one", only(busy), "nothing was changed");
+        busy.close();
+    }
+
+    static void testArchiveAfterALostStorageKey() throws Exception {
+        Context context = app();
+        new OldDatabase(context, 20).create();
+        AgentStore copy = new AgentStore(context);
+        byte[] archive = copy.exportArchive(PASSPHRASE);
+        copy.close();
+        Context lost = more();
+        new OldDatabase(lost, 20).create();
+        KeystoreKeys.HIDDEN.add(StoreKeys.LEGACY_STORAGE);
+        StoreUpgrade.acceptLostStorageKey(lost);
+        StoreGate.prepare(lost);
+        AgentStore store = new AgentStore(lost);
+        same(0, store.listMemories().size() + store.listTasks().size(), "nothing can be read");
+        AgentStore.ArchiveReview review = review(store, archive);
+        HashMap<String, Boolean> choices = new HashMap<>();
+        for (String id : review.conflicts.keySet()) choices.put(id, true);
+        same(2, store.importReviewedArchive(review, choices).memoriesReplaced, "both memories are back");
+        same("Old task", store.getTask(OldDatabase.TASK).title, "and the task");
+        KeystoreKeys.HIDDEN.clear();
+        store.close();
+    }
+
     static void testOriginTravelsWithTheArchive() throws Exception {
         AgentStore source = new AgentStore(app());
         source.appendSystemAudit("first");
@@ -325,6 +538,19 @@ public final class SessionHostTest {
         };
     }
 
+    /** Runs {@code action} directly after the first signature, so the second one comes too late. */
+    private static SyncTransport.DeviceKey afterFirstSignature(SyncTransport.DeviceKey key, int[] signatures, Runnable action) {
+        return new SyncTransport.DeviceKey() {
+            @Override public byte[] p256() { return key.p256(); }
+            @Override public byte[] seed() throws Exception { return key.seed(); }
+            @Override public byte[] sign(byte[] message) throws Exception {
+                byte[] signature = key.sign(message);
+                if (++signatures[0] == 1) action.run();
+                return signature;
+            }
+        };
+    }
+
     static void testRevokedWhileWaiting() throws Exception {
         AgentStore store = new AgentStore(app()), other = new AgentStore(more());
         SyncProbe.SoftwareKey key = new SyncProbe.SoftwareKey(), otherKey = new SyncProbe.SoftwareKey();
@@ -342,21 +568,26 @@ public final class SessionHostTest {
         same(1, store.listMemories().size(), "and nothing was sent back");
         same(null, other.syncCursor(back.deviceId), "no trace of the removed device");
 
-        // The dialling side: removed while the connection is made.
+        // The dialling side: removed after the certificate was signed, while the connection is made.
         AgentStore.Pairing again = other.savePairing(key.publicKey(), "sync_session_accepted:test");
         int nextPort = freePort();
         boolean[] asked = new boolean[1];
         byte[] otherPublic = otherKey.publicKey();
-        Future<Integer> listener = THREADS.submit(() -> SyncTransport.serve(key, nextPort, otherPublic, request -> {
-            asked[0] = true;
-            return request;
-        }, 6_000));
+        Future<java.util.Map<String, Integer>> listener = THREADS.submit(() -> {
+            fails(IOException.class, () -> SyncTransport.serve(key, nextPort, otherPublic, request -> {
+                asked[0] = true;
+                return request;
+            }, 6_000), "nobody asked");
+            return SyncTransport.refusals();
+        });
+        int[] signatures = new int[1];
         // A listener that is not ready yet would end the first try too early to test the last check.
         Thread.sleep(1_000);
         Throwable refused = fails(SyncRefused.class, () -> SyncRunnerRetry.dial(other,
-            interrupted(otherKey, () -> other.deletePairing(again.deviceId)), again, nextPort), "removed before sending");
+            afterFirstSignature(otherKey, signatures, () -> other.deletePairing(again.deviceId)), again, nextPort), "removed before sending");
         same("revoked", SyncFailure.reason(refused), "reason");
-        cause(listener);
+        same(1, signatures[0], "the proof was not signed");
+        that(!listener.get(30, TimeUnit.SECONDS).isEmpty(), "although the listener had accepted the connection");
         that(!asked[0], "no request was sent");
         that(recorded(other, "sync_session_rejected:dial:revoked"), "recorded");
         same(null, other.syncCursor(again.deviceId), "no trace here either");
@@ -387,7 +618,14 @@ public final class SessionHostTest {
         // Each side alone fits, both together do not: the listener undoes the merge.
         int port = freePort();
         Future<Integer> serving = THREADS.submit(() -> SyncRunner.serve(other, otherKey, back, port, LONG_MS));
-        fails(Exception.class, () -> SyncRunnerRetry.dial(store, key, peer, port), "the answer would be too large");
+        Throwable closed = fails(IOException.class, () -> SyncRunnerRetry.dial(store, key, peer, port), "the answer would be too large");
+        same("closed_late", SyncFailure.reason(closed), "the dialling side knows only that it was closed late");
+        same("failed:closed_late", store.syncCursor(peer.deviceId).lastResult, "shown in its list of devices");
+        that(recorded(store, "sync_session_failed:dial:closed_late"), "and recorded");
+        for (boolean en : new boolean[]{true, false}) {
+            that(ErrorText.session(closed, en).contains("500"), "with a hint at the limit");
+            that(!ErrorText.reason("closed", en).contains("500"), "which another closed connection does not get");
+        }
         same("too_large", SyncFailure.reason(cause(serving)), "the listener says why");
         same("300 250", store.countMemories() + " " + other.countMemories(), "both sides are unchanged");
 
@@ -400,6 +638,54 @@ public final class SessionHostTest {
         same("failed:too_large", store.syncCursor(peer.deviceId).lastResult, "shown in the list of devices");
         store.close();
         other.close();
+    }
+
+    /** A deletion takes the place of its memory, so the user must know that it counts. */
+    static void testDeletionsCountTowardsTheLimit() throws Exception {
+        AgentStore store = new AgentStore(app());
+        AgentStore.Pairing peer = store.savePairing(new SyncProbe.SoftwareKey().publicKey(), "sync_session_accepted:test");
+        java.util.ArrayList<AgentStore.SyncRecord> deletions = new java.util.ArrayList<>();
+        java.util.TreeMap<String, Long> clock = new java.util.TreeMap<>();
+        clock.put("other-device", 7L);
+        for (int index = 0; index < 500; index++)
+            deletions.add(new AgentStore.SyncRecord(java.util.UUID.randomUUID().toString(), "fact", null, "user", "", 0, clock, null, true));
+        store.mergeSyncRecords(deletions);
+        store.syncRequest(peer);
+        String last = store.createMemory("fact", "The only memory").id;
+        fails(SyncRefused.class, () -> store.syncRequest(peer), "one memory and 500 deletions");
+        store.deleteMemory(last);
+        fails(SyncRefused.class, () -> store.syncRequest(peer), "deleting it does not help");
+        for (String reason : new String[]{"too_large", "closed_late"}) {
+            String english = ErrorText.reason(reason, true), chinese = ErrorText.reason(reason, false);
+            that(english.contains("500 records") && english.contains("eleted memories and open conflicts count"), "said for " + reason);
+            that(chinese.contains("500") && chinese.contains("已删除的记忆和未解决的冲突也"), "in Chinese for " + reason);
+        }
+        store.close();
+    }
+
+    /** Opening the records takes long on a phone. Meanwhile another screen must be able to read. */
+    static void testSyncRequestDoesNotLockTheDatabase() throws Exception {
+        Context context = app();
+        AgentStore first = new AgentStore(context);
+        first.createMemory("fact", "Memory one");
+        byte[] key = new SyncProbe.SoftwareKey().publicKey();
+        AgentStore.Pairing peer = first.savePairing(key, "sync_session_accepted:test");
+        first.close();
+        AgentStore job = new AgentStore(context), screen = new AgentStore(context);
+        same(1, screen.countMemories(), "the screen is open");
+        int[] read = new int[1];
+        // The first record needs this key.
+        KeystoreKeys.asked = alias -> {
+            if (alias.equals(StoreKeys.CONTENT)) read[0] = screen.countMemories();
+        };
+        try {
+            that(job.syncRequest(peer).length > 0, "the request");
+        } finally {
+            KeystoreKeys.asked = null;
+        }
+        same(1, read[0], "read while the records are opened");
+        job.close();
+        screen.close();
     }
 
     /** A device that answers at the right address with another key must not get our records. */

@@ -73,6 +73,28 @@ class SourceRuleTests(unittest.TestCase):
         self.assertIn('".StoreUpgradeActivity" android:exported="false"',
                       (android_host.ROOT / "agent_os/android/AndroidManifest.xml").read_text(encoding="utf-8"))
 
+    def test_the_clean_up_has_one_caller(self):
+        """It rewrites the whole file. Only the gate runs it, on a worker and once per process."""
+        self.assertEqual(self.users(r"finishUpgrade\("), {"AgentStore.java", "StoreGate.java"})
+        self.assertEqual(len(re.findall(r"finishUpgrade\(", self.sources["AgentStore.java"])), 1)
+        self.assertEqual(self.users(r'"VACUUM"'), {"AgentStore.java"})
+
+    def test_the_screens_show_what_an_archive_lacks(self):
+        screen = self.sources["MainActivity.java"]
+        for text in ("ArchiveText.exportScope(scope", "ArchiveText.exported(saved", "ArchiveText.importConfirm(review",
+                     'if (memory == null) return T.s("archive.local_damaged"'):
+            self.assertIn(text, screen)
+
+    def test_screens_survive_a_busy_database(self):
+        """These reads run while a screen is built, on the main thread."""
+        for name in ("MainActivity.java", "SettingsPanel.java", "SyncPanel.java"):
+            for line in self.sources[name].splitlines():
+                if re.search(r"\b(?:lastAutoSyncEvent|droppedPairings|listAgentLinks)\(\)", line):
+                    self.assertIn("ScreenRead.orNull(", line, name)
+        for name in ("SettingsPanel.java", "SyncPanel.java"):
+            self.assertRegex(self.sources[name], r"ScreenRead\.orNull\(\(\) -> host\.storeRef\(\)\.pairingCount\(\)\)")
+        self.assertIn("again = AgentExecutor.mustRunAgain(store, run.taskId, error);", self.sources["AgentJobService.java"])
+
     def test_audit_events_carry_no_plain_hash(self):
         self.assertEqual(self.users(r'"[a-z_:]*sha256_"'), set())
 

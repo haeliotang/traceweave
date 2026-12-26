@@ -188,7 +188,7 @@ final class StoreUpgrade {
         });
         if (countRows(database, "memory_history_sealed") != rows.size())
             throw new IllegalStateException("A row was lost during the storage upgrade");
-        // Overwritten because secure_delete is on; onOpen also rewrites the whole file.
+        // Overwritten because secure_delete is on; the clean-up also rewrites the whole file.
         database.execSQL("DROP TABLE memory_history");
         database.execSQL("ALTER TABLE memory_history_sealed RENAME TO memory_history");
     }

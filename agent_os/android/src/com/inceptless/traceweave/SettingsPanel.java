@@ -42,8 +42,9 @@ final class SettingsPanel {
         LinearLayout titleRow = IconFactory.createHeaderWithIcon(host, IconFactory.IconType.SHIELD,
                 T.s("settingspanel.1", en), 0xFF334155, 16);
         root.addView(titleRow);
-        java.util.List<AgentStore.AgentLink> agents = host.storeRef().listAgentLinks();
-        if (!agents.isEmpty()) {
+        java.util.List<AgentStore.AgentLink> agents = ScreenRead.orNull(() -> host.storeRef().listAgentLinks());
+        if (agents == null) root.addView(Ui.meta(host, T.s("store.busy", en)));
+        if (agents != null && !agents.isEmpty()) {
             root.addView(Ui.section(host, T.s("settings.section_agents", en)));
             for (AgentStore.AgentLink link : agents) {
                 LinearLayout row = new LinearLayout(host);
@@ -141,8 +142,8 @@ final class SettingsPanel {
         LinearLayout pairingRow = new LinearLayout(host);
         pairingRow.setOrientation(LinearLayout.HORIZONTAL);
         TextView pairingState = new TextView(host);
-        int paired = host.storeRef().pairingCount();
-        pairingState.setText(T.format("settings.paired_count", en, paired));
+        Integer paired = ScreenRead.orNull(() -> host.storeRef().pairingCount());
+        pairingState.setText(paired == null ? T.s("store.busy", en) : T.format("settings.paired_count", en, paired));
         pairingState.setTextSize(11);
         pairingState.setTextColor(Ui.muted(host));
         pairingState.setPadding(0, host.dpRef(6), host.dpRef(8), host.dpRef(6));
@@ -151,9 +152,10 @@ final class SettingsPanel {
         host.addActionButton(pairingRow, T.s("settingspanel.6", en), view -> host.showPairingList());
         root.addView(pairingRow);
 
-        if (host.storeRef().droppedPairings() > 0) {
+        Integer removed = ScreenRead.orNull(() -> host.storeRef().droppedPairings());
+        if (removed != null && removed > 0) {
             TextView dropped = new TextView(host);
-            dropped.setText(T.format("pair.dropped_message", en, host.storeRef().droppedPairings()));
+            dropped.setText(T.format("pair.dropped_message", en, removed));
             dropped.setTextSize(12);
             dropped.setTextColor(0xFFB45309);
             root.addView(dropped);

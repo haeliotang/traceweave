@@ -5,6 +5,9 @@
 import sqlite3
 import sys
 
+# How long Android waits for another connection before it reports a locked database.
+BUSY_SECONDS = 2.5
+
 
 def decode(value):
     kind, rest = value[0], value[1:]
@@ -27,7 +30,7 @@ def encode(value):
 
 
 def main():
-    connection = sqlite3.connect(sys.argv[1], isolation_level=None)
+    connection = sqlite3.connect(sys.argv[1], isolation_level=None, timeout=BUSY_SECONDS)
     for line in sys.stdin:
         parts = line.rstrip("\n").split("\t")
         out = []

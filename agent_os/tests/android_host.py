@@ -23,8 +23,8 @@ SHIM = ROOT / "agent_os/tests/host_shim"
 TESTS = ROOT / "agent_os/tests/android"
 RUST = "1.94.0"
 # The classes under test; javac finds what they use.
-ENTRY_CLASSES = ["AgentStore", "AutoSync", "CloudModelClient", "CloudModelConfig", "CrashLog", "DeviceIdentity",
-                 "DiagnosticEvents", "ErrorText", "KeyPresence", "StoreGate", "SyncPairing", "SyncResultText",
+ENTRY_CLASSES = ["AgentExecutor", "AgentStore", "ArchiveText", "AutoSync", "CloudModelClient", "CloudModelConfig", "CrashLog", "DeviceIdentity",
+                 "DiagnosticEvents", "ErrorText", "KeyPresence", "ScreenRead", "StoreGate", "SyncPairing", "SyncResultText",
                  "SyncRunner"]
 # Helpers that the device checks use as well.
 SHARED = ["OldDatabase.java", "SyncProbe.java"]

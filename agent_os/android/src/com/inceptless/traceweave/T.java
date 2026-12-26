@@ -928,8 +928,14 @@ public final class T {
             "审计记录需要你先核查，之后才能同步");
         add("sync.reason.revoked", "Refused: this device was removed from the paired devices",
             "已拒绝：该设备已从配对列表中移除");
-        add("sync.reason.too_large", "Too much to sync: one session carries at most 500 records and 1 MiB. Nothing was changed. Use an encrypted archive instead.",
-            "同步内容过多：每次会话最多 500 条记录、1 MiB。双方数据都未改动，请改用加密档案。");
+        add("sync.reason.too_large", "Too much to sync: one session carries at most 500 records and 1 MiB. Deleted memories and open conflicts count as records too. Nothing was changed. Use an encrypted archive instead.",
+            "同步内容过多：每次会话最多 500 条记录、1 MiB。已删除的记忆和未解决的冲突也计为记录。双方数据都未改动，请改用加密档案。");
+        add("sync.reason.closed_late", "The other device ended the session and sent no reason. The records of both devices together may be too many: one sync carries at most 500 records and 1 MiB, and deleted memories and open conflicts count too. The other device shows the reason. If it is the limit, use an encrypted archive instead.",
+            "对方设备结束了会话，未说明原因。可能是两台设备的记录合计过多：每次同步最多 500 条记录、1 MiB，已删除的记忆和未解决的冲突也计算在内。具体原因请查看对方设备；若为超限，请改用加密档案。");
+        add("pair.sync_closed_late", "Ended by the other device, maybe over the sync limit",
+            "被对方设备结束，可能超出同步上限");
+        add("store.busy", "The local data is in use right now. Open this page again in a moment.",
+            "本机数据正在使用中，请稍后重新打开此页面。");
         add("sync.reason.invalid_records", "Refused: the other device sent invalid records. None of them was stored.",
             "已拒绝：对方设备发来了无效记录，未保存其中任何一条。");
         add("pair.sync_too_large", "Too much for one sync",
@@ -938,6 +944,32 @@ public final class T {
             "有 %d 条损坏或无效的记录无法导出，档案中将缺少它们。这些记录仍保留在本机。");
         add("archive.incomplete", "This archive is incomplete: the exporting device left out %d damaged or invalid records.",
             "此档案不完整：导出设备略去了 %d 条损坏或无效的记录。");
+        add("export.audit_rows_unverified", "Warning: the audit trail on this device has entries that were changed or cannot be verified. Of %d entries only the newest %d, which still fit together, go into the archive. This export is no proof of the history.",
+            "警告：本机审计记录中有条目被改动过或无法验证。共 %d 条，只有仍能相互衔接的最新 %d 条会写入档案。本次导出不能证明历史未被改写。");
+        add("export.audit_anchor_broken", "Warning: the audit trail does not match the device key on this device: entries were removed, changed or rolled back, or the key gave no answer. The archive says so. This export is no proof of the history.",
+            "警告：审计记录与本机设备密钥不符：条目可能被删除、改动或回退，或密钥没有响应。档案会注明这一点。本次导出不能证明历史未被改写。");
+        add("archive.audit_none", "Checked on this device: the archive carries no audit history.",
+            "本机校验：档案不含审计历史。");
+        add("archive.audit_unverified", "Checked on this device: the audit history in the archive cannot be verified.",
+            "本机校验：无法验证档案中的审计历史。");
+        add("archive.audit_from_start", "Checked on this device: the %d audit entries in the archive fit together from the first one.",
+            "本机校验：档案中的 %d 条审计记录自首条起相互衔接。");
+        add("archive.audit_later_part", "Checked on this device: the %d audit entries in the archive fit together, but earlier ones are missing.",
+            "本机校验：档案中的 %d 条审计记录相互衔接，但缺少更早的记录。");
+        add("archive.stated_size_limit", "The exporting device says: its trail has %d entries, and the older ones were left out because of the size limit.",
+            "导出设备声明：其审计记录共 %d 条，较早的因大小限制未包含在内。");
+        add("archive.stated_rows_unverified", "The exporting device says: its trail of %d entries was changed or cannot be verified. The history before the entries in this archive is not proven.",
+            "导出设备声明：其审计记录共 %d 条，其中有条目被改动过或无法验证。本档案所含记录之前的历史未经证实。");
+        add("archive.stated_anchor_broken", "The exporting device says: its trail did not match its device key. The history in this archive is not proven.",
+            "导出设备声明：其审计记录与设备密钥不符。本档案中的历史未经证实。");
+        add("archive.stated_cut", "The exporting device says: its trail has %d entries and was cut; it gives no reason.",
+            "导出设备声明：其审计记录共 %d 条且已被截断，未说明原因。");
+        add("archive.local_damaged", "This copy is damaged and can no longer be opened. The archive copy can replace it.",
+            "此副本已损坏，无法再打开。可用档案中的副本替换。");
+        add("archive.damaged_tasks", "%d tasks on this device are damaged and can no longer be opened. The copies from the archive will replace them.",
+            "本机有 %d 个任务已损坏，无法再打开，将由档案中的副本替换。");
+        add("audit.event.task_restored_from_archive", "Damaged task replaced by its copy from an archive",
+            "损坏的任务已由档案中的副本替换");
         add("archive.readback_failed", "The new archive could not be opened again, so it was not saved. Please try the export again.",
             "新档案无法重新打开，因此未保存。请再次尝试导出。");
         add("upgrade.title", "Upgrading local storage",

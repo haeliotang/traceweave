@@ -26,6 +26,8 @@ const ARCHIVE_FORMAT: &str = "com.inceptless.traceweave.memory";
 const ARCHIVE_LEGACY_FORMAT: &str = "org.traceform.agentos.memory";
 /// Context of the envelope around a phone archive.
 const ARCHIVE_CONTEXT: &[u8] = b"TAOS4";
+/// The newest data version of the phone app (`MemoryArchive.SCHEMA_VERSION`).
+const ARCHIVE_SCHEMA: u64 = 7;
 /// Bound for the signature and key fields of old handoffs, which are skipped.
 const MAX_OLD_FIELD: usize = 1024;
 
@@ -214,20 +216,31 @@ pub fn command_import_archive(args: &Args) -> NodeResult<String> {
     let content = envelope::unseal(Unlock::Passphrase(&passphrase), purpose::SEALED_ARCHIVE, ARCHIVE_CONTEXT, &bytes)
         .map_err(|error| format!("memory archive: {}", text(error)))?;
     let state = archive_to_state(&content, &label)?;
-    let left_out = left_out_by_phone(&content)?;
+    let (left_out, audit_reason) = stated_by_phone(&content)?;
     let mut report = import_phone(&mut node, &state, &label, &hex(&sha256(&bytes)), at)?;
     report["left_out_by_phone"] = serde_json::json!(left_out);
+    report["audit_trail_incomplete_by_phone"] = serde_json::json!(audit_reason);
     Ok(report.to_string())
 }
 
-/// How many damaged records the phone could not put into the archive. The user must see it, because
-/// the archive is incomplete.
-fn left_out_by_phone(content: &[u8]) -> NodeResult<u64> {
+/// Checks the data version and returns what the phone says is missing from the archive, for the user to
+/// see: how many damaged records it left out, and why its audit trail is not complete.
+fn stated_by_phone(content: &[u8]) -> NodeResult<(u64, Option<String>)> {
     let root: serde_json::Value = serde_json::from_slice(content).map_err(|error| format!("archive JSON: {error}"))?;
-    match root.get("omittedRecords") {
-        None => Ok(0),
-        Some(count) => count.as_u64().ok_or_else(|| "the archive has no valid number of omitted records".to_string()),
+    match root.get("schemaVersion").and_then(serde_json::Value::as_u64) {
+        Some(1..=ARCHIVE_SCHEMA) => {}
+        other => return Err(format!("unsupported archive data version: {other:?}")),
     }
+    let left_out = match root.get("omittedRecords") {
+        None => 0,
+        Some(count) => count.as_u64().ok_or("the archive has no valid number of omitted records")?,
+    };
+    let reason = match root.get("auditReason").map(serde_json::Value::as_str) {
+        None => None,
+        Some(Some(reason @ ("size_limit" | "rows_unverified" | "anchor_broken"))) => Some(reason.to_string()),
+        Some(_) => return Err("the archive gives an unknown reason for its incomplete audit trail".to_string()),
+    };
+    Ok((left_out, reason))
 }
 
 fn archive_task_status(status: &str) -> traceweave_portable::TaskStatus {

@@ -29,10 +29,10 @@ final class SyncPanel {
         LinearLayout syncRow = new LinearLayout(host);
         syncRow.setOrientation(LinearLayout.VERTICAL);
         TextView syncState = new TextView(host);
-        int pairedNow = host.storeRef().pairingCount();
-        syncState.setText((T.s("sync.sync", en)) + (SyncTransport.available()
-            ? T.format("sync.paired_devices", en, pairedNow)
-            : (T.s("sync.runtime_unavailable_in_this_build", en))));
+        Integer pairedNow = ScreenRead.orNull(() -> host.storeRef().pairingCount());
+        syncState.setText((T.s("sync.sync", en)) + (!SyncTransport.available()
+            ? (T.s("sync.runtime_unavailable_in_this_build", en))
+            : pairedNow == null ? T.s("store.busy", en) : T.format("sync.paired_devices", en, pairedNow)));
         syncState.setTextSize(11);
         syncState.setTextColor(0xFF64748B);
         syncState.setPadding(0, host.dpRef(6), 0, host.dpRef(2));
@@ -55,8 +55,8 @@ final class SyncPanel {
             ((Button) view).setText(T.format("sync.interval_button", en, intervalLabel(options[next])));
         });
         TextView lastAuto = new TextView(host);
-        String lastEvent = host.storeRef().lastAutoSyncEvent();
-        lastAuto.setText(lastEvent.isEmpty()
+        String lastEvent = ScreenRead.orNull(() -> host.storeRef().lastAutoSyncEvent());
+        lastAuto.setText(lastEvent == null ? T.s("store.busy", en) : lastEvent.isEmpty()
             ? T.s("sync.auto_never", en)
             : T.format("sync.auto_last", en, lastEvent.substring(0, lastEvent.indexOf('\t')).replace("sync_auto_", "")));
         lastAuto.setTextSize(11);

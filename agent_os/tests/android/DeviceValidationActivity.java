@@ -212,6 +212,7 @@ public final class DeviceValidationActivity extends Activity {
             resetStore();
             new OldDatabase(this, version).create();
             try (AgentStore migrated = new AgentStore(this)) {
+                if (!migrated.finishUpgrade()) throw new IllegalStateException("Version " + version + " was not cleaned up");
                 List<AgentStore.Task> tasks = migrated.listTasks();
                 if (tasks.size() != 1 || !OldDatabase.TASK.equals(tasks.get(0).id) || !"Old task".equals(tasks.get(0).title)
                         || !AgentStore.QUEUED.equals(tasks.get(0).status) || tasks.get(0).jobId == 0) {

@@ -14,12 +14,18 @@ import java.util.Set;
  * error never gets into the audit trail.
  */
 final class SyncFailure {
+    /**
+     * The other side ended the session after this device had proven itself. The protocol carries no
+     * reason; maybe the records of both devices together do not fit.
+     */
+    static final String CLOSED_LATE = "closed_late";
     /** The other side was refused, or refused us. */
     private static final Set<String> REJECTED = new HashSet<>(Arrays.asList(
         "untrusted", "handshake", "proof", "protocol", "limit", "code", SyncRefused.REVOKED, SyncRefused.INVALID));
     /** The session did not get to a decision. */
     private static final Set<String> FAILED = new HashSet<>(Arrays.asList(
-        "timeout", "network", "closed", "cancelled", "handler", "argument", "key", SyncRefused.TOO_LARGE));
+        "timeout", "network", "closed", "cancelled", "handler", "argument", "key", SyncRefused.TOO_LARGE,
+        SyncFailure.CLOSED_LATE));
 
     private SyncFailure() {}
 

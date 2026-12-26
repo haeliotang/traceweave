@@ -32,7 +32,7 @@ final class DiagnosticEvents {
         "sync_auto_failed", "sync_auto_skipped", "sync_export_skipped_invalid", "sync_export_skipped_unversioned",
         "sync_session_accepted", "sync_session_failed", "sync_session_refused", "sync_session_rejected",
         "task_created", "task_deleted", "task_deleted_from_archive", "task_imported_paused", "task_job_reconciled",
-        "task_succeeded", "task_waiting_for_user", "workflow_run_created"));
+        "task_restored_from_archive", "task_succeeded", "task_waiting_for_user", "workflow_run_created"));
 
     private static final String STEP = "executor_step_\\d{1,2}_(started|saved)";
 

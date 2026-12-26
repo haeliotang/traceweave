@@ -11,6 +11,7 @@ import static com.inceptless.traceweave.Checks.that;
 import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteDatabaseLockedException;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
@@ -38,7 +39,19 @@ public final class StoreHostTest {
         KeystoreKeys.broken = false;
         SQLiteDatabase.killBefore = null;
         SQLiteDatabase.killAfter = null;
+        SQLiteDatabase.noSpace = false;
         return new Context(new File(folder, "app-" + apps++));
+    }
+
+    /** An upgrade like the app does it: in the gate, with the clean-up. */
+    private static AgentStore upgraded(Context context) {
+        StoreGate.prepare(context);
+        return new AgentStore(context);
+    }
+
+    /** The gate keeps in memory that a database is ready; another app makes it forget this one. */
+    private static void restartProcess() {
+        StoreGate.prepare(new Context(new File(folder, "app-" + apps++)));
     }
 
     private static File witness(Context context) {
@@ -412,7 +425,7 @@ public final class StoreHostTest {
     static void testUpgradeKeepsEverything() throws Exception {
         Context context = oldApp();
         that(contains(context.getDatabasePath(NAME), "Plain history 1"), "the old file is readable");
-        AgentStore store = new AgentStore(context);
+        AgentStore store = upgraded(context);
         same("Old task", store.listTasks().get(0).title, "task");
         same(2, store.listMemories().size(), "memories");
         List<AgentStore.MemorySnapshot> history = store.listMemoryHistory(OldDatabase.M1);
@@ -492,11 +505,12 @@ public final class StoreHostTest {
 
     static void testUpgradeKeepsUnreadableRows() throws Exception {
         Context context = oldApp("UPDATE memories SET sealed_payload=zeroblob(60) WHERE id='" + OldDatabase.M2 + "'");
-        AgentStore store = new AgentStore(context);
+        AgentStore store = upgraded(context);
         same(1, store.listMemories().size(), "the readable memory");
         same("2", value(store.getReadableDatabase(), "SELECT count(*) FROM memories"), "the damaged row is not deleted");
         that(recorded(store, "storage_upgraded:unreadable=1"), "and reported");
         that(KeystoreKeys.ENTRIES.containsKey(StoreKeys.LEGACY_STORAGE), "its key is kept");
+        that(!KeystoreKeys.ENTRIES.containsKey(StoreKeys.LEGACY_ANCHOR), "after a clean-up");
         store.close();
     }
 
@@ -535,10 +549,12 @@ public final class StoreHostTest {
     static void testInterruptedCleanupIsRepeated() throws Exception {
         Context context = oldApp();
         SQLiteDatabase.killBefore = "VACUUM";
-        new AgentStore(context).getWritableDatabase();
+        StoreGate.prepare(context);
         that(SQLiteDatabase.killBefore == null, "killed after the commit, before the clean-up");
         that(KeystoreKeys.ENTRIES.containsKey(StoreKeys.LEGACY_STORAGE), "not cleaned up yet");
-        AgentStore store = new AgentStore(context);
+        restartProcess();
+        that(StoreGate.needed(context), "the next start does it");
+        AgentStore store = upgraded(context);
         that(ok(store), "audit trail");
         same(3, store.listMemoryHistory(OldDatabase.M1).size(), "data");
         same("0", value(store.getReadableDatabase(), "SELECT count(*) FROM store_meta WHERE name='upgrade_cleanup'"), "cleaned up");
@@ -547,11 +563,47 @@ public final class StoreHostTest {
         that(!KeystoreKeys.ENTRIES.containsKey(StoreKeys.LEGACY_STORAGE), "old key deleted");
     }
 
+    /** Screens open the database on the main thread, so they must never start the clean-up. */
+    static void testCleanupRunsOncePerProcess() throws Exception {
+        Context context = oldApp();
+        SQLiteDatabase.REWRITES.set(0);
+        SQLiteDatabase.noSpace = true;
+        StoreGate.prepare(context);
+        same(1, SQLiteDatabase.REWRITES.get(), "tried once");
+        that(!StoreGate.needed(context), "the app goes on");
+        StoreGate.prepare(context);
+        for (int screen = 0; screen < 3; screen++) {
+            AgentStore store = new AgentStore(context);
+            same(2, store.listMemories().size(), "a screen works");
+            store.close();
+        }
+        same(1, SQLiteDatabase.REWRITES.get(), "no screen and no job repeats it");
+
+        // The next start has the space, but then the key store fails.
+        SQLiteDatabase.noSpace = false;
+        restartProcess();
+        that(StoreGate.needed(context), "still pending at the next start");
+        KeystoreKeys.broken = true;
+        StoreGate.prepare(context);
+        KeystoreKeys.broken = false;
+        same(2, SQLiteDatabase.REWRITES.get(), "tried again");
+        that(!contains(context.getDatabasePath(NAME), "Plain history"), "the old text is gone");
+        that(KeystoreKeys.ENTRIES.containsKey(StoreKeys.LEGACY_STORAGE), "the old key is not");
+
+        restartProcess();
+        that(StoreGate.needed(context), "the key is still pending");
+        StoreGate.prepare(context);
+        same(2, SQLiteDatabase.REWRITES.get(), "the file is not rewritten again");
+        that(!KeystoreKeys.ENTRIES.containsKey(StoreKeys.LEGACY_STORAGE), "the old key is deleted");
+        restartProcess();
+        that(!StoreGate.needed(context), "nothing is left");
+    }
+
     static void testOldDatabasePutBack() throws Exception {
         Context context = oldApp();
         File saved = new File(folder, "version20.db");
         copy(context.getDatabasePath(NAME), saved);
-        AgentStore store = new AgentStore(context);
+        AgentStore store = upgraded(context);
         store.appendSystemAudit("x");
         store.close();
         copy(saved, context.getDatabasePath(NAME));
@@ -596,7 +648,7 @@ public final class StoreHostTest {
         android.util.Log.LINES.setLength(0);
         Context context = oldApp("UPDATE memories SET sealed_payload=zeroblob(60) WHERE id='" + OldDatabase.M2 + "'");
         SQLiteDatabase.killBefore = "VACUUM";
-        new AgentStore(context).getWritableDatabase();
+        StoreGate.prepare(context);
         AgentStore store = new AgentStore(context);
         store.createMemory("fact", "Memory one");
         store.createTask("Task one");
@@ -636,7 +688,7 @@ public final class StoreHostTest {
         Context context = oldApp();
         KeystoreKeys.HIDDEN.add(StoreKeys.LEGACY_STORAGE);
         StoreUpgrade.acceptLostStorageKey(context);
-        AgentStore store = new AgentStore(context);
+        AgentStore store = upgraded(context);
         same(0, store.listMemories().size(), "unreadable");
         that(recorded(store, "storage_key_loss_accepted:rows=4"), "the choice is recorded");
         same("2", value(store.getReadableDatabase(), "SELECT count(*) FROM memories"), "the rows are kept");
@@ -672,7 +724,7 @@ public final class StoreHostTest {
         that(StoreGate.needed(interrupted), "the next start shows the screen again");
         SQLiteDatabase.killBefore = "VACUUM";
         // The upgrade is committed, but the old text may still be in the file.
-        try { StoreGate.prepare(interrupted); } catch (RuntimeException killed) { /* The shim closed the database. */ }
+        StoreGate.prepare(interrupted);
         that(interrupted.getSharedPreferences(StoreUpgrade.PREFERENCES, 0).getBoolean("running", false),
             "an unfinished clean-up is remembered");
     }
@@ -793,6 +845,43 @@ public final class StoreHostTest {
         same("sync_session_failed:dial:too_large", SyncFailure.event("dial", new SyncRefused(SyncRefused.TOO_LARGE)), "event");
         that(!ErrorText.session(new SyncRefused(SyncRefused.TOO_LARGE), true).equals(T.s("sync.reason.internal", true)), "a clear text");
         that(!SyncResultText.describe("failed:too_large", true).equals(T.s("pair.sync_error", true)), "in the list of devices too");
+    }
+
+    // Two connections
+
+    static void testBusyDatabaseStopsNoTaskAndNoScreen() throws Exception {
+        Context context = app();
+        AgentStore store = seeded(context);
+        String task = store.listTasks().get(0).id;
+        store.transition(task, AgentStore.ACTIVE);
+        Raw other = new Raw(context);
+        SQLiteDatabase holder = other.getWritableDatabase();
+        holder.beginTransaction();
+        same(null, ScreenRead.orNull(() -> store.pairingCount()), "a screen gets no number and no error");
+        fails(IllegalStateException.class, () -> ScreenRead.orNull(() -> { throw new IllegalStateException(); }), "other errors are passed on");
+        Thread release = new Thread(() -> {
+            try {
+                Thread.sleep(3_500);
+            } catch (InterruptedException error) {
+                // Release at once.
+            }
+            holder.endTransaction();
+        });
+        release.start();
+        that(store.isTaskActive(task), "a busy database is asked again");
+        release.join();
+        same((Integer) 0, ScreenRead.orNull(() -> store.pairingCount()), "later the number is there");
+
+        holder.beginTransaction();
+        fails(SQLiteDatabaseLockedException.class, () -> store.isTaskActive(task), "it is never reported as a stopped task");
+        same(true, AgentExecutor.mustRunAgain(store, task, new IllegalStateException()), "the job comes back");
+        holder.endTransaction();
+        same(true, AgentExecutor.mustRunAgain(store, task, new SQLiteDatabaseLockedException("busy")), "also after a read");
+        same(AgentStore.ACTIVE, store.getTask(task).status, "the task goes on");
+        same(false, AgentExecutor.mustRunAgain(store, task, new IllegalStateException()), "another error");
+        same(AgentStore.FAILED, store.getTask(task).status, "ends it visibly");
+        other.close();
+        store.close();
     }
 
     // Export of a damaged database

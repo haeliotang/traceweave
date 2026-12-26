@@ -105,19 +105,27 @@ public final class MainActivity extends Activity implements MemoryHost {
 
     /** Pairings of the old protocol were removed by the upgrade; shown until the user confirms. */
     private void showDroppedPairings() {
-        int dropped = store.droppedPairings();
-        if (dropped == 0) return;
+        // If the database is busy, the next start shows it.
+        Integer dropped = ScreenRead.orNull(() -> store.droppedPairings());
+        if (dropped == null || dropped == 0) return;
         boolean en = isEnglish();
         AlertDialog dialog = new AlertDialog.Builder(this)
             .setView(Ui.dialogBody(this, T.s("pair.dropped_title", en), T.format("pair.dropped_message", en, dropped), 13))
-            .setPositiveButton(T.s("common.close", en), (inner, which) -> store.acknowledgeDroppedPairings())
+            .setPositiveButton(T.s("common.close", en), (inner, which) -> acknowledgeDroppedPairings())
             .setNegativeButton(T.s("settingspanel.5", en), (inner, which) -> {
-                store.acknowledgeDroppedPairings();
+                acknowledgeDroppedPairings();
                 showPairingDialog();
             })
             .create();
         dialog.show();
         Ui.themeDialog(dialog, this);
+    }
+
+    private void acknowledgeDroppedPairings() {
+        ScreenRead.orNull(() -> {
+            store.acknowledgeDroppedPairings();
+            return null;
+        });
     }
 
     @Override
@@ -1907,23 +1915,11 @@ public final class MainActivity extends Activity implements MemoryHost {
         Ui.themeDialog(deleteTaskDialog, this);
     }
 
-    private void showExportHead() {
-        try {
-            String head = store.auditHead();
-            if (head == null || head.isEmpty()) return;
-            showMessage(T.format("archive.export_head", isEnglish(),
-                head.substring(0, Math.min(16, head.length())), store.listRecentAuditEvents(1000).size()));
-        } catch (Exception ignored) {
-        }
-    }
-
     void confirmExportScope() {
         if (busy) return;
         try {
             AgentStore.ExportScope scope = store.exportScope();
-            String message = T.format("export.scope", isEnglish(), scope.memories, scope.tasks, scope.tombstones)
-                + (scope.omitted == 0 ? "" : "\n" + T.format("export.left_out", isEnglish(), scope.omitted))
-                + "\n" + T.s("export.scope_note", isEnglish());
+            String message = ArchiveText.exportScope(scope, isEnglish());
             AlertDialog scopeDialog = new AlertDialog.Builder(this)
                 .setView(Ui.dialogBody(this, T.s("export.scope_title", isEnglish()), message, 13))
                 .setNegativeButton(T.s("common.cancel", isEnglish()), null)
@@ -2057,8 +2053,11 @@ public final class MainActivity extends Activity implements MemoryHost {
         setBusy(true, T.s("archive.encrypting", isEnglish()));
         io.execute(() -> {
             Exception failure = null;
+            AgentStore.ExportScope scope = null;
             try {
-                byte[] archive = store.exportArchive(passphrase);
+                AgentStore.Export export = store.export(passphrase);
+                scope = export.scope;
+                byte[] archive = export.archive;
                 try (OutputStream output = getContentResolver().openOutputStream(uri, "wt")) {
                     if (output == null) throw new java.io.IOException(T.s("archive.cannot_open_target", isEnglish()));
                     output.write(archive);
@@ -2072,11 +2071,16 @@ public final class MainActivity extends Activity implements MemoryHost {
                 clear(passphrase);
             }
             Exception result = failure;
+            AgentStore.ExportScope saved = scope;
             mainHandler.post(() -> {
                 if (destroyed) return;
                 setBusy(false, T.s(result == null ? "archive.saved" : "archive.export_failed", isEnglish()));
-                if (result == null) showExportHead();
-                if (result != null) showError(result);
+                if (result != null) {
+                    showError(result);
+                    return;
+                }
+                String note = ArchiveText.exported(saved, isEnglish());
+                if (!note.isEmpty()) showMessage(note);
             });
         });
     }
@@ -2140,8 +2144,7 @@ public final class MainActivity extends Activity implements MemoryHost {
         if (index == ids.size()) {
             AlertDialog importConfirm = new AlertDialog.Builder(this)
                 .setView(Ui.dialogBody(this, T.s("ui.confirm_archive_import", en),
-                    T.format("archive.import_confirm", en, review.localMemoryDeletions, review.localTaskDeletions)
-                        + (review.omitted() == 0 ? "" : "\n" + T.format("archive.incomplete", en, review.omitted())), 13))
+                    ArchiveText.importConfirm(review, en), 13))
                 .setNegativeButton(T.s("ui.cancel", en), (dialog, which) -> setBusy(false, T.s("ui.import_cancelled", en)))
                 .setPositiveButton(T.s("ui.import", en), (dialog, which) -> importReviewedArchive(review, choices))
                 .setOnCancelListener(dialog -> setBusy(false, T.s("ui.import_cancelled", en)))
@@ -2170,6 +2173,7 @@ public final class MainActivity extends Activity implements MemoryHost {
     }
 
     private String archiveMemoryDescription(AgentStore.Memory memory, boolean en) {
+        if (memory == null) return T.s("archive.local_damaged", en);
         String expires = memory.expiresAt == 0 ? (T.s("ui.none", en)) : DateFormat.getDateTimeInstance().format(new Date(memory.expiresAt));
         return memory.content + (T.s("ui.ntype", en)) + memory.kind
             + (T.s("ui.source", en)) + memory.source
