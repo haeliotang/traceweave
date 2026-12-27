@@ -54,8 +54,9 @@ time.
 
 ## After the tested commit
 
-The first run on GitHub Actions, at `a27bfb3`, was also the first on Linux. One job failed there: a
-node test on Ubuntu. A server that refused a body for its size closed the connection with unread data, so
+The first run on GitHub Actions, at `a27bfb3`, was also the first on Linux. One test failed there, in
+`node` on Ubuntu; and the `crypto` job for macOS never started, because GitHub had no computer for it. A
+server that refused a body for its size closed the connection with unread data, so
 the client could lose the reason. The server now takes and discards the rest for a limited time. A new
 test fails without this on macOS too. After the change the whole `node` suite passed on the computer
 named above; the other checks were not repeated there. The result for the current commit is on the pull
