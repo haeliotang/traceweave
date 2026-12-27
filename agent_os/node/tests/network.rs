@@ -382,6 +382,31 @@ fn oversized_request_body_is_rejected() {
     pulled(&b, &server.plain_url(), &["--insecure-loopback", "true", "--passphrase", "channel"]);
 }
 
+/// The body is larger than the buffers of the sockets, so the client is still writing when the server
+/// refuses. It must get the answer and not only a broken connection.
+#[test]
+fn a_client_that_is_still_sending_learns_why_it_was_refused() {
+    let (_sandbox, a, _b) = pair("body-cap-large");
+    let server = Server::start(&a, &[&PLAIN[..], &["--max-body-bytes", "1024", "--io-timeout-seconds", "2"]].concat());
+    let connect = || std::net::TcpStream::connect(("127.0.0.1", server.port)).unwrap();
+    let head = |length: usize| format!("POST /handoff HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {TOKEN}\r\nContent-Length: {length}\r\n\r\n");
+    let body = vec![b'x'; 32 * 1024 * 1024];
+    let mut client = connect();
+    client.write_all(head(body.len()).as_bytes()).unwrap();
+    client.write_all(&body).unwrap();
+    let mut answer = String::new();
+    client.read_to_string(&mut answer).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 413") && answer.contains("too large"), "{answer}");
+
+    // One that never stops does not hold the server.
+    let mut endless = connect();
+    endless.write_all(head(usize::MAX / 2).as_bytes()).unwrap();
+    let started = Instant::now();
+    while endless.write_all(&body[..64 * 1024]).is_ok() {
+        assert!(started.elapsed() < Duration::from_secs(10), "the server still takes data");
+    }
+}
+
 #[test]
 fn serve_caps_concurrent_connections() {
     let (_sandbox, a, b) = pair("conn-cap");

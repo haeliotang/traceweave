@@ -430,7 +430,9 @@ impl Server {
         files::write_atomic(&path, &bytes).map_err(|error| format!("write http-audit.json: {error}"))
     }
 
-    fn serve_stream(&self, stream: &mut (impl Read + Write), remote: &str, peer: Option<&Peer>) {
+    /// Answers one request. True if the answer went out before the whole request was read.
+    fn serve_stream(&self, stream: &mut (impl Read + Write), remote: &str, peer: Option<&Peer>) -> bool {
+        let mut unread = false;
         let response = match read_request(stream, self.max_body) {
             Ok(request) => {
                 let response = self.answer(&request, remote, peer).unwrap_or_else(|error| {
@@ -444,10 +446,22 @@ impl Server {
                 }
                 response
             }
-            Err(error) if error.contains("too large") => Response::error("413 Payload Too Large", "request body too large"),
-            Err(_) => return,
+            Err(error) if error.contains("too large") => {
+                unread = true;
+                Response::error("413 Payload Too Large", "request body too large")
+            }
+            Err(_) => return false,
         };
         let _ = response.write(stream);
+        unread
+    }
+
+    /// Closing a socket with unread data resets the connection, and the peer may lose the answer that
+    /// says why. So take what still comes and throw it away, for a limited time.
+    fn discard(&self, tcp: &mut Timed) {
+        tcp.deadline = tcp.deadline.min(Instant::now() + self.timeout);
+        let mut chunk = [0u8; 16 * 1024];
+        while matches!(tcp.read(&mut chunk), Ok(read) if read > 0) {}
     }
 
     fn serve_connection(&self, tcp: TcpStream, config: Option<Arc<rustls::ServerConfig>>) -> NodeResult<()> {
@@ -467,12 +481,18 @@ impl Server {
             prove_both(&mut stream, Role::Listener, &self.key, &peer)?;
             // The device is known now; a large body on a slow line gets its own time.
             stream.sock.deadline = Instant::now() + self.request_time;
-            self.serve_stream(&mut stream, &remote, Some(&peer));
+            let unread = self.serve_stream(&mut stream, &remote, Some(&peer));
             stream.conn.send_close_notify();
             let _ = stream.flush();
             let _ = stream.sock.socket.shutdown(std::net::Shutdown::Write);
+            if unread {
+                self.discard(&mut stream.sock);
+            }
         } else {
-            self.serve_stream(&mut tcp, &remote, None);
+            if self.serve_stream(&mut tcp, &remote, None) {
+                let _ = tcp.socket.shutdown(std::net::Shutdown::Write);
+                self.discard(&mut tcp);
+            }
             let _ = tcp.socket.shutdown(std::net::Shutdown::Both);
         }
         Ok(())

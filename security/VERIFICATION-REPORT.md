@@ -7,16 +7,15 @@ SPDX-License-Identifier: Apache-2.0
 
 Tested: commit `5ea1243489e822037d543405d8953b6b8536f9bf`, branch `security/pqc-migration`, on
 2026-12-27, in a new checkout with new build folders. The working tree was unchanged afterwards.
-Later commits on this branch that touch only `security/VERIFICATION-REPORT.md` and
-`security/TASKS.md` were not tested again.
+Later commits are covered by GitHub Actions and by the section "After the tested commit".
 
 One computer: Apple M1 Pro, macOS 27.3, Rust 1.94.0 (official toolchain, no compiler cache), Python
 3.14.0, OpenJDK 17.0.16, Android NDK 26.3.11579264, build tools 35.0.0, OpenSSL 3.6.2 for the Edge
 channel tests. Downloaded packages came from the local cargo cache, checked against the lock files.
 
-**Overall: PARTIALLY ESTABLISHED.** The design works in code and in tests on one computer. No phone,
-no GitHub Actions run and no Linux computer has confirmed it, and some protection needs a key or a
-decision that only the maintainer has.
+**Overall: PARTIALLY ESTABLISHED.** The design works in code and in tests on one computer and, for the
+most part, on GitHub Actions. No phone has confirmed it, and some protection needs a key or a decision
+that only the maintainer has.
 
 This is not a FIPS validation and not an independent audit. All reviewers were automated agents.
 Nothing here claims resistance to every attack.
@@ -53,13 +52,21 @@ did not hold for directory scans. All three are fixed in the tested commit.
 For the last two rounds of fixes, 13 defects were put back one at a time. A named test failed each
 time.
 
+## After the tested commit
+
+The first run on GitHub Actions, at `a27bfb3`, was also the first on Linux. One job failed there: a
+node test on Ubuntu. A server that refused a body for its size closed the connection with unread data, so
+the client could lose the reason. The server now takes and discards the rest for a limited time. A new
+test fails without this on macOS too. After the change the whole `node` suite passed on the computer
+named above; the other checks were not repeated there. The result for the current commit is on the pull
+request.
+
 ## Not run
 
 - **No phone and no emulator.** The Android code was built, and its storage, archive and session code
   ran on a desktop Java machine with stand-ins for Android classes and for the Keystore. Upgrade of a
   real database, real Keystore keys, pairing and sync between two phones: not tested.
-- **GitHub Actions** has not run this branch. The workflow is changed, but only its steps were run here.
-- **Linux**: no build and no test, also not with a real Secret Service.
+- **Linux** outside GitHub Actions.
 - **macOS Keychain and key agent**: not part of the run above.
 - **Two computers over a network.** Node tests use the loopback interface.
 - **The whole Edge participant program** with the new channel. Only the channel code was tested.
@@ -82,16 +89,15 @@ time.
 | G4 identity and signatures | PARTIAL | Hybrid for identity, devices, handoffs, audit segments, policies and approvals. The release key does not exist yet; the APK signature is classical by decision of the platform |
 | G5 protocol, data and history | PARTIAL | Old formats are read by `migrate` and tested with old files; old specifications keep their text, with a note that they are retired. The upgrade of a phone database ran only on a desktop; the owner's real backups are not migrated |
 | G6 adversarial verification | VERIFIED | malformed input, replay, downgrade, stolen key and rollback tests; five rounds of review whose confirmed findings are fixed or stated. Internal and automated; nobody has reviewed the last fixes again |
-| G7 platforms, languages, performance | PARTIAL | Rust, Java, C and Python on one Mac; no phone, no Linux |
-| G8 supply chain and CI | PARTIAL | Pinned versions, licence, advisory, secret and inventory checks pass here; the workflow has not run on GitHub; releases are not signed yet |
+| G7 platforms, languages, performance | PARTIAL | Rust, Java, C and Python on one Mac; Linux on GitHub Actions only; no phone |
+| G8 supply chain and CI | PARTIAL | Pinned versions, licence, advisory, secret and inventory checks pass here and in the first run on GitHub, which found one defect on Linux; releases are not signed yet |
 | G9 clean reproduction and final audit | VERIFIED | on one computer, by the author of the change; see the table above |
 
 ## What the maintainer has to provide
 
-1. Permission to push the branch, so that CI runs.
-2. Two phones for upgrade, pairing and sync.
-3. A release signing key, made and kept offline (`docs/agent_os_release_process.md`).
-4. The migration of the real signing backup from `TFEDGE01` to `TFEDGE02`.
+1. Two phones for upgrade, pairing and sync.
+2. A release signing key, made and kept offline (`docs/agent_os_release_process.md`).
+3. The migration of the real signing backup from `TFEDGE01` to `TFEDGE02`.
 
 ## Repeat it
 
