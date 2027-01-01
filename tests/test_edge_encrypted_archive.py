@@ -73,8 +73,10 @@ class EdgeEncryptedArchiveTests(unittest.TestCase):
         encrypt_stream(io.BytesIO(b'synthetic'), archive, b'a' * 32)
         reader = VerifiedPlaintext(archive, b'a' * 32)
         start = len(archive.getvalue()) - 16 - len(b'synthetic')
+        # Flip a bit: a fixed value would be the old one in one of 256 runs.
+        changed = archive.getvalue()[start] ^ 1
         archive.seek(start)
-        archive.write(b'\0')
+        archive.write(bytes([changed]))
         archive.seek(start)
         with self.assertRaises(InvalidTag):
             reader.read()
