@@ -14,7 +14,36 @@ import java.util.List;
  * {@code hash}/{@code prevHash}/{@code digestVersion} and are verified exactly.
  */
 public final class ArchiveAudit {
+    // Why an archive carries less than the whole trail, or a trail that proves nothing.
+    static final String SIZE_LIMIT = "size_limit";
+    static final String ROWS_UNVERIFIED = "rows_unverified";
+    static final String ANCHOR_BROKEN = "anchor_broken";
+    /** The archive is cut and names no reason. */
+    static final String UNSTATED = "unstated";
+
+    // What an import found out by itself.
+    static final String NO_HISTORY = "none";
+    static final String UNVERIFIED = "unverified";
+    /** The rows fit together, but they follow on others that are not there. */
+    static final String LATER_PART = "later_part";
+    static final String FROM_START = "from_start";
+
     private ArchiveAudit() {}
+
+    /** The words that an archive may contain. */
+    static boolean knownReason(String reason) {
+        return SIZE_LIMIT.equals(reason) || broken(reason);
+    }
+
+    /** True if the trail itself is damaged, so that its head is no proof. */
+    static boolean broken(String reason) {
+        return ROWS_UNVERIFIED.equals(reason) || ANCHOR_BROKEN.equals(reason);
+    }
+
+    /** False if the first row names an earlier one. Rows without hashes are always counted from the start. */
+    static boolean fromStart(List<Row> rows) {
+        return rows.isEmpty() || rows.get(0).prevHash.equals(AuditChain.GENESIS);
+    }
 
     /** Result of checking one archive's audit section. */
     public static final class Verdict {
@@ -53,9 +82,8 @@ public final class ArchiveAudit {
             for (Row row : rows) {
                 if (!previous.equals(row.prevHash == null ? "" : row.prevHash))
                     return new Verdict(false, "archive_chain_broken");
-                String expected = row.digestVersion >= AuditChain.DIGEST_VERSION_LENGTH_PREFIXED
-                    ? AuditChain.digestV2(previous, row.id, row.taskId, row.occurredAt, row.event)
-                    : AuditChain.digestV1(previous, row.id, row.taskId, row.occurredAt, row.event);
+                String expected = expected(row);
+                if (expected == null) return new Verdict(false, "archive_digest_version_unknown");
                 if (!expected.equals(row.hash)) return new Verdict(false, "archive_hash_mismatch");
                 previous = row.hash;
             }
@@ -69,6 +97,25 @@ public final class ArchiveAudit {
         return new Verdict(matches(declaredHead, rows), "declared_head_only");
     }
 
+    private static String expected(Row row) {
+        return AuditChain.expected(row.digestVersion, row.prevHash, row.id, row.taskId, row.occurredAt, row.event, row.origin);
+    }
+
+    /**
+     * The first row from which the trail can be checked up to its end. An archive of a trail that was
+     * tampered with carries only this part; with the rest nobody could import it.
+     */
+    public static int verifiableFrom(List<Row> rows) {
+        int start = rows.size();
+        while (start > 0) {
+            Row row = rows.get(start - 1);
+            if (!row.hash.equals(expected(row))) break;
+            if (start < rows.size() && !rows.get(start).prevHash.equals(row.hash)) break;
+            start--;
+        }
+        return start;
+    }
+
     public static final class Row {
         public final String id;
         public final String taskId;
@@ -77,6 +124,7 @@ public final class ArchiveAudit {
         public final String prevHash;
         public final String hash;
         public final int digestVersion;
+        public final String origin;
 
         public Row(String id, String taskId, long occurredAt, String event) {
             this(id, taskId, occurredAt, event, "", "", AuditChain.DIGEST_VERSION_LEGACY);
@@ -84,6 +132,11 @@ public final class ArchiveAudit {
 
         public Row(String id, String taskId, long occurredAt, String event, String prevHash, String hash,
                    int digestVersion) {
+            this(id, taskId, occurredAt, event, prevHash, hash, digestVersion, "");
+        }
+
+        public Row(String id, String taskId, long occurredAt, String event, String prevHash, String hash,
+                   int digestVersion, String origin) {
             this.id = id;
             this.taskId = taskId;
             this.occurredAt = occurredAt;
@@ -91,6 +144,7 @@ public final class ArchiveAudit {
             this.prevHash = prevHash == null ? "" : prevHash;
             this.hash = hash == null ? "" : hash;
             this.digestVersion = digestVersion;
+            this.origin = origin == null ? "" : origin;
         }
     }
 }

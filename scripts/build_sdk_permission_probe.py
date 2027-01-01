@@ -7,7 +7,9 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
+import secrets
 import subprocess
 import zipfile
 
@@ -33,9 +35,12 @@ def main():
         archive.write(dex / "classes.dex", "classes.dex")
     subprocess.run([str(args.build_tools / "zipalign"), "-f", "-p", "4", str(unsigned), str(aligned)], check=True)
     key = build / "probe-only.keystore"
-    if not key.exists():
-        subprocess.run(["keytool", "-genkeypair", "-keystore", str(key), "-storepass", "probe-local", "-keypass", "probe-local", "-alias", "probe", "-dname", "CN=Traceform Permission Probe", "-keyalg", "RSA", "-validity", "3650"], check=True, capture_output=True)
-    subprocess.run([str(args.build_tools / "apksigner"), "sign", "--ks", str(key), "--ks-pass", "pass:probe-local", "--out", str(apk), str(aligned)], check=True)
+    # A new throwaway key for each build. Its password exists only in this process and its children.
+    key.unlink(missing_ok=True)
+    password = "PROBE_KEYSTORE_PASSWORD"
+    env = {**os.environ, password: secrets.token_urlsafe(24)}
+    subprocess.run(["keytool", "-genkeypair", "-keystore", str(key), "-storepass:env", password, "-keypass:env", password, "-alias", "probe", "-dname", "CN=Traceform Permission Probe", "-keyalg", "RSA", "-keysize", "3072", "-validity", "30"], env=env, check=True, capture_output=True)
+    subprocess.run([str(args.build_tools / "apksigner"), "sign", "--ks", str(key), "--ks-pass", "env:" + password, "--out", str(apk), str(aligned)], env=env, check=True)
     subprocess.run([str(args.build_tools / "apksigner"), "verify", "--verbose", str(apk)], check=True)
     sources = [Path(__file__).resolve(), source / "AndroidManifest.xml", *java]
     report = {"apk_sha256": hashlib.sha256(apk.read_bytes()).hexdigest(), "apk_bytes": apk.stat().st_size,

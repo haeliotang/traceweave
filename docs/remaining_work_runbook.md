@@ -35,7 +35,18 @@
 
 ## E3 独立审计（外部）
 
-- 材料：[威胁模型](security_threat_model.md)、[同步设计](sync_protocol_design.md)、[发布检查单](release_checklist.md)。
+- 现行材料（交给审计方的就是这些）：
+  - 威胁模型：[THREAT-MODEL](../security/THREAT-MODEL.md)；
+  - 设计与格式：[CRYPTO-ARCHITECTURE](../security/CRYPTO-ARCHITECTURE.md)（节点第 5 节、手机同步第 6 节、手机存储第 7 节、
+    Edge 审批第 8 节、发布第 9 节）；
+  - 算法选择与理由：[CRYPTO-POLICY](../security/CRYPTO-POLICY.md)、[ADR](adr_crypto_agility_2026-12-26.md)；
+  - 密钥：[KEY-LIFECYCLE](../security/KEY-LIFECYCLE.md)、[签名保管清单](signing_custody_checklist.md)；
+  - 清单：[CRYPTO-INVENTORY](../security/CRYPTO-INVENTORY.json)，由 `security/check_crypto.py` 核对；
+  - 私有计算的陈述与审批：[zero_knowledge_alignment_protocol](zero_knowledge_alignment_protocol.md)；
+  - 发布：[发布流程](agent_os_release_process.md)、[发布检查单](release_checklist.md)。
+- 仅作历史参考，不是审计对象：[旧威胁模型](security_threat_model.md)、[旧同步设计](sync_protocol_design.md)、
+  [旧传输威胁模型](transport_threat_model_2026-11-14.md)、[TRPT/1 草稿](transport_protocol_draft_2026-11-14.md)。
+  旧协议的评审结论与签署不适用于现行协议。
 - 需要：审计方、代码快照、披露窗口约定。当前没有审计方，里程碑保持进行中。
 
 ## F3 多机型矩阵（需要第二台设备）

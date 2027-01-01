@@ -5,7 +5,6 @@ package com.inceptless.traceweave;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.content.ContentValues;
 import android.os.Bundle;
 import android.provider.CalendarContract;
 import android.util.Log;
@@ -149,9 +148,9 @@ public final class ActionFlowValidationActivity extends Activity {
         AgentStore.Task importing = draft(store, executor, LocalCalendarProvider.CAPABILITY, LocalCalendarProvider.SCOPE);
         claim(store, importing);
         byte[] archive = store.exportArchive(PASSPHRASE.toCharArray());
-        check(archive[4] == 3, "data schema upgrade preserves encryption envelope version 3");
+        check(ArchiveContainer.version(archive) == ArchiveContainer.CURRENT, "an export has the current archive version");
         clear(store);
-        store.importArchive(new ByteArrayInputStream(archive), PASSPHRASE.toCharArray());
+        store.importArchive(new ByteArrayInputStream(archive), PASSPHRASE.toCharArray(), false);
         check(AgentStore.OUTCOME_UNKNOWN.equals(store.getTask(importing.id).status), "imported dispatched action cannot replay");
         check("accepted".equals(store.getTask(preference.id).plan.memoryReview), "archive preserves review choice");
         check(store.reviewMemoryCandidates(preference.id, true) == 0, "archive does not resave approved suggestion");
@@ -228,28 +227,18 @@ public final class ActionFlowValidationActivity extends Activity {
     }
 
     private void verifyUpgrade(AgentStore store) throws Exception {
-        check(MemoryArchive.encrypt(new MemoryArchive.Data(), PASSPHRASE.toCharArray())[4] == 3,
-            "data schema upgrade preserves encryption envelope version 3");
-        AgentStore.Task legacy = store.createTask("SYNTHETIC historical unverified calendar");
+        String legacyTitle = "SYNTHETIC historical unverified calendar";
         ExecutionPlan.Step step = new ExecutionPlan.Step(0, "SYNTHETIC historical draft", LocalCalendarProvider.CAPABILITY,
             LocalCalendarProvider.SCOPE, "", ExecutionPlan.STEP_DONE,
             new JSONObject().put("status", "prepared").put("title", "SYNTHETIC preserved draft").toString(), 100);
-        ExecutionPlan plan = new ExecutionPlan(legacy.id, legacy.title, Collections.singletonList(step), 100, 1);
+        ExecutionPlan plan = new ExecutionPlan(OldDatabase.TASK, legacyTitle, Collections.singletonList(step), 100, 1);
         check(!plan.isComplete(), "historical unverified external action cannot satisfy completion");
-        JSONObject payload = new JSONObject().put("title", legacy.title).put("checkpointNote", "SYNTHETIC checkpoint")
+        JSONObject payload = new JSONObject().put("title", legacyTitle).put("checkpointNote", "SYNTHETIC checkpoint")
             .put("result", "SYNTHETIC old result retained").put("plan", plan.toJson());
-        java.lang.reflect.Method seal = AgentStore.class.getDeclaredMethod("seal", String.class, byte[].class);
-        seal.setAccessible(true);
-        ContentValues row = new ContentValues();
-        row.put("status", AgentStore.COMPLETED);
-        row.put("execution_step", 2);
-        row.put("sealed_payload", (byte[]) seal.invoke(store, legacy.id, payload.toString().getBytes("UTF-8")));
-        store.getWritableDatabase().update("tasks", row, "id=?", new String[]{legacy.id});
-        int memories = store.listMemories().size();
-        store.getWritableDatabase().setVersion(4);
-        store.close();
+        store.resetLocalDatabase();
+        new OldDatabase(this, 4).withTask(AgentStore.COMPLETED, payload.toString()).create();
         try (AgentStore upgraded = new AgentStore(this)) {
-            AgentStore.Task task = upgraded.getTask(legacy.id);
+            AgentStore.Task task = upgraded.getTask(OldDatabase.TASK);
             check(upgraded.getReadableDatabase().getVersion() == AgentStore.currentSchemaVersion(),
                 "database upgraded to the current schema version");
             check(AgentStore.OUTCOME_UNKNOWN.equals(task.status) && task.executionStep == 0, "historical false success normalized");
@@ -258,7 +247,7 @@ public final class ActionFlowValidationActivity extends Activity {
             check("prepared".equals(observation.getString("previousStatus"))
                 && "SYNTHETIC preserved draft".equals(observation.getString("title")), "migration preserves draft content and prior status");
             check("SYNTHETIC old result retained".equals(task.result) && "SYNTHETIC checkpoint".equals(task.checkpointNote), "migration preserves encrypted results");
-            check(upgraded.listMemories().size() == memories, "migration neither deletes nor inserts memories");
+            check(upgraded.listMemories().size() == 2, "migration neither deletes nor inserts memories");
             int audits = upgraded.listAuditEvents(task.id, 100).size();
             upgraded.close();
             check(upgraded.listAuditEvents(task.id, 100).size() == audits, "reopen does not duplicate migration audit");
@@ -269,7 +258,7 @@ public final class ActionFlowValidationActivity extends Activity {
             oldArchive.tasks.add(new AgentStore.Task(id, "SYNTHETIC imported false success", AgentStore.COMPLETED,
                 100, 100, 1, 2, 2, "SYNTHETIC checkpoint", "SYNTHETIC imported result",
                 new ExecutionPlan(id, "", Collections.singletonList(step), 100, 1)));
-            upgraded.importArchive(new ByteArrayInputStream(MemoryArchive.encrypt(oldArchive, PASSPHRASE.toCharArray())), PASSPHRASE.toCharArray());
+            upgraded.importArchive(new ByteArrayInputStream(MemoryArchive.encrypt(oldArchive, PASSPHRASE.toCharArray())), PASSPHRASE.toCharArray(), false);
             AgentStore.Task imported = upgraded.getTask(id);
             check(AgentStore.OUTCOME_UNKNOWN.equals(imported.status) && imported.executionStep == 0, "import normalizes historical external false success");
             check("SYNTHETIC imported result".equals(imported.result), "import retains historical result text");
@@ -303,6 +292,8 @@ public final class ActionFlowValidationActivity extends Activity {
 
     private static void clear(AgentStore store) {
         for (String table : Arrays.asList("audit", "tasks", "memories", "tombstones")) store.getWritableDatabase().delete(table, null, null);
+        // Rows were removed behind the back of the audit trail; accept that as the user would.
+        store.rebuildAnchors();
     }
 
     private void check(boolean condition, String message) {

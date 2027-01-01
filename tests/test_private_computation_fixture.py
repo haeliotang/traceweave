@@ -1,11 +1,15 @@
 # SPDX-FileCopyrightText: 2026 Inceptless <support@inceptless.com>
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import hashlib
+import subprocess
 import tempfile
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 from native.private_alignment_probe.verify_uniform_permutation import encode, fixtures
+from scripts import owner_approval_fixture as approvals
 from scripts.preflight_private_computation_fixture import approval_bits, verify_fixture, verify_private_inputs
 from scripts.verify_uniform_private_sdk_usb import statement_bytes
 
@@ -49,3 +53,20 @@ class TestPrivateComputationFixture(unittest.TestCase):
             circuit.write_text('wrong-circuit')
             with self.assertRaisesRegex(ValueError, 'circuit digest mismatch'):
                 verify_fixture(directory, circuit)
+
+    def test_fixture_needs_both_real_owner_approvals(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            base.joinpath('circuit.txt').write_text('synthetic circuit')
+            pin = hashlib.sha256(b'synthetic circuit').hexdigest()
+            base.joinpath('own.bits').write_text(self.bits[6224:])
+            base.joinpath('peer.bits').write_text(self.bits[:6224])
+            base.joinpath('bindings.bin').write_bytes(self.bindings)
+            _, *keys = approvals.owners(base)
+            approvals.approve(base, keys, 'compute', pin, self.bindings)
+            with patch('scripts.preflight_private_computation_fixture.APPROVED_CIRCUIT', pin):
+                self.assertEqual(verify_fixture(base, base / 'circuit.txt'), self.output[81:])
+                base.joinpath('owner1.sig').write_bytes(base.joinpath('owner0.sig').read_bytes())
+                with self.assertRaises(subprocess.CalledProcessError) as refused:
+                    verify_fixture(base, base / 'circuit.txt')
+                self.assertIn(b'computation owner signature rejected', refused.exception.stderr)

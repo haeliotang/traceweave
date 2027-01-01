@@ -9,6 +9,14 @@
 //! every import, trust decision, promotion and new report is one entry (the commit point).
 //! Nothing received is projected into memory, tasks or the canonical state (F7).
 //!
+//! `weave-record/1` is an external format. Its signatures use one classical algorithm that its
+//! specification fixes, checked only inside that verifier. A record that verifies is stored as
+//! somebody's statement: it grants no authority here, enrols no device and names no key that any
+//! other command accepts.
+//!
+//! The format is retired, because forged containers can verify as `valid`. New ones are taken only
+//! with `--accept-retired-format true`. What is stored stays readable without it.
+//!
 //! Exit codes: 0 accepted (or already accepted) / done; 1 rejected, or a stored report was not
 //! reproduced; 2 usage or I/O error, nothing stored; 3 held for trust; 4 accepted but a fork
 //! was detected.
@@ -16,11 +24,12 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use sha2::{Digest, Sha256};
+use traceweave_crypto::encoding::hex;
+use traceweave_crypto::hash::sha256;
 use traceweave_weave_import::assess::{Decision, EntryState};
 use traceweave_weave_import::port::{FsPort, StoreError};
 use traceweave_weave_import::store::{AuditSink, Store};
-use traceweave_weave_import::{intake, ImportError};
+use traceweave_weave_import::{intake, ImportError, RECORD_FORMAT_WARNING};
 
 use super::{now_millis, Args, Node};
 
@@ -93,11 +102,11 @@ pub(super) fn dispatch(args: &Args) -> Option<ExitCode> {
     };
     Some(match result {
         Ok((value, code)) => {
-            println!("{value}");
+            println!("{}", crate::printable(&value.to_string()));
             ExitCode::from(code)
         }
         Err(failure) => {
-            eprintln!("error: {}", failure.message);
+            eprintln!("error: {}", crate::printable_text(&failure.message));
             ExitCode::from(failure.code)
         }
     })
@@ -109,7 +118,16 @@ fn open_store(dir: &Path) -> Result<(Node, Store<FsPort>), Failure> {
     Ok((node, Store::new(port)))
 }
 
+/// Asked before anything is opened, so a refusal leaves no trace.
+fn accept_retired_format(args: &Args) -> Result<(), Failure> {
+    if args.flag("accept-retired-format")? {
+        return Ok(());
+    }
+    Err(format!("refused: {RECORD_FORMAT_WARNING}. To take it all the same: --accept-retired-format true").into())
+}
+
 fn command_import(args: &Args) -> Output {
+    accept_retired_format(args)?;
     let dir = Path::new(args.get("dir")?);
     let at = now_millis(args)?;
     let (mut node, mut store) = open_store(dir)?;
@@ -127,6 +145,7 @@ fn command_import(args: &Args) -> Output {
     };
     let mut value = outcome.to_json();
     value["audit_length"] = serde_json::Value::from(node.state.audit.len());
+    value["format_warning"] = serde_json::Value::from(RECORD_FORMAT_WARNING);
     Ok((value, code))
 }
 
@@ -148,6 +167,7 @@ fn command_trust(args: &Args) -> Output {
             "stored_as": format!("weave/{}", outcome.stored_as),
             "already_present": outcome.already_present,
             "audit_seq": outcome.audit_seq,
+            "format_warning": RECORD_FORMAT_WARNING,
             "note": "compare key id and public_key_sha256 with the owner over a separate channel; this trust is device-local and does not migrate",
         }),
         0,
@@ -157,11 +177,10 @@ fn command_trust(args: &Args) -> Output {
 fn command_verify(args: &Args) -> Output {
     let dir = Path::new(args.get("dir")?);
     let at = now_millis(args)?;
-    let promote = match args.optional("promote") {
-        None | Some("false") => false,
-        Some("true") => true,
-        Some(other) => return Err(format!("--promote must be true or false, not {other}").into()),
-    };
+    let promote = args.flag("promote")?;
+    if promote {
+        accept_retired_format(args)?;
+    }
     let (mut node, mut store) = open_store(dir)?;
     let outcomes = store.reverify(
         &mut NodeAudit { node: &mut node },
@@ -175,6 +194,7 @@ fn command_verify(args: &Args) -> Output {
             "reproduced": reproduced,
             "containers": outcomes.iter().map(|outcome| outcome.to_json()).collect::<Vec<_>>(),
             "h1_rev": traceweave_weave_import::HYPHAWEAVE_REV,
+            "format_warning": RECORD_FORMAT_WARNING,
         }),
         if reproduced { 0 } else { 1 },
     ))
@@ -208,10 +228,7 @@ fn command_list(args: &Args) -> Output {
     for reference in value["audit_refs"].as_array().cloned().unwrap_or_default() {
         let seq = reference["audit"]["seq"].as_u64();
         let payload = reference["audit"]["payload"].as_str().unwrap_or_default();
-        let recomputed: String = Sha256::digest(payload.as_bytes())
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
+        let recomputed: String = hex(&sha256(payload.as_bytes()));
         let chained = seq
             .and_then(|seq| {
                 node.state

@@ -37,19 +37,6 @@ final class ContextRedactor {
         if (input == null || input.isEmpty()) {
             return new RedactionResult(input, "", 0, Collections.emptyList());
         }
-        if (NativeAgentCore.isAvailable()) {
-            try {
-                String json = NativeAgentCore.redact(input);
-                org.json.JSONObject obj = new org.json.JSONObject(json);
-                String redacted = obj.getString("redacted_text");
-                int count = obj.getInt("redactions_count");
-                List<String> categories = new ArrayList<>();
-                if (count > 0) categories.add("native_redacted");
-                return new RedactionResult(input, redacted, count, categories);
-            } catch (Throwable ignored) {
-                // Native unavailable or threw: fall through to the shared Java rules.
-            }
-        }
         RedactionRules.Result plain = RedactionRules.redact(input);
         return new RedactionResult(input, plain.redactedText, plain.redactionsCount, plain.categories);
     }

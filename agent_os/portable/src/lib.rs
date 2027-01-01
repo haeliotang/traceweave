@@ -15,6 +15,7 @@
 pub mod audit;
 pub mod checkpoint;
 pub mod identity;
+pub mod legacy;
 pub mod policy;
 pub mod ports;
 pub mod record;
@@ -22,14 +23,14 @@ pub mod state;
 
 pub use audit::{AuditAnchor, AuditChain, AuditEntry};
 pub use identity::{
-    fingerprint, recover_state, DeviceEnrollment, DeviceEntry, DeviceRevocation, IdentityBook,
-    IdentityError, IdentityRotation, RootKey, Trust, IDENTITY_FORMAT_VERSION,
+    recover_state, Adoption, DeviceEntry, DeviceKeyRequest, IdentityBook, IdentityError, IdentityId,
+    KeyStatus, RecoveryReason, Revocation, RotationReason, Trust, IDENTITY_FORMAT_VERSION,
 };
 pub use checkpoint::{
     CheckpointError, CheckpointStep, ConflictRecord, EffectOutcome, EffectStatus, ExternalEffect,
     ResumeView, StepStatus, TaskCheckpoint, TaskStatus,
 };
 pub use policy::{authorize, Decision, Grant, GrantRequest};
-pub use ports::{AuditAnchorPort, DeviceIdentityPort, StateStorePort};
+pub use ports::{AuditAnchorPort, StateStorePort};
 pub use record::{merge, resolve, Clock, MergeResult, Version, MAX_ACTORS, MAX_BRANCHES, MAX_CONTENT_BYTES};
-pub use state::{StateError, SubstrateState, LEGACY_STATE_FORMAT_VERSION, STATE_FORMAT_VERSION};
+pub use state::{StateError, SubstrateState, STATE_FORMAT_VERSION};

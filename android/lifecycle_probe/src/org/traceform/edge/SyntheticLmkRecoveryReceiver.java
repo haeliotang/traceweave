@@ -10,7 +10,6 @@ import android.app.ActivityManager;
 import android.app.ApplicationExitInfo;
 import java.io.File;
 import java.nio.file.Files;
-import java.security.PublicKey;
 import org.json.JSONObject;
 
 /** System exit reason is mandatory; a signal or forced stop never certifies LMK. */
@@ -37,9 +36,7 @@ public final class SyntheticLmkRecoveryReceiver extends BroadcastReceiver {
             int snapshots=0;
             for(File file:context.getCacheDir().listFiles()) if(file.getName().matches("private-circuit-approved-[0-9]+\\.txt")) snapshots++;
             File root=new File(context.getFilesDir(),"private_uniform16");
-            PublicKey[] owners=new PublicKey[2];
-            for(int owner=0;owner<2;owner++) owners[owner]=java.security.KeyFactory.getInstance("EC").generatePublic(
-                new java.security.spec.X509EncodedKeySpec(OwnerAuthentication.readBounded(new File(root,"owner"+owner+".der"),256)));
+            byte[][] owners=OwnerAuthentication.readOwners(root,"owner");
             boolean replay=false;
             try { UniformPrivateAlignment.computeApproved(context,null,null,root,owners,null); }
             catch(SecurityException error) { replay="replayed computation session".equals(error.getMessage()); }

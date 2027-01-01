@@ -14,10 +14,11 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
-public final class PrivateParticipant {
+/** Internal: it starts a computation without asking for an approval or spending a session. */
+final class PrivateParticipant {
     // privateCache must be app-private; the digest must come from trusted configuration.
-    public static String runPinnedCircuit(String[] command, File circuit, File privateCache,
-                                         String trustedDigest, String privateBits, byte[] publicInputs) throws Exception {
+    static String runPinnedCircuit(String[] command, File circuit, File privateCache,
+                                   String trustedDigest, String privateBits, byte[] publicInputs) throws Exception {
         return runPinnedCircuit(command, circuit, privateCache, trustedDigest, privateBits, publicInputs,
             64L * 1024 * 1024, null);
     }
@@ -27,6 +28,14 @@ public final class PrivateParticipant {
                                    long snapshotLimit, Runnable checkResources) throws Exception {
         return runPinned(command, circuit, privateCache, trustedDigest, privateBits, publicInputs,
             snapshotLimit, checkResources, null, null);
+    }
+
+    static String runPinnedStatement(String[] command, File circuit, File privateCache,
+                                     String trustedDigest, String privateBits, byte[] publicInputs,
+                                     Callable<Void> beforeLaunch) throws Exception {
+        if (beforeLaunch == null) throw new IllegalArgumentException("reservation required");
+        return runPinned(command, circuit, privateCache, trustedDigest, privateBits, publicInputs,
+            64L * 1024 * 1024, null, null, beforeLaunch);
     }
 
     static String runPinnedComputation(String[] command, File circuit, File privateCache,
@@ -86,7 +95,7 @@ public final class PrivateParticipant {
 
     // Command paths and TLS configuration must come from trusted app configuration.
     // Private model bits are sent only through stdin, never command arguments.
-    public static String run(String[] command, String privateBits, byte[] publicInputs) throws Exception {
+    static String run(String[] command, String privateBits, byte[] publicInputs) throws Exception {
         return run(command, privateBits, publicInputs, 120000);
     }
 

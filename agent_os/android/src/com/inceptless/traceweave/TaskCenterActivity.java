@@ -33,6 +33,7 @@ public final class TaskCenterActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        if (StoreUpgradeActivity.redirect(this)) return;
         store = new AgentStore(this);
         en = "en".equals(getSharedPreferences("agent_os_prefs", 0).getString("app_lang", "zh"));
         LinearLayout root = new LinearLayout(this);
@@ -96,7 +97,7 @@ public final class TaskCenterActivity extends Activity {
         refresh();
     }
     @Override protected void onPause() { handler.removeCallbacks(poll); super.onPause(); }
-    @Override protected void onDestroy() { store.close(); super.onDestroy(); }
+    @Override protected void onDestroy() { if (store != null) store.close(); super.onDestroy(); }
     @Override protected void onSaveInstanceState(Bundle state) { state.putInt("filter", filter.getSelectedItemPosition()); super.onSaveInstanceState(state); }
 
     private void refresh() {

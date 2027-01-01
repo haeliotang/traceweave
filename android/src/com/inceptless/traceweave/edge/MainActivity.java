@@ -239,16 +239,14 @@ public final class MainActivity extends Activity {
                 }
             }
         }
-        if (intent.getBooleanExtra("verifyProof", false) || intent.getBooleanExtra("verifyPrivateOutput", false)) {
+        if (debuggable() && (intent.getBooleanExtra("verifyProof", false) || intent.getBooleanExtra("verifyPrivateOutput", false))) {
             new Thread(() -> {
                 boolean privateOutput = intent.getBooleanExtra("verifyPrivateOutput", false);
                 String receiptName = privateOutput ? "private_output_test.json" : "proof_test.json";
                 try {
                     File publicPackage = new File(getFilesDir(), "zk_fixture_package");
                     String pin = new String(Files.readAllBytes(new File(getFilesDir(), "zk_fixture_pin.txt").toPath()), "UTF-8").trim();
-                    java.security.PublicKey[] owners = new java.security.PublicKey[2];
-                    for (int owner = 0; owner < 2; owner++) owners[owner] = java.security.KeyFactory.getInstance("EC").generatePublic(
-                        new java.security.spec.X509EncodedKeySpec(Files.readAllBytes(new File(getFilesDir(), "zk_owner" + owner + ".der").toPath())));
+                    byte[][] owners = OwnerAuthentication.readOwners(getFilesDir(), "zk_owner");
                     String outputBits = null;
                     if (privateOutput) {
                         byte[] inputs = OwnerAuthentication.readBounded(new File(publicPackage, "public_inputs.bin"), 224);
@@ -287,7 +285,7 @@ public final class MainActivity extends Activity {
                 } catch (Exception error) { verificationFailure(receiptName, error); }
             }, "traceform-proof-fixture").start();
         }
-        if (intent.getBooleanExtra("verifyFeatures", false)) {
+        if (debuggable() && intent.getBooleanExtra("verifyFeatures", false)) {
             try { verificationReceipt("feature_test.json", FeatureFixtures.verify()); }
             catch (Exception error) { verificationFailure("feature_test.json", error); }
         }
@@ -320,7 +318,7 @@ public final class MainActivity extends Activity {
                 } catch (Exception error) { verificationFailure("history_forecast_test.json", error); }
             }, "traceform-history-forecast").start();
         }
-        if (intent.getBooleanExtra("verifyCore", false)) {
+        if (debuggable() && intent.getBooleanExtra("verifyCore", false)) {
             JSONObject report = new JSONObject();
             try {
                 ModelEngine model = new ModelEngine(this);
@@ -334,20 +332,20 @@ public final class MainActivity extends Activity {
                 Files.write(new File(getFilesDir(), "core_test.json").toPath(), report.toString().getBytes("UTF-8"));
             } catch (Exception error) { android.util.Log.e("Traceform", "core verification receipt failed", error); }
         }
-        if (intent.getBooleanExtra("verifyColdStore", false)) {
+        if (debuggable() && intent.getBooleanExtra("verifyColdStore", false)) {
             try {
                 JSONObject report = ColdTrajectory.verify(getFilesDir());
                 verificationReceipt("cold_test.json", report);
             } catch (Exception error) { verificationFailure("cold_test.json", error); }
         }
-        if (intent.getBooleanExtra("verifyWarmStore", false)) {
+        if (debuggable() && intent.getBooleanExtra("verifyWarmStore", false)) {
             try {
                 JSONObject report = WarmTrajectory.verifyMigration();
                 verificationReceipt("warm_migration_test.json", report);
             } catch (Exception error) { verificationFailure("warm_migration_test.json", error); }
         }
-        if (intent.getBooleanExtra("stop", false)) stopCollection();
-        if (intent.getBooleanExtra("start", false)) startCollection();
+        if (debuggable() && intent.getBooleanExtra("stop", false)) stopCollection();
+        if (debuggable() && intent.getBooleanExtra("start", false)) startCollection();
         if (intent.getBooleanExtra("verifyForecastSdk", false)
             && (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             ServiceConnection connection = new ServiceConnection() {
@@ -425,7 +423,7 @@ public final class MainActivity extends Activity {
             if (!bindService(new Intent(this, EdgeService.class), connection, BIND_AUTO_CREATE))
                 verificationFailure("forecast_sdk_test.json", new IllegalStateException("forecast service bind failed"));
         }
-        if (intent.getBooleanExtra("verifySdk", false)) {
+        if (debuggable() && intent.getBooleanExtra("verifySdk", false)) {
             ServiceConnection connection = new ServiceConnection() {
                 @Override public void onServiceConnected(ComponentName name, IBinder service) {
                     JSONObject report = new JSONObject();
@@ -448,6 +446,11 @@ public final class MainActivity extends Activity {
             };
             bindService(new Intent(this, EdgeService.class), connection, BIND_AUTO_CREATE);
         }
+    }
+    // This activity is exported: another app may send any extra, so every extra needs a debug build.
+    // Collection in a release build starts and stops only with the buttons.
+    private boolean debuggable() {
+        return (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
     }
     private void verificationReceipt(String name, JSONObject report) throws Exception {
         report.put("completed_epoch_ms", System.currentTimeMillis());

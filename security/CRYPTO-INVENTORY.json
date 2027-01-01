@@ -1,0 +1,3593 @@
+{
+  "format": 1,
+  "comment": "Read by security/check_crypto.py. approved: allowed where it is. deprecated: only reads old data. external: outside the product, such as a test, a probe or a platform tool. The first classification was drafted from the code during the post-quantum migration; entries that need a decision by the maintainer are unclassified.",
+  "uses": [
+    {
+      "path": ".github/workflows/agent-os-android.yml",
+      "algorithm": "platform-keystore",
+      "role": "test",
+      "status": "external",
+      "reason": "Installs the Secret Service for its test.",
+      "owner": "ci"
+    },
+    {
+      "path": ".github/workflows/agent-os-android.yml",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Checks downloaded tools.",
+      "owner": "ci"
+    },
+    {
+      "path": ".github/workflows/agent-os-android.yml",
+      "algorithm": "signing-tool",
+      "role": "build and ban list",
+      "status": "external",
+      "reason": "Builds the pinned OpenSSL for the Edge channel tests; also the text of a check that forbids packages.",
+      "owner": "ci"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/AgentStore.java",
+      "algorithm": "hmac",
+      "role": "audit label",
+      "status": "approved",
+      "reason": "Names a KeyedMac value in an audit entry; the MAC itself is in KeyedMac.java.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/AgentStore.java",
+      "algorithm": "random-source",
+      "role": "ids, tokens and nonces",
+      "status": "approved",
+      "reason": "SecureRandom of the platform.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/AgentStore.java",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Compares records with the other phone and document read-back; not stored for memories (a keyed MAC is).",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/AuditChain.java",
+      "algorithm": "sha-256",
+      "role": "audit chain",
+      "status": "approved",
+      "reason": "Integrity only; digest version 3 also covers the origin; the anchor is keyed.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/CapabilityApprovalActivity.java",
+      "algorithm": "sha-256",
+      "role": "app identity",
+      "status": "external",
+      "reason": "Digest of an APK signing certificate, as Android defines it.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/CloudModelClient.java",
+      "algorithm": "hmac",
+      "role": "audit label",
+      "status": "approved",
+      "reason": "Names a KeyedMac value in an audit entry; the MAC itself is in KeyedMac.java.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/CloudModelClient.java",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Ties the reviewed request to the stored draft; the audit trail gets only an HMAC of it.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/CloudModelClient.java",
+      "algorithm": "tls",
+      "role": "cloud model API",
+      "status": "external",
+      "reason": "The platform's TLS to the service the user configured; it may be classical. A boundary, see security/CRYPTO-ARCHITECTURE.md, section 4.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/CloudRequest.java",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Ties the reviewed request to the one that is sent.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/DeviceIdentity.java",
+      "algorithm": "ecdsa-p256",
+      "role": "device key",
+      "status": "approved",
+      "reason": "Keystore-held half of a composite key.",
+      "owner": "android",
+      "part_of": "0x0101"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/DeviceIdentity.java",
+      "algorithm": "ml-dsa",
+      "role": "device key",
+      "status": "approved",
+      "reason": "Name of the sealed seed; signing is in the capability layer.",
+      "owner": "android",
+      "part_of": "0x0101"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/DeviceIdentity.java",
+      "algorithm": "random-source",
+      "role": "ids, tokens and nonces",
+      "status": "approved",
+      "reason": "SecureRandom of the platform.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/DeviceKeyRecord.java",
+      "algorithm": "ecdsa-p256",
+      "role": "device key",
+      "status": "approved",
+      "reason": "Keystore-held half of a composite key.",
+      "owner": "android",
+      "part_of": "0x0101"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/DocumentAction.java",
+      "algorithm": "random-source",
+      "role": "ids, tokens and nonces",
+      "status": "approved",
+      "reason": "SecureRandom of the platform.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/DocumentAction.java",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Detects a document that changed since it was verified.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/DocumentTaskActivity.java",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Shows or compares a digest that another class made.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/ExternalAction.java",
+      "algorithm": "random-source",
+      "role": "ids, tokens and nonces",
+      "status": "approved",
+      "reason": "SecureRandom of the platform.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/KeyedMac.java",
+      "algorithm": "hmac",
+      "role": "lookups and audit anchor",
+      "status": "approved",
+      "reason": "Keystore key; labelled and length-prefixed; separate labels for stored content and audit events.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/KeyedMac.java",
+      "algorithm": "sha-256",
+      "role": "inside HMAC and ECDSA",
+      "status": "approved",
+      "reason": "Keyed use, or the hash of the classical half.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/KeystoreKeys.java",
+      "algorithm": "aes-gcm",
+      "role": "storage encryption",
+      "status": "approved",
+      "reason": "256-bit Keystore key; version, key number and place are authenticated.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/KeystoreKeys.java",
+      "algorithm": "ecdsa-p256",
+      "role": "device key",
+      "status": "approved",
+      "reason": "Keystore-held half of a composite key.",
+      "owner": "android",
+      "part_of": "0x0101"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/KeystoreKeys.java",
+      "algorithm": "platform-keystore",
+      "role": "key storage",
+      "status": "approved",
+      "reason": "The only class that uses the Android Keystore.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/KeystoreKeys.java",
+      "algorithm": "sha-256",
+      "role": "inside HMAC and ECDSA",
+      "status": "approved",
+      "reason": "Keyed use, or the hash of the classical half.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/LegacyArchiveReader.java",
+      "algorithm": "aes-gcm",
+      "role": "old data",
+      "status": "deprecated",
+      "reason": "Reads old archives and databases once.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/LegacyArchiveReader.java",
+      "algorithm": "hmac",
+      "role": "old data",
+      "status": "deprecated",
+      "reason": "Reads old archives and anchors once.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/LegacyArchiveReader.java",
+      "algorithm": "pbkdf2",
+      "role": "old data",
+      "status": "deprecated",
+      "reason": "Reads old archives after a confirmation.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/LegacyArchiveReader.java",
+      "algorithm": "sha-256",
+      "role": "old data",
+      "status": "deprecated",
+      "reason": "Reads old archives and anchors once.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/LegacyAuditAnchor.java",
+      "algorithm": "hmac",
+      "role": "old data",
+      "status": "deprecated",
+      "reason": "Reads old archives and anchors once.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/LegacyAuditAnchor.java",
+      "algorithm": "sha-256",
+      "role": "old data",
+      "status": "deprecated",
+      "reason": "Reads old archives and anchors once.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/LocalModelCatalog.java",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Pinned digests of model files.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/LocalModelFiles.java",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Pinned digests of model files.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/SealedBlob.java",
+      "algorithm": "aes-gcm",
+      "role": "storage encryption",
+      "status": "approved",
+      "reason": "256-bit Keystore key; version, key number and place are authenticated.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/StoreUpgrade.java",
+      "algorithm": "aes-gcm",
+      "role": "old data",
+      "status": "deprecated",
+      "reason": "Reads old archives and databases once.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/StoreUpgrade.java",
+      "algorithm": "random-source",
+      "role": "ids, tokens and nonces",
+      "status": "approved",
+      "reason": "SecureRandom of the platform.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/SubstrateService.java",
+      "algorithm": "random-source",
+      "role": "ids, tokens and nonces",
+      "status": "approved",
+      "reason": "SecureRandom of the platform.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/SubstrateService.java",
+      "algorithm": "sha-256",
+      "role": "app identity",
+      "status": "external",
+      "reason": "Digest of an APK signing certificate, as Android defines it.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/SyncRunner.java",
+      "algorithm": "ecdsa-p256",
+      "role": "device key",
+      "status": "approved",
+      "reason": "Passes on the Keystore-held half of a composite key.",
+      "owner": "android",
+      "part_of": "0x0101"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/SyncTransport.java",
+      "algorithm": "ecdsa-p256",
+      "role": "device key",
+      "status": "approved",
+      "reason": "Keystore-held half of a composite key.",
+      "owner": "android",
+      "part_of": "0x0101"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/T.java",
+      "algorithm": "aes-gcm",
+      "role": "text on screen",
+      "status": "external",
+      "reason": "A label; no cryptography.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/TaskContext.java",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Fingerprint of the reviewed context.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/TaskReviewActivity.java",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Shows or compares a digest that another class made.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/android/src/com/inceptless/traceweave/TraceweaveProvider.java",
+      "algorithm": "sha-256",
+      "role": "app identity",
+      "status": "external",
+      "reason": "Digest of an APK signing certificate, as Android defines it.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/core/src/causal_memory_fixture.rs",
+      "algorithm": "random-source",
+      "role": "ids and session tokens",
+      "status": "approved",
+      "reason": "Operating system random source.",
+      "owner": "core"
+    },
+    {
+      "path": "agent_os/core/src/causal_memory_fixture.rs",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Content identifiers; not used for trust.",
+      "owner": "core"
+    },
+    {
+      "path": "agent_os/core/src/daemon.rs",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Content identifiers; not used for trust.",
+      "owner": "core"
+    },
+    {
+      "path": "agent_os/core/src/identity.rs",
+      "algorithm": "random-source",
+      "role": "ids and session tokens",
+      "status": "approved",
+      "reason": "Operating system random source.",
+      "owner": "core"
+    },
+    {
+      "path": "agent_os/core/src/identity.rs",
+      "algorithm": "sha-256",
+      "role": "format check",
+      "status": "approved",
+      "reason": "Text of an error about the form of a value; nothing is computed here.",
+      "owner": "core"
+    },
+    {
+      "path": "agent_os/core/src/store.rs",
+      "algorithm": "random-source",
+      "role": "ids and session tokens",
+      "status": "approved",
+      "reason": "Operating system random source.",
+      "owner": "core"
+    },
+    {
+      "path": "agent_os/crypto/examples/bench.rs",
+      "algorithm": "aes-gcm",
+      "role": "test or benchmark",
+      "status": "external",
+      "reason": "Test vectors, refused peers and comparison with the classical algorithms.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/examples/bench.rs",
+      "algorithm": "argon2",
+      "role": "test or benchmark",
+      "status": "external",
+      "reason": "Test vectors, refused peers and comparison with the classical algorithms.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/examples/bench.rs",
+      "algorithm": "crypto-library",
+      "role": "test or benchmark",
+      "status": "external",
+      "reason": "Test vectors, refused peers and comparison with the classical algorithms.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/examples/bench.rs",
+      "algorithm": "ecdsa-p256",
+      "role": "test or benchmark",
+      "status": "external",
+      "reason": "Test vectors, refused peers and comparison with the classical algorithms.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/examples/bench.rs",
+      "algorithm": "ml-kem",
+      "role": "test or benchmark",
+      "status": "external",
+      "reason": "Test vectors, refused peers and comparison with the classical algorithms.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/examples/bench.rs",
+      "algorithm": "sha-256",
+      "role": "test or benchmark",
+      "status": "external",
+      "reason": "Test vectors, refused peers and comparison with the classical algorithms.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/examples/bench.rs",
+      "algorithm": "sha-384",
+      "role": "test or benchmark",
+      "status": "external",
+      "reason": "Test vectors, refused peers and comparison with the classical algorithms.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/examples/bench.rs",
+      "algorithm": "tls",
+      "role": "test or benchmark",
+      "status": "external",
+      "reason": "Test vectors, refused peers and comparison with the classical algorithms.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/examples/bench.rs",
+      "algorithm": "x25519",
+      "role": "test or benchmark",
+      "status": "external",
+      "reason": "Test vectors, refused peers and comparison with the classical algorithms.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/src/bin/release_sign.rs",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Content and audit hashes, and the hash inside the ECDSA half.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/src/envelope.rs",
+      "algorithm": "aes-gcm",
+      "role": "envelopes, labelled hashes and TLS",
+      "status": "approved",
+      "reason": "Named by the approved envelope and TLS suites.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/src/envelope.rs",
+      "algorithm": "crypto-library",
+      "role": "implementation",
+      "status": "approved",
+      "reason": "The one place that calls the libraries.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/src/hash.rs",
+      "algorithm": "crypto-library",
+      "role": "implementation",
+      "status": "approved",
+      "reason": "The one place that calls the libraries.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/src/hash.rs",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Content and audit hashes, and the hash inside the ECDSA half.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/src/hash.rs",
+      "algorithm": "sha-384",
+      "role": "envelopes, labelled hashes and TLS",
+      "status": "approved",
+      "reason": "Named by the approved envelope and TLS suites.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/src/hash.rs",
+      "algorithm": "sha-512",
+      "role": "composite signature",
+      "status": "approved",
+      "reason": "Part of the composite signature suites.",
+      "owner": "capability layer",
+      "part_of": "0x0101"
+    },
+    {
+      "path": "agent_os/crypto/src/kdf.rs",
+      "algorithm": "argon2",
+      "role": "envelopes, labelled hashes and TLS",
+      "status": "approved",
+      "reason": "Named by the approved envelope and TLS suites.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/src/kdf.rs",
+      "algorithm": "crypto-library",
+      "role": "implementation",
+      "status": "approved",
+      "reason": "The one place that calls the libraries.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/src/kdf.rs",
+      "algorithm": "hkdf",
+      "role": "envelopes, labelled hashes and TLS",
+      "status": "approved",
+      "reason": "Named by the approved envelope and TLS suites.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/src/kdf.rs",
+      "algorithm": "sha-384",
+      "role": "envelopes, labelled hashes and TLS",
+      "status": "approved",
+      "reason": "Named by the approved envelope and TLS suites.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/src/legacy.rs",
+      "algorithm": "aes-gcm",
+      "role": "old envelope",
+      "status": "deprecated",
+      "reason": "Reads files of older versions in the migrate command.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/src/legacy.rs",
+      "algorithm": "argon2",
+      "role": "old envelope",
+      "status": "deprecated",
+      "reason": "Reads files of older versions in the migrate command.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/src/legacy.rs",
+      "algorithm": "crypto-library",
+      "role": "implementation",
+      "status": "approved",
+      "reason": "The one place that calls the libraries.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/src/legacy.rs",
+      "algorithm": "pbkdf2",
+      "role": "old envelope",
+      "status": "deprecated",
+      "reason": "Reads files of older versions in the migrate command.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/src/legacy.rs",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Content and audit hashes, and the hash inside the ECDSA half.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/src/policy.rs",
+      "algorithm": "aes-gcm",
+      "role": "envelopes, labelled hashes and TLS",
+      "status": "approved",
+      "reason": "Named by the approved envelope and TLS suites.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/src/policy.rs",
+      "algorithm": "argon2",
+      "role": "envelopes, labelled hashes and TLS",
+      "status": "approved",
+      "reason": "Named by the approved envelope and TLS suites.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/src/policy.rs",
+      "algorithm": "ecdsa-p256",
+      "role": "composite signature",
+      "status": "approved",
+      "reason": "Part of the composite signature suites.",
+      "owner": "capability layer",
+      "part_of": "0x0101"
+    },
+    {
+      "path": "agent_os/crypto/src/policy.rs",
+      "algorithm": "hkdf",
+      "role": "envelopes, labelled hashes and TLS",
+      "status": "approved",
+      "reason": "Named by the approved envelope and TLS suites.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/src/policy.rs",
+      "algorithm": "hmac",
+      "role": "old envelope",
+      "status": "deprecated",
+      "reason": "Reads files of older versions in the migrate command.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/src/policy.rs",
+      "algorithm": "ml-dsa",
+      "role": "composite signature and TLS certificate",
+      "status": "approved",
+      "reason": "Part of the composite signature suites.",
+      "owner": "capability layer",
+      "part_of": "0x0101"
+    },
+    {
+      "path": "agent_os/crypto/src/policy.rs",
+      "algorithm": "ml-kem",
+      "role": "TLS key agreement",
+      "status": "approved",
+      "reason": "The only group offered.",
+      "owner": "capability layer",
+      "part_of": "0x0301"
+    },
+    {
+      "path": "agent_os/crypto/src/policy.rs",
+      "algorithm": "pbkdf2",
+      "role": "old envelope",
+      "status": "deprecated",
+      "reason": "Reads files of older versions in the migrate command.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/src/policy.rs",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Content and audit hashes, and the hash inside the ECDSA half.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/src/policy.rs",
+      "algorithm": "sha-384",
+      "role": "envelopes, labelled hashes and TLS",
+      "status": "approved",
+      "reason": "Named by the approved envelope and TLS suites.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/src/policy.rs",
+      "algorithm": "sha-512",
+      "role": "composite signature",
+      "status": "approved",
+      "reason": "Part of the composite signature suites.",
+      "owner": "capability layer",
+      "part_of": "0x0101"
+    },
+    {
+      "path": "agent_os/crypto/src/policy.rs",
+      "algorithm": "slh-dsa",
+      "role": "recovery key signature",
+      "status": "approved",
+      "reason": "Hash-based half of the recovery suite.",
+      "owner": "capability layer",
+      "part_of": "0x0102"
+    },
+    {
+      "path": "agent_os/crypto/src/policy.rs",
+      "algorithm": "x25519",
+      "role": "forbidden suite",
+      "status": "approved",
+      "reason": "Names the classical group in order to forbid it.",
+      "owner": "capability layer",
+      "part_of": "0x0301"
+    },
+    {
+      "path": "agent_os/crypto/src/random.rs",
+      "algorithm": "crypto-library",
+      "role": "implementation",
+      "status": "approved",
+      "reason": "The one place that calls the libraries.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/src/sign.rs",
+      "algorithm": "crypto-library",
+      "role": "implementation",
+      "status": "approved",
+      "reason": "The one place that calls the libraries.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/src/sign.rs",
+      "algorithm": "ecdsa-p256",
+      "role": "composite signature",
+      "status": "approved",
+      "reason": "Part of the composite signature suites.",
+      "owner": "capability layer",
+      "part_of": "0x0101"
+    },
+    {
+      "path": "agent_os/crypto/src/sign.rs",
+      "algorithm": "ml-dsa",
+      "role": "composite signature and TLS certificate",
+      "status": "approved",
+      "reason": "Part of the composite signature suites.",
+      "owner": "capability layer",
+      "part_of": "0x0101"
+    },
+    {
+      "path": "agent_os/crypto/src/sign.rs",
+      "algorithm": "random-source",
+      "role": "signature randomness",
+      "status": "approved",
+      "reason": "Random source of aws-lc.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/src/sign.rs",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Content and audit hashes, and the hash inside the ECDSA half.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/src/sign.rs",
+      "algorithm": "sha-512",
+      "role": "composite signature",
+      "status": "approved",
+      "reason": "Part of the composite signature suites.",
+      "owner": "capability layer",
+      "part_of": "0x0101"
+    },
+    {
+      "path": "agent_os/crypto/src/sign.rs",
+      "algorithm": "slh-dsa",
+      "role": "recovery key signature",
+      "status": "approved",
+      "reason": "Hash-based half of the recovery suite.",
+      "owner": "capability layer",
+      "part_of": "0x0102"
+    },
+    {
+      "path": "agent_os/crypto/src/tls.rs",
+      "algorithm": "aes-gcm",
+      "role": "envelopes, labelled hashes and TLS",
+      "status": "approved",
+      "reason": "Named by the approved envelope and TLS suites.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/src/tls.rs",
+      "algorithm": "certificate-check-override",
+      "role": "device channel",
+      "status": "approved",
+      "reason": "Replaces the web PKI by the identity log; signatures are still checked by rustls.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/src/tls.rs",
+      "algorithm": "crypto-library",
+      "role": "implementation",
+      "status": "approved",
+      "reason": "The one place that calls the libraries.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/src/tls.rs",
+      "algorithm": "ml-dsa",
+      "role": "composite signature and TLS certificate",
+      "status": "approved",
+      "reason": "Part of the composite signature suites.",
+      "owner": "capability layer",
+      "part_of": "0x0101"
+    },
+    {
+      "path": "agent_os/crypto/src/tls.rs",
+      "algorithm": "ml-kem",
+      "role": "TLS key agreement",
+      "status": "approved",
+      "reason": "The only group offered.",
+      "owner": "capability layer",
+      "part_of": "0x0301"
+    },
+    {
+      "path": "agent_os/crypto/src/tls.rs",
+      "algorithm": "sha-384",
+      "role": "envelopes, labelled hashes and TLS",
+      "status": "approved",
+      "reason": "Named by the approved envelope and TLS suites.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/src/tls.rs",
+      "algorithm": "tls",
+      "role": "device channel",
+      "status": "approved",
+      "reason": "TLS 1.3 only, both sides authenticated.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/tests/malformed.rs",
+      "algorithm": "crypto-library",
+      "role": "test or benchmark",
+      "status": "external",
+      "reason": "Test vectors, refused peers and comparison with the classical algorithms.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/tests/malformed.rs",
+      "algorithm": "tls",
+      "role": "test or benchmark",
+      "status": "external",
+      "reason": "Test vectors, refused peers and comparison with the classical algorithms.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/tests/release_sign.rs",
+      "algorithm": "sha-256",
+      "role": "test or benchmark",
+      "status": "external",
+      "reason": "Test vectors, refused peers and comparison with the classical algorithms.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/tests/signatures.rs",
+      "algorithm": "crypto-library",
+      "role": "test or benchmark",
+      "status": "external",
+      "reason": "Test vectors, refused peers and comparison with the classical algorithms.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/tests/signatures.rs",
+      "algorithm": "ecdsa-p256",
+      "role": "test or benchmark",
+      "status": "external",
+      "reason": "Test vectors, refused peers and comparison with the classical algorithms.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/tests/signatures.rs",
+      "algorithm": "ml-dsa",
+      "role": "test or benchmark",
+      "status": "external",
+      "reason": "Test vectors, refused peers and comparison with the classical algorithms.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/tests/signatures.rs",
+      "algorithm": "random-source",
+      "role": "test or benchmark",
+      "status": "external",
+      "reason": "Test vectors, refused peers and comparison with the classical algorithms.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/tests/signatures.rs",
+      "algorithm": "sha-256",
+      "role": "test or benchmark",
+      "status": "external",
+      "reason": "Test vectors, refused peers and comparison with the classical algorithms.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/tests/signatures.rs",
+      "algorithm": "sha-512",
+      "role": "test or benchmark",
+      "status": "external",
+      "reason": "Test vectors, refused peers and comparison with the classical algorithms.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/tests/tls.rs",
+      "algorithm": "certificate-check-override",
+      "role": "test or benchmark",
+      "status": "external",
+      "reason": "Test vectors, refused peers and comparison with the classical algorithms.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/tests/tls.rs",
+      "algorithm": "crypto-library",
+      "role": "test or benchmark",
+      "status": "external",
+      "reason": "Test vectors, refused peers and comparison with the classical algorithms.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/tests/tls.rs",
+      "algorithm": "ecdsa-p256",
+      "role": "test or benchmark",
+      "status": "external",
+      "reason": "Test vectors, refused peers and comparison with the classical algorithms.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/tests/tls.rs",
+      "algorithm": "ml-dsa",
+      "role": "test or benchmark",
+      "status": "external",
+      "reason": "Test vectors, refused peers and comparison with the classical algorithms.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/tests/tls.rs",
+      "algorithm": "ml-kem",
+      "role": "test or benchmark",
+      "status": "external",
+      "reason": "Test vectors, refused peers and comparison with the classical algorithms.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/tests/tls.rs",
+      "algorithm": "tls",
+      "role": "test or benchmark",
+      "status": "external",
+      "reason": "Test vectors, refused peers and comparison with the classical algorithms.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto/tests/tls.rs",
+      "algorithm": "x25519",
+      "role": "test or benchmark",
+      "status": "external",
+      "reason": "Test vectors, refused peers and comparison with the classical algorithms.",
+      "owner": "capability layer"
+    },
+    {
+      "path": "agent_os/crypto_jni/java/com/inceptless/traceweave/crypto/NativeCrypto.java",
+      "algorithm": "ecdsa-p256",
+      "role": "device key",
+      "status": "approved",
+      "reason": "Interface to the Keystore-held half of a composite key.",
+      "owner": "android bridge",
+      "part_of": "0x0101"
+    },
+    {
+      "path": "agent_os/crypto_jni/src/lib.rs",
+      "algorithm": "ecdsa-p256",
+      "role": "device key",
+      "status": "approved",
+      "reason": "Passes the Keystore-held half of a composite key.",
+      "owner": "android bridge",
+      "part_of": "0x0101"
+    },
+    {
+      "path": "agent_os/crypto_jni/tests/NativeCryptoTest.java",
+      "algorithm": "ecdsa-p256",
+      "role": "test key",
+      "status": "external",
+      "reason": "Stands in for the Android Keystore.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/crypto_jni/tests/NativeCryptoTest.java",
+      "algorithm": "random-source",
+      "role": "test key",
+      "status": "external",
+      "reason": "Stands in for the Android Keystore.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/crypto_jni/tests/NativeCryptoTest.java",
+      "algorithm": "sha-256",
+      "role": "test key",
+      "status": "external",
+      "reason": "Stands in for the Android Keystore.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/node/macos/key_agent.c",
+      "algorithm": "ecdsa-p256",
+      "role": "device key",
+      "status": "approved",
+      "reason": "Signs the classical half of a composite key.",
+      "owner": "node",
+      "part_of": "0x0101"
+    },
+    {
+      "path": "agent_os/node/macos/key_agent.c",
+      "algorithm": "platform-keystore",
+      "role": "key storage",
+      "status": "approved",
+      "reason": "Holds the P-256 half in the Keychain, not extractable.",
+      "owner": "node"
+    },
+    {
+      "path": "agent_os/node/macos/key_agent.c",
+      "algorithm": "sha-256",
+      "role": "hash inside ECDSA",
+      "status": "approved",
+      "reason": "Part of the classical half of a composite key.",
+      "owner": "node"
+    },
+    {
+      "path": "agent_os/node/src/handoff.rs",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "State, policy and adapter digests, through the capability layer.",
+      "owner": "node"
+    },
+    {
+      "path": "agent_os/node/src/keys.rs",
+      "algorithm": "platform-keystore",
+      "role": "key storage",
+      "status": "approved",
+      "reason": "Keychain and Secret Service hold the seeds.",
+      "owner": "node"
+    },
+    {
+      "path": "agent_os/node/src/main.rs",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "State, policy and adapter digests, through the capability layer.",
+      "owner": "node"
+    },
+    {
+      "path": "agent_os/node/src/main.rs",
+      "algorithm": "signing-tool",
+      "role": "example engine",
+      "status": "external",
+      "reason": "`engine-run --engine openssl` hashes a text as a demonstration; no trust depends on it.",
+      "owner": "node"
+    },
+    {
+      "path": "agent_os/node/src/migrate.rs",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "State, policy and adapter digests, through the capability layer.",
+      "owner": "node"
+    },
+    {
+      "path": "agent_os/node/src/net.rs",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "State, policy and adapter digests, through the capability layer.",
+      "owner": "node"
+    },
+    {
+      "path": "agent_os/node/src/net.rs",
+      "algorithm": "sha-384",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Labelled hashes, through the capability layer.",
+      "owner": "node"
+    },
+    {
+      "path": "agent_os/node/src/net.rs",
+      "algorithm": "tls",
+      "role": "device channel",
+      "status": "approved",
+      "reason": "Uses the configuration made by the capability layer.",
+      "owner": "node"
+    },
+    {
+      "path": "agent_os/node/src/policy_files.rs",
+      "algorithm": "sha-384",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Labelled hashes, through the capability layer.",
+      "owner": "node"
+    },
+    {
+      "path": "agent_os/node/src/secrets.rs",
+      "algorithm": "platform-keystore",
+      "role": "key storage",
+      "status": "approved",
+      "reason": "Keychain and Secret Service hold the seeds.",
+      "owner": "node"
+    },
+    {
+      "path": "agent_os/node/src/state.rs",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "State, policy and adapter digests, through the capability layer.",
+      "owner": "node"
+    },
+    {
+      "path": "agent_os/node/src/weave.rs",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "State, policy and adapter digests, through the capability layer.",
+      "owner": "node"
+    },
+    {
+      "path": "agent_os/node/tests/*",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Integrity only: checks content hashes.",
+      "owner": "node"
+    },
+    {
+      "path": "agent_os/node/tests/cli.rs",
+      "algorithm": "signing-tool",
+      "role": "example engine",
+      "status": "external",
+      "reason": "Test of the engine above.",
+      "owner": "node"
+    },
+    {
+      "path": "agent_os/node/tests/identity.rs",
+      "algorithm": "ecdsa-p256",
+      "role": "test",
+      "status": "external",
+      "reason": "Text of a suite name in the output; nothing is computed here.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/node/tests/identity.rs",
+      "algorithm": "ml-dsa",
+      "role": "test",
+      "status": "external",
+      "reason": "Text of a suite name in the output; nothing is computed here.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/node/tests/identity.rs",
+      "algorithm": "sha-512",
+      "role": "test",
+      "status": "external",
+      "reason": "Text of a suite name in the output; nothing is computed here.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/node/tests/identity.rs",
+      "algorithm": "slh-dsa",
+      "role": "test",
+      "status": "external",
+      "reason": "Text of a suite name in the output; nothing is computed here.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/node/tests/keys.rs",
+      "algorithm": "platform-keystore",
+      "role": "test",
+      "status": "external",
+      "reason": "Runs the key store backends.",
+      "owner": "node"
+    },
+    {
+      "path": "agent_os/node/tests/network.rs",
+      "algorithm": "sha-384",
+      "role": "test",
+      "status": "external",
+      "reason": "Checks hashes in signed responses.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/node/tests/network.rs",
+      "algorithm": "tls",
+      "role": "test",
+      "status": "approved",
+      "reason": "Hostile and honest clients of the node server.",
+      "owner": "node"
+    },
+    {
+      "path": "agent_os/node/tests/weave.rs",
+      "algorithm": "ed25519",
+      "role": "key ids of weave-record/1",
+      "status": "external",
+      "reason": "Signatures of that format are checked by its own verifier.",
+      "owner": "weave import"
+    },
+    {
+      "path": "agent_os/node/tests/weave_j1.rs",
+      "algorithm": "ed25519",
+      "role": "key ids of weave-record/1",
+      "status": "external",
+      "reason": "Signatures of that format are checked by its own verifier.",
+      "owner": "weave import"
+    },
+    {
+      "path": "agent_os/node/tests/weave_support/mod.rs",
+      "algorithm": "ed25519",
+      "role": "key ids of weave-record/1",
+      "status": "external",
+      "reason": "Signatures of that format are checked by its own verifier.",
+      "owner": "weave import"
+    },
+    {
+      "path": "agent_os/portable/src/audit.rs",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Integrity-only audit chain.",
+      "owner": "portable"
+    },
+    {
+      "path": "agent_os/portable/src/legacy.rs",
+      "algorithm": "sha-384",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Names the migrated file, through the capability layer.",
+      "owner": "portable"
+    },
+    {
+      "path": "agent_os/portable/tests/adapters.rs",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Integrity-only audit chain.",
+      "owner": "portable"
+    },
+    {
+      "path": "agent_os/portable/tests/golden.rs",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Integrity-only audit chain.",
+      "owner": "portable"
+    },
+    {
+      "path": "agent_os/portable/tests/identity.rs",
+      "algorithm": "ecdsa-p256",
+      "role": "test",
+      "status": "external",
+      "reason": "A changed signature must not fork the identity log.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/scripts/*",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Integrity only: names release files and builds.",
+      "owner": "release"
+    },
+    {
+      "path": "agent_os/scripts/build_android.py",
+      "algorithm": "signing-tool",
+      "role": "APK signature",
+      "status": "external",
+      "reason": "Platform boundary: Android accepts only classical APK signatures.",
+      "owner": "release"
+    },
+    {
+      "path": "agent_os/scripts/ci_android.py",
+      "algorithm": "random-source",
+      "role": "throwaway passwords and names",
+      "status": "approved",
+      "reason": "`secrets` of the operating system.",
+      "owner": "release"
+    },
+    {
+      "path": "agent_os/scripts/ci_android.py",
+      "algorithm": "rsa",
+      "role": "throwaway APK key",
+      "status": "external",
+      "reason": "Test keys made for one run, or sample tool output.",
+      "owner": "release"
+    },
+    {
+      "path": "agent_os/scripts/ci_android.py",
+      "algorithm": "signing-tool",
+      "role": "APK signature",
+      "status": "external",
+      "reason": "Platform boundary: Android accepts only classical APK signatures.",
+      "owner": "release"
+    },
+    {
+      "path": "agent_os/scripts/portable_demo_lib.sh",
+      "algorithm": "random-source",
+      "role": "throwaway passwords and names",
+      "status": "approved",
+      "reason": "`secrets` of the operating system.",
+      "owner": "release"
+    },
+    {
+      "path": "agent_os/scripts/release_notes_android.py",
+      "algorithm": "signing-tool",
+      "role": "text only",
+      "status": "external",
+      "reason": "Tells users how to compare the APK certificate.",
+      "owner": "release"
+    },
+    {
+      "path": "agent_os/scripts/validate_scoped_interactive_android.py",
+      "algorithm": "random-source",
+      "role": "throwaway passwords and names",
+      "status": "approved",
+      "reason": "`secrets` of the operating system.",
+      "owner": "release"
+    },
+    {
+      "path": "agent_os/scripts/verify_release_android.py",
+      "algorithm": "signing-tool",
+      "role": "APK signature",
+      "status": "external",
+      "reason": "Platform boundary: Android accepts only classical APK signatures.",
+      "owner": "release"
+    },
+    {
+      "path": "agent_os/sdk_android/src/main/java/com/inceptless/traceweave/SubstrateClient.java",
+      "algorithm": "sha-256",
+      "role": "app identity",
+      "status": "external",
+      "reason": "Digest of an APK signing certificate, as Android defines it.",
+      "owner": "android"
+    },
+    {
+      "path": "agent_os/sync/src/channel.rs",
+      "algorithm": "tls",
+      "role": "device channel",
+      "status": "approved",
+      "reason": "Uses the configuration made by the capability layer.",
+      "owner": "sync"
+    },
+    {
+      "path": "agent_os/sync/tests/java/SyncTransportTest.java",
+      "algorithm": "ecdsa-p256",
+      "role": "test key",
+      "status": "external",
+      "reason": "Stands in for the Android Keystore.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/sync/tests/java/SyncTransportTest.java",
+      "algorithm": "random-source",
+      "role": "test key",
+      "status": "external",
+      "reason": "Stands in for the Android Keystore.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/sync/tests/java/SyncTransportTest.java",
+      "algorithm": "sha-256",
+      "role": "test key",
+      "status": "external",
+      "reason": "Stands in for the Android Keystore.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/sync/tests/java/com/inceptless/traceweave/SyncTransport.java",
+      "algorithm": "ecdsa-p256",
+      "role": "test key",
+      "status": "external",
+      "reason": "Stands in for the Android Keystore.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/sync/tests/sync.rs",
+      "algorithm": "certificate-check-override",
+      "role": "refused peer",
+      "status": "external",
+      "reason": "A classical client that the listener must refuse.",
+      "owner": "sync"
+    },
+    {
+      "path": "agent_os/sync/tests/sync.rs",
+      "algorithm": "ecdsa-p256",
+      "role": "test key",
+      "status": "external",
+      "reason": "Stands in for the Android Keystore.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/sync/tests/sync.rs",
+      "algorithm": "tls",
+      "role": "refused peer",
+      "status": "external",
+      "reason": "A classical client that the listener must refuse.",
+      "owner": "sync"
+    },
+    {
+      "path": "agent_os/sync/tests/sync.rs",
+      "algorithm": "x25519",
+      "role": "refused peer",
+      "status": "external",
+      "reason": "A classical client that the listener must refuse.",
+      "owner": "sync"
+    },
+    {
+      "path": "agent_os/tests/*",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Integrity only: checks content hashes.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/android/ActionFlowValidationActivity.java",
+      "algorithm": "random-source",
+      "role": "test ids and keys",
+      "status": "external",
+      "reason": "Tests only.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/android/DeviceIdentityValidationActivity.java",
+      "algorithm": "ecdsa-p256",
+      "role": "test",
+      "status": "external",
+      "reason": "Test keys, old formats and checks of the source rules.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/android/DeviceIdentityValidationActivity.java",
+      "algorithm": "platform-keystore",
+      "role": "test",
+      "status": "external",
+      "reason": "Test keys, old formats and checks of the source rules.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/android/DeviceValidationActivity.java",
+      "algorithm": "hmac",
+      "role": "test",
+      "status": "external",
+      "reason": "Checks the audit label of a KeyedMac value.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/android/DocumentFlowValidationActivity.java",
+      "algorithm": "ecdsa-p256",
+      "role": "test",
+      "status": "external",
+      "reason": "Test keys, old formats and checks of the source rules.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/android/DocumentFlowValidationActivity.java",
+      "algorithm": "platform-keystore",
+      "role": "test",
+      "status": "external",
+      "reason": "Device check.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/android/DocumentFlowValidationActivity.java",
+      "algorithm": "random-source",
+      "role": "test ids and keys",
+      "status": "external",
+      "reason": "Tests only.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/android/LegacyArchiveFixtureTest.java",
+      "algorithm": "aes-gcm",
+      "role": "test",
+      "status": "external",
+      "reason": "Test keys, old formats and checks of the source rules.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/android/LegacyArchiveFixtureTest.java",
+      "algorithm": "hmac",
+      "role": "test",
+      "status": "external",
+      "reason": "Test keys, old formats and checks of the source rules.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/android/LegacyArchiveFixtureTest.java",
+      "algorithm": "pbkdf2",
+      "role": "test",
+      "status": "external",
+      "reason": "Test keys, old formats and checks of the source rules.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/android/OldDatabase.java",
+      "algorithm": "aes-gcm",
+      "role": "test",
+      "status": "deprecated",
+      "reason": "Writes databases of old versions, to test their upgrade.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/android/OldDatabase.java",
+      "algorithm": "hmac",
+      "role": "test",
+      "status": "deprecated",
+      "reason": "Writes databases of old versions, to test their upgrade.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/android/SyncProbe.java",
+      "algorithm": "ecdsa-p256",
+      "role": "test",
+      "status": "approved",
+      "reason": "Hybrid device key with a software half.",
+      "owner": "tests",
+      "part_of": "0x0101"
+    },
+    {
+      "path": "agent_os/tests/android/SyncProbe.java",
+      "algorithm": "random-source",
+      "role": "test",
+      "status": "approved",
+      "reason": "Makes test keys.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/automerge/evaluate_android.py",
+      "algorithm": "random-source",
+      "role": "test ids and keys",
+      "status": "external",
+      "reason": "Tests only.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/automerge/evaluate_android.py",
+      "algorithm": "rsa",
+      "role": "throwaway APK key",
+      "status": "external",
+      "reason": "Test keys made for one run, or sample tool output.",
+      "owner": "release"
+    },
+    {
+      "path": "agent_os/tests/automerge/evaluate_android.py",
+      "algorithm": "signing-tool",
+      "role": "APK signature",
+      "status": "external",
+      "reason": "Platform boundary: Android accepts only classical APK signatures.",
+      "owner": "release"
+    },
+    {
+      "path": "agent_os/tests/host_shim/com/inceptless/traceweave/KeystoreKeys.java",
+      "algorithm": "aes-gcm",
+      "role": "test",
+      "status": "external",
+      "reason": "Test keys, old formats and checks of the source rules.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/host_shim/com/inceptless/traceweave/KeystoreKeys.java",
+      "algorithm": "ecdsa-p256",
+      "role": "test",
+      "status": "external",
+      "reason": "Test keys, old formats and checks of the source rules.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/host_shim/com/inceptless/traceweave/KeystoreKeys.java",
+      "algorithm": "hmac",
+      "role": "test",
+      "status": "external",
+      "reason": "Test keys, old formats and checks of the source rules.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/host_shim/tests/com/inceptless/traceweave/CryptoRulesHostTest.java",
+      "algorithm": "aes-gcm",
+      "role": "test",
+      "status": "external",
+      "reason": "Test keys, old formats and checks of the source rules.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/host_shim/tests/com/inceptless/traceweave/CryptoRulesHostTest.java",
+      "algorithm": "ecdsa-p256",
+      "role": "test",
+      "status": "external",
+      "reason": "Test keys, old formats and checks of the source rules.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/host_shim/tests/com/inceptless/traceweave/CryptoRulesHostTest.java",
+      "algorithm": "hmac",
+      "role": "test",
+      "status": "external",
+      "reason": "Test keys, old formats and checks of the source rules.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/host_shim/tests/com/inceptless/traceweave/SessionHostTest.java",
+      "algorithm": "ecdsa-p256",
+      "role": "test",
+      "status": "external",
+      "reason": "Makes test keys and ids for sessions between two stores.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/host_shim/tests/com/inceptless/traceweave/SessionHostTest.java",
+      "algorithm": "random-source",
+      "role": "test",
+      "status": "external",
+      "reason": "Makes test keys and ids for sessions between two stores.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/host_shim/tests/com/inceptless/traceweave/StoreHostTest.java",
+      "algorithm": "hmac",
+      "role": "test",
+      "status": "external",
+      "reason": "Checks audit labels and makes test ids.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/host_shim/tests/com/inceptless/traceweave/StoreHostTest.java",
+      "algorithm": "random-source",
+      "role": "test",
+      "status": "external",
+      "reason": "Checks audit labels and makes test ids.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/test_android_crypto.py",
+      "algorithm": "pbkdf2",
+      "role": "test",
+      "status": "external",
+      "reason": "Test keys, old formats and checks of the source rules.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/test_android_crypto.py",
+      "algorithm": "platform-keystore",
+      "role": "test",
+      "status": "external",
+      "reason": "Test keys, old formats and checks of the source rules.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/test_ci_workflow.py",
+      "algorithm": "noise",
+      "role": "ban list",
+      "status": "external",
+      "reason": "Text of a check.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/test_recover_signing_archive.py",
+      "algorithm": "aes-gcm",
+      "role": "test",
+      "status": "external",
+      "reason": "Builds an old container.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/test_recover_signing_archive.py",
+      "algorithm": "ecdsa-p256",
+      "role": "test",
+      "status": "external",
+      "reason": "Throwaway APK key, or classical keys that must be refused.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/test_recover_signing_archive.py",
+      "algorithm": "signing-tool",
+      "role": "APK signature",
+      "status": "external",
+      "reason": "Platform boundary: Android accepts only classical APK signatures.",
+      "owner": "release"
+    },
+    {
+      "path": "agent_os/tests/test_release_metadata.py",
+      "algorithm": "rsa",
+      "role": "throwaway APK key",
+      "status": "external",
+      "reason": "Test keys made for one run, or sample tool output.",
+      "owner": "release"
+    },
+    {
+      "path": "agent_os/tests/test_release_metadata.py",
+      "algorithm": "sha-1",
+      "role": "text only",
+      "status": "external",
+      "reason": "Sample output of apksigner; linker build id. No trust depends on it.",
+      "owner": "release"
+    },
+    {
+      "path": "agent_os/tests/test_release_metadata.py",
+      "algorithm": "signing-tool",
+      "role": "APK signature",
+      "status": "external",
+      "reason": "Platform boundary: Android accepts only classical APK signatures.",
+      "owner": "release"
+    },
+    {
+      "path": "agent_os/tests/test_release_signature.py",
+      "algorithm": "platform-keystore",
+      "role": "text only",
+      "status": "external",
+      "reason": "Checks the documented password lookup with a stand-in for the tool.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/tests/test_release_signature.py",
+      "algorithm": "signing-tool",
+      "role": "text only",
+      "status": "external",
+      "reason": "Checks the documented certificate comparison.",
+      "owner": "tests"
+    },
+    {
+      "path": "agent_os/weave_import/*",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Integrity only: digests of the weave-record/1 format.",
+      "owner": "weave import"
+    },
+    {
+      "path": "android/lifecycle_probe/src/org/traceform/edge/SyntheticPrivateAlignmentReceiver.java",
+      "algorithm": "random-source",
+      "role": "ids and file names",
+      "status": "approved",
+      "reason": "UUIDs from SecureRandom of the platform.",
+      "owner": "edge app"
+    },
+    {
+      "path": "android/lifecycle_probe/src/org/traceform/edge/SyntheticProofReceiver.java",
+      "algorithm": "random-source",
+      "role": "ids and file names",
+      "status": "approved",
+      "reason": "UUIDs from SecureRandom of the platform.",
+      "owner": "edge app"
+    },
+    {
+      "path": "android/src/com/inceptless/traceweave/edge/ApprovedPrivateAlignment.java",
+      "algorithm": "sha-256",
+      "role": "integrity",
+      "status": "approved",
+      "reason": "Compares a verifying key with the pinned hash; owner approvals are separate hybrid signatures.",
+      "owner": "edge"
+    },
+    {
+      "path": "android/src/com/inceptless/traceweave/edge/BoundServiceFixture.java",
+      "algorithm": "random-source",
+      "role": "ids and file names",
+      "status": "approved",
+      "reason": "UUIDs from SecureRandom of the platform.",
+      "owner": "edge app"
+    },
+    {
+      "path": "android/src/com/inceptless/traceweave/edge/ColdLineage.java",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Names a report by its content.",
+      "owner": "edge"
+    },
+    {
+      "path": "android/src/com/inceptless/traceweave/edge/ColdTrajectory.java",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Digests of model files.",
+      "owner": "edge app"
+    },
+    {
+      "path": "android/src/com/inceptless/traceweave/edge/ColorTemperatureFixture.java",
+      "algorithm": "random-source",
+      "role": "ids and file names",
+      "status": "approved",
+      "reason": "UUIDs from SecureRandom of the platform.",
+      "owner": "edge app"
+    },
+    {
+      "path": "android/src/com/inceptless/traceweave/edge/ComputationSessions.java",
+      "algorithm": "sha-256",
+      "role": "one-use ledger",
+      "status": "approved",
+      "reason": "Tag of a session that was used; it needs only to be unique.",
+      "owner": "edge"
+    },
+    {
+      "path": "android/src/com/inceptless/traceweave/edge/EdgeService.java",
+      "algorithm": "random-source",
+      "role": "ids and file names",
+      "status": "approved",
+      "reason": "UUIDs from SecureRandom of the platform.",
+      "owner": "edge app"
+    },
+    {
+      "path": "android/src/com/inceptless/traceweave/edge/HistoryForecast.java",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Names the source rows and the cache of a forecast.",
+      "owner": "edge"
+    },
+    {
+      "path": "android/src/com/inceptless/traceweave/edge/MainActivity.java",
+      "algorithm": "random-source",
+      "role": "ids and file names",
+      "status": "approved",
+      "reason": "UUIDs from SecureRandom of the platform.",
+      "owner": "edge app"
+    },
+    {
+      "path": "android/src/com/inceptless/traceweave/edge/ModelBindingCache.java",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Digests of model files.",
+      "owner": "edge app"
+    },
+    {
+      "path": "android/src/com/inceptless/traceweave/edge/NativeActuatorFixture.java",
+      "algorithm": "random-source",
+      "role": "ids and file names",
+      "status": "approved",
+      "reason": "UUIDs from SecureRandom of the platform.",
+      "owner": "edge app"
+    },
+    {
+      "path": "android/src/com/inceptless/traceweave/edge/NativeCandidateStore.java",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "File name of a model candidate.",
+      "owner": "edge"
+    },
+    {
+      "path": "android/src/com/inceptless/traceweave/edge/NativeColdAudit.java",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Names the rows that a report was made from.",
+      "owner": "edge"
+    },
+    {
+      "path": "android/src/com/inceptless/traceweave/edge/NativeDeliveryFixture.java",
+      "algorithm": "random-source",
+      "role": "ids and file names",
+      "status": "approved",
+      "reason": "UUIDs from SecureRandom of the platform.",
+      "owner": "edge app"
+    },
+    {
+      "path": "android/src/com/inceptless/traceweave/edge/NativeFeedbackFixture.java",
+      "algorithm": "random-source",
+      "role": "ids and file names",
+      "status": "approved",
+      "reason": "UUIDs from SecureRandom of the platform.",
+      "owner": "edge app"
+    },
+    {
+      "path": "android/src/com/inceptless/traceweave/edge/NativeModelRegistry.java",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Names models and calibrations by content.",
+      "owner": "edge"
+    },
+    {
+      "path": "android/src/com/inceptless/traceweave/edge/NativeRegistryFixture.java",
+      "algorithm": "random-source",
+      "role": "ids and file names",
+      "status": "approved",
+      "reason": "UUIDs from SecureRandom of the platform.",
+      "owner": "edge app"
+    },
+    {
+      "path": "android/src/com/inceptless/traceweave/edge/NativeVerificationReceiver.java",
+      "algorithm": "random-source",
+      "role": "ids and file names",
+      "status": "approved",
+      "reason": "UUIDs from SecureRandom of the platform.",
+      "owner": "edge app"
+    },
+    {
+      "path": "android/src/com/inceptless/traceweave/edge/NativeWarmAudit.java",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Names the rows that a report was made from.",
+      "owner": "edge"
+    },
+    {
+      "path": "android/src/com/inceptless/traceweave/edge/NativeWeeklyAudit.java",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Names the rows that a report was made from.",
+      "owner": "edge"
+    },
+    {
+      "path": "android/src/com/inceptless/traceweave/edge/NativeWeeklyAuditFixture.java",
+      "algorithm": "random-source",
+      "role": "ids and file names",
+      "status": "approved",
+      "reason": "UUIDs from SecureRandom of the platform.",
+      "owner": "edge app"
+    },
+    {
+      "path": "android/src/com/inceptless/traceweave/edge/PrivateParticipant.java",
+      "algorithm": "sha-256",
+      "role": "integrity",
+      "status": "approved",
+      "reason": "Compares the circuit file with its pinned hash.",
+      "owner": "edge"
+    },
+    {
+      "path": "android/src/com/inceptless/traceweave/edge/PrivateParticipantFixture.java",
+      "algorithm": "groth16-bls12-381",
+      "role": "proof system",
+      "status": "external",
+      "reason": "Not post-quantum; research with synthetic data only. See security/RESIDUAL-RISKS.md, first table.",
+      "owner": "edge"
+    },
+    {
+      "path": "android/src/com/inceptless/traceweave/edge/ProofVerifier.java",
+      "algorithm": "random-source",
+      "role": "ids and file names",
+      "status": "approved",
+      "reason": "UUIDs from SecureRandom of the platform.",
+      "owner": "edge app"
+    },
+    {
+      "path": "android/src/com/inceptless/traceweave/edge/ShadowComparisonFixture.java",
+      "algorithm": "random-source",
+      "role": "ids and file names",
+      "status": "approved",
+      "reason": "UUIDs from SecureRandom of the platform.",
+      "owner": "edge app"
+    },
+    {
+      "path": "android/src/com/inceptless/traceweave/edge/ShadowPolicyFixture.java",
+      "algorithm": "random-source",
+      "role": "ids and file names",
+      "status": "approved",
+      "reason": "UUIDs from SecureRandom of the platform.",
+      "owner": "edge app"
+    },
+    {
+      "path": "android/src/com/inceptless/traceweave/edge/ShadowTrialLedger.java",
+      "algorithm": "random-source",
+      "role": "ids and file names",
+      "status": "approved",
+      "reason": "UUIDs from SecureRandom of the platform.",
+      "owner": "edge app"
+    },
+    {
+      "path": "android/src/com/inceptless/traceweave/edge/WeeklySnapshot.java",
+      "algorithm": "random-source",
+      "role": "ids and file names",
+      "status": "approved",
+      "reason": "UUIDs from SecureRandom of the platform.",
+      "owner": "edge app"
+    },
+    {
+      "path": "android/src/com/inceptless/traceweave/edge/WeeklySnapshotFixture.java",
+      "algorithm": "random-source",
+      "role": "ids and file names",
+      "status": "approved",
+      "reason": "UUIDs from SecureRandom of the platform.",
+      "owner": "edge app"
+    },
+    {
+      "path": "native/private_alignment_probe/*.py",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Integrity only: names circuits and test files.",
+      "owner": "edge native"
+    },
+    {
+      "path": "native/private_alignment_probe/commitment.h",
+      "algorithm": "sha-256",
+      "role": "content commitment",
+      "status": "approved",
+      "reason": "Binds inputs of the private computation, with a random blinding value.",
+      "owner": "edge"
+    },
+    {
+      "path": "native/private_alignment_probe/smoke.cpp",
+      "algorithm": "sha-256",
+      "role": "content commitment",
+      "status": "approved",
+      "reason": "Same commitment inside the circuit.",
+      "owner": "edge"
+    },
+    {
+      "path": "native/private_alignment_probe/tls_io.h",
+      "algorithm": "ml-dsa",
+      "role": "participant channel",
+      "status": "approved",
+      "reason": "TLS 1.3 with the hybrid group and ML-DSA certificates.",
+      "owner": "edge native"
+    },
+    {
+      "path": "native/private_alignment_probe/tls_io.h",
+      "algorithm": "ml-kem",
+      "role": "participant channel",
+      "status": "approved",
+      "reason": "TLS 1.3 with the hybrid group and ML-DSA certificates.",
+      "owner": "edge native",
+      "part_of": "0x0301"
+    },
+    {
+      "path": "native/private_alignment_probe/tls_io.h",
+      "algorithm": "sha-256",
+      "role": "certificate pin",
+      "status": "approved",
+      "reason": "Pins the certificate of the other participant.",
+      "owner": "edge native"
+    },
+    {
+      "path": "native/private_alignment_probe/tls_io.h",
+      "algorithm": "signing-tool",
+      "role": "TLS library",
+      "status": "external",
+      "reason": "OpenSSL of the edge participant; its settings are listed under tls and ml-kem.",
+      "owner": "edge native"
+    },
+    {
+      "path": "native/private_alignment_probe/tls_io.h",
+      "algorithm": "tls",
+      "role": "participant channel",
+      "status": "approved",
+      "reason": "TLS 1.3 with the hybrid group and ML-DSA certificates.",
+      "owner": "edge native"
+    },
+    {
+      "path": "native/private_alignment_probe/verify_tls_binding.py",
+      "algorithm": "ml-dsa",
+      "role": "participant channel",
+      "status": "approved",
+      "reason": "TLS 1.3 with the hybrid group and ML-DSA certificates.",
+      "owner": "edge native"
+    },
+    {
+      "path": "native/private_alignment_probe/verify_tls_binding.py",
+      "algorithm": "ml-kem",
+      "role": "participant channel",
+      "status": "approved",
+      "reason": "TLS 1.3 with the hybrid group and ML-DSA certificates.",
+      "owner": "edge native",
+      "part_of": "0x0301"
+    },
+    {
+      "path": "native/private_alignment_probe/verify_tls_binding.py",
+      "algorithm": "signing-tool",
+      "role": "TLS library",
+      "status": "external",
+      "reason": "OpenSSL of the edge participant; its settings are listed under tls and ml-kem.",
+      "owner": "edge native"
+    },
+    {
+      "path": "native/private_alignment_probe/verify_tls_binding.py",
+      "algorithm": "tls",
+      "role": "test of the participant channel",
+      "status": "external",
+      "reason": "Computes certificate pins.",
+      "owner": "edge native"
+    },
+    {
+      "path": "native/private_alignment_probe/verify_tls_rejection.py",
+      "algorithm": "tls",
+      "role": "test of the participant channel",
+      "status": "external",
+      "reason": "Computes certificate pins.",
+      "owner": "edge native"
+    },
+    {
+      "path": "native/private_alignment_probe/verify_transport_statement.py",
+      "algorithm": "tls",
+      "role": "test of the participant channel",
+      "status": "external",
+      "reason": "Computes certificate pins.",
+      "owner": "edge native"
+    },
+    {
+      "path": "native/zk_alignment/src/bin/discovered_fixture.rs",
+      "algorithm": "groth16-bls12-381",
+      "role": "proof system",
+      "status": "external",
+      "reason": "Not post-quantum; research with synthetic data only. See security/RESIDUAL-RISKS.md, first table.",
+      "owner": "edge"
+    },
+    {
+      "path": "native/zk_alignment/src/bin/discovered_fixture.rs",
+      "algorithm": "random-source",
+      "role": "proof randomness",
+      "status": "approved",
+      "reason": "Operating system random source.",
+      "owner": "edge"
+    },
+    {
+      "path": "native/zk_alignment/src/bin/fixture.rs",
+      "algorithm": "groth16-bls12-381",
+      "role": "proof system",
+      "status": "external",
+      "reason": "Not post-quantum; research with synthetic data only. See security/RESIDUAL-RISKS.md, first table.",
+      "owner": "edge"
+    },
+    {
+      "path": "native/zk_alignment/src/bin/fixture.rs",
+      "algorithm": "random-source",
+      "role": "proof randomness",
+      "status": "approved",
+      "reason": "Operating system random source.",
+      "owner": "edge"
+    },
+    {
+      "path": "native/zk_alignment/src/bin/verify.rs",
+      "algorithm": "groth16-bls12-381",
+      "role": "proof system",
+      "status": "external",
+      "reason": "Not post-quantum; research with synthetic data only. See security/RESIDUAL-RISKS.md, first table.",
+      "owner": "edge"
+    },
+    {
+      "path": "native/zk_alignment/src/bin/verify.rs",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Pins circuit, key and proof files.",
+      "owner": "edge"
+    },
+    {
+      "path": "native/zk_alignment/src/lib.rs",
+      "algorithm": "groth16-bls12-381",
+      "role": "proof system",
+      "status": "external",
+      "reason": "Not post-quantum; research with synthetic data only. See security/RESIDUAL-RISKS.md, first table.",
+      "owner": "edge"
+    },
+    {
+      "path": "native/zk_alignment/src/lib.rs",
+      "algorithm": "random-source",
+      "role": "proof randomness",
+      "status": "approved",
+      "reason": "Operating system random source.",
+      "owner": "edge"
+    },
+    {
+      "path": "native/zk_alignment/src/lib.rs",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Pins circuit, key and proof files.",
+      "owner": "edge"
+    },
+    {
+      "path": "native/zk_alignment/tests/verification_consumption.rs",
+      "algorithm": "groth16-bls12-381",
+      "role": "proof system",
+      "status": "external",
+      "reason": "Not post-quantum; research with synthetic data only. See security/RESIDUAL-RISKS.md, first table.",
+      "owner": "edge"
+    },
+    {
+      "path": "native/zk_alignment/tests/verification_consumption.rs",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Pins circuit, key and proof files.",
+      "owner": "edge"
+    },
+    {
+      "path": "research/*",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Integrity only: names data sets and models.",
+      "owner": "research"
+    },
+    {
+      "path": "research/traceform/dynamics/private_alignment_output.py",
+      "algorithm": "hmac",
+      "role": "comparison",
+      "status": "external",
+      "reason": "Only compare_digest.",
+      "owner": "research"
+    },
+    {
+      "path": "scripts/*",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Integrity only: names files, models and builds.",
+      "owner": "scripts"
+    },
+    {
+      "path": "scripts/archive_device_data.py",
+      "algorithm": "hmac",
+      "role": "transfer authentication",
+      "status": "approved",
+      "reason": "One-time random token over loopback.",
+      "owner": "scripts"
+    },
+    {
+      "path": "scripts/archive_device_data.py",
+      "algorithm": "tls",
+      "role": "loopback client",
+      "status": "external",
+      "reason": "HTTP to the exporter on the phone, through a port that ADB forwards over USB. No TLS; the transfer is authenticated with the one-time token.",
+      "owner": "scripts"
+    },
+    {
+      "path": "scripts/build_edge_application_probe.py",
+      "algorithm": "signing-tool",
+      "role": "APK signature",
+      "status": "external",
+      "reason": "Platform boundary: Android accepts only classical APK signatures.",
+      "owner": "release"
+    },
+    {
+      "path": "scripts/build_edge_hardened_candidate.py",
+      "algorithm": "signing-tool",
+      "role": "APK signature",
+      "status": "external",
+      "reason": "Platform boundary: Android accepts only classical APK signatures.",
+      "owner": "release"
+    },
+    {
+      "path": "scripts/build_edge_recovery_candidate.py",
+      "algorithm": "signing-tool",
+      "role": "APK signature",
+      "status": "external",
+      "reason": "Platform boundary: Android accepts only classical APK signatures.",
+      "owner": "release"
+    },
+    {
+      "path": "scripts/build_native_android.py",
+      "algorithm": "random-source",
+      "role": "salts, nonces, tokens and throwaway passwords",
+      "status": "approved",
+      "reason": "Operating system random source.",
+      "owner": "scripts"
+    },
+    {
+      "path": "scripts/build_native_android.py",
+      "algorithm": "rsa",
+      "role": "local development APK key",
+      "status": "external",
+      "reason": "Kept between builds so that installed development builds can be updated. The platform accepts RSA and ECDSA only.",
+      "owner": "release"
+    },
+    {
+      "path": "scripts/build_native_android.py",
+      "algorithm": "sha-1",
+      "role": "text only",
+      "status": "external",
+      "reason": "Sample output of apksigner; linker build id. No trust depends on it.",
+      "owner": "release"
+    },
+    {
+      "path": "scripts/build_native_android.py",
+      "algorithm": "signing-tool",
+      "role": "APK signature",
+      "status": "external",
+      "reason": "Platform boundary: Android accepts only classical APK signatures.",
+      "owner": "release"
+    },
+    {
+      "path": "scripts/build_private_participant_android.py",
+      "algorithm": "signing-tool",
+      "role": "TLS library",
+      "status": "external",
+      "reason": "OpenSSL of the edge participant; its settings are listed under tls and ml-kem.",
+      "owner": "edge native"
+    },
+    {
+      "path": "scripts/build_scoped_edge_update.py",
+      "algorithm": "signing-tool",
+      "role": "APK signature",
+      "status": "external",
+      "reason": "Platform boundary: Android accepts only classical APK signatures.",
+      "owner": "release"
+    },
+    {
+      "path": "scripts/build_sdk_permission_probe.py",
+      "algorithm": "random-source",
+      "role": "salts, nonces, tokens and throwaway passwords",
+      "status": "approved",
+      "reason": "Operating system random source.",
+      "owner": "scripts"
+    },
+    {
+      "path": "scripts/build_sdk_permission_probe.py",
+      "algorithm": "rsa",
+      "role": "throwaway APK key",
+      "status": "external",
+      "reason": "Test keys made for one run, or sample tool output.",
+      "owner": "release"
+    },
+    {
+      "path": "scripts/build_sdk_permission_probe.py",
+      "algorithm": "signing-tool",
+      "role": "APK signature",
+      "status": "external",
+      "reason": "Platform boundary: Android accepts only classical APK signatures.",
+      "owner": "release"
+    },
+    {
+      "path": "scripts/edge_encrypted_archive.py",
+      "algorithm": "aes-gcm",
+      "role": "local archive encryption",
+      "status": "approved",
+      "reason": "Suite 0x0201 with the Python cryptography package; TFEDGE02.",
+      "owner": "scripts",
+      "part_of": "0x0201"
+    },
+    {
+      "path": "scripts/edge_encrypted_archive.py",
+      "algorithm": "argon2",
+      "role": "local archive encryption",
+      "status": "approved",
+      "reason": "Suite 0x0201 with the Python cryptography package; TFEDGE02.",
+      "owner": "scripts",
+      "part_of": "0x0201"
+    },
+    {
+      "path": "scripts/edge_encrypted_archive.py",
+      "algorithm": "hkdf",
+      "role": "local archive encryption",
+      "status": "approved",
+      "reason": "Suite 0x0201 with the Python cryptography package; TFEDGE02.",
+      "owner": "scripts",
+      "part_of": "0x0201"
+    },
+    {
+      "path": "scripts/edge_encrypted_archive.py",
+      "algorithm": "hmac",
+      "role": "passphrase check value",
+      "status": "approved",
+      "reason": "HMAC with a derived key, compared in constant time.",
+      "owner": "scripts"
+    },
+    {
+      "path": "scripts/edge_encrypted_archive.py",
+      "algorithm": "random-source",
+      "role": "salts, nonces, tokens and throwaway passwords",
+      "status": "approved",
+      "reason": "Operating system random source.",
+      "owner": "scripts"
+    },
+    {
+      "path": "scripts/edge_encrypted_archive.py",
+      "algorithm": "sha-384",
+      "role": "local archive encryption",
+      "status": "approved",
+      "reason": "Suite 0x0201 with the Python cryptography package; TFEDGE02.",
+      "owner": "scripts",
+      "part_of": "0x0201"
+    },
+    {
+      "path": "scripts/export_device_archive.py",
+      "algorithm": "hmac",
+      "role": "transfer authentication",
+      "status": "approved",
+      "reason": "One-time random token over loopback.",
+      "owner": "scripts"
+    },
+    {
+      "path": "scripts/export_device_archive.py",
+      "algorithm": "random-source",
+      "role": "salts, nonces, tokens and throwaway passwords",
+      "status": "approved",
+      "reason": "Operating system random source.",
+      "owner": "scripts"
+    },
+    {
+      "path": "scripts/recover_signing_archive.py",
+      "algorithm": "platform-keystore",
+      "role": "key storage",
+      "status": "external",
+      "reason": "Reads the archive key from the macOS Keychain.",
+      "owner": "release"
+    },
+    {
+      "path": "scripts/recover_signing_archive.py",
+      "algorithm": "signing-tool",
+      "role": "APK signature",
+      "status": "external",
+      "reason": "Platform boundary: Android accepts only classical APK signatures.",
+      "owner": "release"
+    },
+    {
+      "path": "scripts/verify_computation_restart_usb.py",
+      "algorithm": "random-source",
+      "role": "synthetic session",
+      "status": "approved",
+      "reason": "Operating system random source; a session for one device check.",
+      "owner": "edge"
+    },
+    {
+      "path": "scripts/verify_guarded_private_sdk_usb.py",
+      "algorithm": "random-source",
+      "role": "salts, nonces, tokens and throwaway passwords",
+      "status": "approved",
+      "reason": "Operating system random source.",
+      "owner": "scripts"
+    },
+    {
+      "path": "scripts/verify_uniform_private_sdk_usb.py",
+      "algorithm": "tls",
+      "role": "test of the participant channel",
+      "status": "external",
+      "reason": "Computes a certificate pin.",
+      "owner": "edge native"
+    },
+    {
+      "path": "tests/*",
+      "algorithm": "sha-256",
+      "role": "content hash",
+      "status": "approved",
+      "reason": "Integrity only: checks content hashes.",
+      "owner": "tests"
+    },
+    {
+      "path": "tests/test_edge_encrypted_archive.py",
+      "algorithm": "aes-gcm",
+      "role": "test",
+      "status": "external",
+      "reason": "Builds old and damaged containers.",
+      "owner": "tests"
+    },
+    {
+      "path": "tests/test_edge_encrypted_archive.py",
+      "algorithm": "argon2",
+      "role": "test",
+      "status": "external",
+      "reason": "Builds old and damaged containers.",
+      "owner": "tests"
+    },
+    {
+      "path": "tests/test_edge_encrypted_archive.py",
+      "algorithm": "hkdf",
+      "role": "test",
+      "status": "external",
+      "reason": "Builds old and damaged containers.",
+      "owner": "tests"
+    },
+    {
+      "path": "tests/test_edge_encrypted_archive.py",
+      "algorithm": "sha-384",
+      "role": "test",
+      "status": "external",
+      "reason": "Builds old and damaged containers.",
+      "owner": "tests"
+    },
+    {
+      "path": "tests/test_native_signing_identity.py",
+      "algorithm": "signing-tool",
+      "role": "APK signature",
+      "status": "external",
+      "reason": "Platform boundary: Android accepts only classical APK signatures.",
+      "owner": "release"
+    },
+    {
+      "path": "tests/test_private_computation_approval.py",
+      "algorithm": "ecdsa-p256",
+      "role": "test",
+      "status": "external",
+      "reason": "Throwaway APK key, or classical keys that must be refused.",
+      "owner": "tests"
+    },
+    {
+      "path": "tests/test_private_participant_build.py",
+      "algorithm": "signing-tool",
+      "role": "TLS library",
+      "status": "external",
+      "reason": "OpenSSL of the edge participant; its settings are listed under tls and ml-kem.",
+      "owner": "edge native"
+    },
+    {
+      "path": "tests/test_private_tls_channel.py",
+      "algorithm": "ecdsa-p256",
+      "role": "test",
+      "status": "external",
+      "reason": "Throwaway APK key, or classical keys that must be refused.",
+      "owner": "tests"
+    },
+    {
+      "path": "tests/test_private_tls_channel.py",
+      "algorithm": "ml-dsa",
+      "role": "test",
+      "status": "external",
+      "reason": "Tests of the participant channel.",
+      "owner": "tests"
+    },
+    {
+      "path": "tests/test_private_tls_channel.py",
+      "algorithm": "ml-kem",
+      "role": "test",
+      "status": "external",
+      "reason": "Tests of the participant channel.",
+      "owner": "tests"
+    },
+    {
+      "path": "tests/test_private_tls_channel.py",
+      "algorithm": "signing-tool",
+      "role": "TLS library",
+      "status": "external",
+      "reason": "OpenSSL of the edge participant; its settings are listed under tls and ml-kem.",
+      "owner": "edge native"
+    },
+    {
+      "path": "tests/test_private_tls_channel.py",
+      "algorithm": "tls",
+      "role": "test",
+      "status": "external",
+      "reason": "Tests of the participant channel.",
+      "owner": "tests"
+    },
+    {
+      "path": "tests/test_private_tls_channel.py",
+      "algorithm": "x25519",
+      "role": "test",
+      "status": "external",
+      "reason": "Tests of the participant channel.",
+      "owner": "tests"
+    }
+  ],
+  "packages": [
+    {
+      "package": "argon2",
+      "versions": {
+        "0.6.0": [
+          "agent_os/crypto/Cargo.lock",
+          "agent_os/crypto_jni/Cargo.lock",
+          "agent_os/node/Cargo.lock",
+          "agent_os/portable/Cargo.lock",
+          "agent_os/sync/Cargo.lock"
+        ]
+      },
+      "algorithm": "argon2",
+      "role": "capability layer",
+      "status": "approved",
+      "reason": "Dependency of the capability layer, or of hashing and random numbers.",
+      "owner": "capability layer"
+    },
+    {
+      "package": "ark-bls12-381",
+      "versions": {
+        "0.6.0": [
+          "native/zk_alignment/Cargo.lock"
+        ]
+      },
+      "algorithm": "ark-bls12-381",
+      "role": "proof system",
+      "status": "external",
+      "reason": "Only the edge proof, which is not post-quantum; research with synthetic data.",
+      "owner": "edge"
+    },
+    {
+      "package": "ark-crypto-primitives",
+      "versions": {
+        "0.6.1": [
+          "native/zk_alignment/Cargo.lock"
+        ]
+      },
+      "algorithm": "ark-crypto-primitives",
+      "role": "proof system",
+      "status": "external",
+      "reason": "Only the edge proof, which is not post-quantum; research with synthetic data.",
+      "owner": "edge"
+    },
+    {
+      "package": "ark-crypto-primitives-macros",
+      "versions": {
+        "0.5.0": [
+          "native/zk_alignment/Cargo.lock"
+        ]
+      },
+      "algorithm": "ark-crypto-primitives-macros",
+      "role": "proof system",
+      "status": "external",
+      "reason": "Only the edge proof, which is not post-quantum; research with synthetic data.",
+      "owner": "edge"
+    },
+    {
+      "package": "ark-ec",
+      "versions": {
+        "0.6.0": [
+          "native/zk_alignment/Cargo.lock"
+        ]
+      },
+      "algorithm": "ark-ec",
+      "role": "proof system",
+      "status": "external",
+      "reason": "Only the edge proof, which is not post-quantum; research with synthetic data.",
+      "owner": "edge"
+    },
+    {
+      "package": "ark-ff",
+      "versions": {
+        "0.6.0": [
+          "native/zk_alignment/Cargo.lock"
+        ]
+      },
+      "algorithm": "ark-ff",
+      "role": "proof system",
+      "status": "external",
+      "reason": "Only the edge proof, which is not post-quantum; research with synthetic data.",
+      "owner": "edge"
+    },
+    {
+      "package": "ark-ff-asm",
+      "versions": {
+        "0.6.0": [
+          "native/zk_alignment/Cargo.lock"
+        ]
+      },
+      "algorithm": "ark-ff-asm",
+      "role": "proof system",
+      "status": "external",
+      "reason": "Only the edge proof, which is not post-quantum; research with synthetic data.",
+      "owner": "edge"
+    },
+    {
+      "package": "ark-ff-macros",
+      "versions": {
+        "0.6.0": [
+          "native/zk_alignment/Cargo.lock"
+        ]
+      },
+      "algorithm": "ark-ff-macros",
+      "role": "proof system",
+      "status": "external",
+      "reason": "Only the edge proof, which is not post-quantum; research with synthetic data.",
+      "owner": "edge"
+    },
+    {
+      "package": "ark-groth16",
+      "versions": {
+        "0.6.0": [
+          "native/zk_alignment/Cargo.lock"
+        ]
+      },
+      "algorithm": "ark-groth16",
+      "role": "proof system",
+      "status": "external",
+      "reason": "Only the edge proof, which is not post-quantum; research with synthetic data.",
+      "owner": "edge"
+    },
+    {
+      "package": "ark-poly",
+      "versions": {
+        "0.6.0": [
+          "native/zk_alignment/Cargo.lock"
+        ]
+      },
+      "algorithm": "ark-poly",
+      "role": "proof system",
+      "status": "external",
+      "reason": "Only the edge proof, which is not post-quantum; research with synthetic data.",
+      "owner": "edge"
+    },
+    {
+      "package": "ark-r1cs-std",
+      "versions": {
+        "0.6.0": [
+          "native/zk_alignment/Cargo.lock"
+        ]
+      },
+      "algorithm": "ark-r1cs-std",
+      "role": "proof system",
+      "status": "external",
+      "reason": "Only the edge proof, which is not post-quantum; research with synthetic data.",
+      "owner": "edge"
+    },
+    {
+      "package": "ark-relations",
+      "versions": {
+        "0.6.0": [
+          "native/zk_alignment/Cargo.lock"
+        ]
+      },
+      "algorithm": "ark-relations",
+      "role": "proof system",
+      "status": "external",
+      "reason": "Only the edge proof, which is not post-quantum; research with synthetic data.",
+      "owner": "edge"
+    },
+    {
+      "package": "ark-serialize",
+      "versions": {
+        "0.6.0": [
+          "native/zk_alignment/Cargo.lock"
+        ]
+      },
+      "algorithm": "ark-serialize",
+      "role": "proof system",
+      "status": "external",
+      "reason": "Only the edge proof, which is not post-quantum; research with synthetic data.",
+      "owner": "edge"
+    },
+    {
+      "package": "ark-serialize-derive",
+      "versions": {
+        "0.6.0": [
+          "native/zk_alignment/Cargo.lock"
+        ]
+      },
+      "algorithm": "ark-serialize-derive",
+      "role": "proof system",
+      "status": "external",
+      "reason": "Only the edge proof, which is not post-quantum; research with synthetic data.",
+      "owner": "edge"
+    },
+    {
+      "package": "ark-snark",
+      "versions": {
+        "0.6.0": [
+          "native/zk_alignment/Cargo.lock"
+        ]
+      },
+      "algorithm": "ark-snark",
+      "role": "proof system",
+      "status": "external",
+      "reason": "Only the edge proof, which is not post-quantum; research with synthetic data.",
+      "owner": "edge"
+    },
+    {
+      "package": "ark-std",
+      "versions": {
+        "0.6.0": [
+          "native/zk_alignment/Cargo.lock"
+        ]
+      },
+      "algorithm": "ark-std",
+      "role": "proof system",
+      "status": "external",
+      "reason": "Only the edge proof, which is not post-quantum; research with synthetic data.",
+      "owner": "edge"
+    },
+    {
+      "package": "aws-lc-rs",
+      "versions": {
+        "1.20.0": [
+          "agent_os/crypto/Cargo.lock",
+          "agent_os/crypto_jni/Cargo.lock",
+          "agent_os/node/Cargo.lock",
+          "agent_os/portable/Cargo.lock",
+          "agent_os/sync/Cargo.lock"
+        ]
+      },
+      "algorithm": "aws-lc-rs",
+      "role": "capability layer",
+      "status": "approved",
+      "reason": "Dependency of the capability layer, or of hashing and random numbers.",
+      "owner": "capability layer"
+    },
+    {
+      "package": "aws-lc-sys",
+      "versions": {
+        "0.48.0": [
+          "agent_os/crypto/Cargo.lock",
+          "agent_os/crypto_jni/Cargo.lock",
+          "agent_os/node/Cargo.lock",
+          "agent_os/portable/Cargo.lock",
+          "agent_os/sync/Cargo.lock"
+        ]
+      },
+      "algorithm": "aws-lc-sys",
+      "role": "capability layer",
+      "status": "approved",
+      "reason": "Dependency of the capability layer, or of hashing and random numbers.",
+      "owner": "capability layer"
+    },
+    {
+      "package": "blake2",
+      "versions": {
+        "0.10.6": [
+          "native/zk_alignment/Cargo.lock"
+        ],
+        "0.11.0": [
+          "agent_os/crypto/Cargo.lock",
+          "agent_os/crypto_jni/Cargo.lock",
+          "agent_os/node/Cargo.lock",
+          "agent_os/portable/Cargo.lock",
+          "agent_os/sync/Cargo.lock"
+        ]
+      },
+      "algorithm": "blake2",
+      "role": "capability layer",
+      "status": "approved",
+      "reason": "Dependency of the capability layer, or of hashing and random numbers.",
+      "owner": "capability layer"
+    },
+    {
+      "package": "blake3",
+      "versions": {
+        "1.8.9": [
+          "native/zk_alignment/Cargo.lock"
+        ]
+      },
+      "algorithm": "blake3",
+      "role": "proof system",
+      "status": "external",
+      "reason": "Only the edge proof, which is not post-quantum; research with synthetic data.",
+      "owner": "edge"
+    },
+    {
+      "package": "chacha20",
+      "versions": {
+        "0.10.2": [
+          "agent_os/core/Cargo.lock",
+          "agent_os/portable/Cargo.lock"
+        ]
+      },
+      "algorithm": "chacha20",
+      "role": "random numbers",
+      "status": "approved",
+      "reason": "Through rand: random numbers of the script engine (boa) in core, test tools in portable. No protocol uses it.",
+      "owner": "core"
+    },
+    {
+      "package": "cmov",
+      "versions": {
+        "0.5.4": [
+          "agent_os/crypto/Cargo.lock",
+          "agent_os/crypto_jni/Cargo.lock",
+          "agent_os/node/Cargo.lock",
+          "agent_os/portable/Cargo.lock",
+          "agent_os/sync/Cargo.lock",
+          "agent_os/weave_import/Cargo.lock"
+        ]
+      },
+      "algorithm": "cmov",
+      "role": "capability layer",
+      "status": "approved",
+      "reason": "Dependency of the capability layer, or of hashing and random numbers.",
+      "owner": "capability layer"
+    },
+    {
+      "package": "constant_time_eq",
+      "versions": {
+        "0.6.2": [
+          "native/zk_alignment/Cargo.lock"
+        ]
+      },
+      "algorithm": "constant_time_eq",
+      "role": "proof system",
+      "status": "external",
+      "reason": "Only the edge proof, which is not post-quantum; research with synthetic data.",
+      "owner": "edge"
+    },
+    {
+      "package": "crypto-bigint",
+      "versions": {
+        "0.7.11": [
+          "agent_os/node/Cargo.lock",
+          "agent_os/weave_import/Cargo.lock"
+        ]
+      },
+      "algorithm": "crypto-bigint",
+      "role": "weave-record/1 verification",
+      "status": "external",
+      "reason": "Brought in by the pinned Hyphaweave verifier, whose format defines its own signatures.",
+      "owner": "weave import"
+    },
+    {
+      "package": "crypto-common",
+      "versions": {
+        "0.1.6": [
+          "agent_os/node/Cargo.lock",
+          "agent_os/weave_import/Cargo.lock"
+        ],
+        "0.1.7": [
+          "agent_os/core/Cargo.lock",
+          "agent_os/portable/Cargo.lock",
+          "native/zk_alignment/Cargo.lock"
+        ],
+        "0.2.2": [
+          "agent_os/crypto/Cargo.lock",
+          "agent_os/crypto_jni/Cargo.lock",
+          "agent_os/node/Cargo.lock",
+          "agent_os/portable/Cargo.lock",
+          "agent_os/sync/Cargo.lock",
+          "agent_os/weave_import/Cargo.lock"
+        ]
+      },
+      "algorithm": "crypto-common",
+      "role": "capability layer",
+      "status": "approved",
+      "reason": "Dependency of the capability layer, or of hashing and random numbers.",
+      "owner": "capability layer"
+    },
+    {
+      "package": "crypto-primes",
+      "versions": {
+        "0.7.2": [
+          "agent_os/node/Cargo.lock",
+          "agent_os/weave_import/Cargo.lock"
+        ]
+      },
+      "algorithm": "crypto-primes",
+      "role": "weave-record/1 verification",
+      "status": "external",
+      "reason": "Brought in by the pinned Hyphaweave verifier, whose format defines its own signatures.",
+      "owner": "weave import"
+    },
+    {
+      "package": "cryptography",
+      "versions": {
+        "51.0.1": [
+          "scripts/ci/requirements-tests.txt"
+        ]
+      },
+      "algorithm": "cryptography",
+      "role": "script encryption",
+      "status": "approved",
+      "reason": "Hash-locked; used by the archive scripts and their tests.",
+      "owner": "scripts"
+    },
+    {
+      "package": "ctutils",
+      "versions": {
+        "0.4.8": [
+          "agent_os/node/Cargo.lock",
+          "agent_os/portable/Cargo.lock",
+          "agent_os/weave_import/Cargo.lock"
+        ],
+        "0.4.9": [
+          "agent_os/crypto/Cargo.lock",
+          "agent_os/crypto_jni/Cargo.lock",
+          "agent_os/sync/Cargo.lock"
+        ]
+      },
+      "algorithm": "ctutils",
+      "role": "capability layer",
+      "status": "approved",
+      "reason": "Dependency of the capability layer, or of hashing and random numbers.",
+      "owner": "capability layer"
+    },
+    {
+      "package": "curve25519-dalek",
+      "versions": {
+        "5.1.0": [
+          "agent_os/node/Cargo.lock",
+          "agent_os/weave_import/Cargo.lock"
+        ]
+      },
+      "algorithm": "curve25519-dalek",
+      "role": "weave-record/1 verification",
+      "status": "external",
+      "reason": "Brought in by the pinned Hyphaweave verifier, whose format defines its own signatures.",
+      "owner": "weave import"
+    },
+    {
+      "package": "curve25519-dalek-derive",
+      "versions": {
+        "0.1.1": [
+          "agent_os/node/Cargo.lock",
+          "agent_os/weave_import/Cargo.lock"
+        ]
+      },
+      "algorithm": "curve25519-dalek-derive",
+      "role": "weave-record/1 verification",
+      "status": "external",
+      "reason": "Brought in by the pinned Hyphaweave verifier, whose format defines its own signatures.",
+      "owner": "weave import"
+    },
+    {
+      "package": "der",
+      "versions": {
+        "0.8.3": [
+          "agent_os/crypto/Cargo.lock",
+          "agent_os/crypto_jni/Cargo.lock",
+          "agent_os/node/Cargo.lock",
+          "agent_os/portable/Cargo.lock",
+          "agent_os/sync/Cargo.lock",
+          "agent_os/weave_import/Cargo.lock"
+        ]
+      },
+      "algorithm": "der",
+      "role": "capability layer",
+      "status": "approved",
+      "reason": "Dependency of the capability layer, or of hashing and random numbers.",
+      "owner": "capability layer"
+    },
+    {
+      "package": "digest",
+      "versions": {
+        "0.10.7": [
+          "agent_os/core/Cargo.lock",
+          "agent_os/node/Cargo.lock",
+          "agent_os/portable/Cargo.lock",
+          "agent_os/weave_import/Cargo.lock",
+          "native/zk_alignment/Cargo.lock"
+        ],
+        "0.11.3": [
+          "agent_os/crypto/Cargo.lock",
+          "agent_os/crypto_jni/Cargo.lock",
+          "agent_os/node/Cargo.lock",
+          "agent_os/portable/Cargo.lock",
+          "agent_os/sync/Cargo.lock",
+          "agent_os/weave_import/Cargo.lock"
+        ]
+      },
+      "algorithm": "digest",
+      "role": "capability layer",
+      "status": "approved",
+      "reason": "Dependency of the capability layer, or of hashing and random numbers.",
+      "owner": "capability layer"
+    },
+    {
+      "package": "ecdsa",
+      "versions": {
+        "0.17.1": [
+          "agent_os/node/Cargo.lock",
+          "agent_os/weave_import/Cargo.lock"
+        ]
+      },
+      "algorithm": "ecdsa",
+      "role": "weave-record/1 verification",
+      "status": "external",
+      "reason": "Brought in by the pinned Hyphaweave verifier, whose format defines its own signatures.",
+      "owner": "weave import"
+    },
+    {
+      "package": "elliptic-curve",
+      "versions": {
+        "0.14.3": [
+          "agent_os/node/Cargo.lock",
+          "agent_os/weave_import/Cargo.lock"
+        ]
+      },
+      "algorithm": "elliptic-curve",
+      "role": "weave-record/1 verification",
+      "status": "external",
+      "reason": "Brought in by the pinned Hyphaweave verifier, whose format defines its own signatures.",
+      "owner": "weave import"
+    },
+    {
+      "package": "fiat-crypto",
+      "versions": {
+        "0.3.0": [
+          "agent_os/node/Cargo.lock",
+          "agent_os/weave_import/Cargo.lock"
+        ]
+      },
+      "algorithm": "fiat-crypto",
+      "role": "weave-record/1 verification",
+      "status": "external",
+      "reason": "Brought in by the pinned Hyphaweave verifier, whose format defines its own signatures.",
+      "owner": "weave import"
+    },
+    {
+      "package": "getrandom",
+      "versions": {
+        "0.2.17": [
+          "agent_os/core/Cargo.lock",
+          "agent_os/crypto/Cargo.lock",
+          "agent_os/node/Cargo.lock",
+          "agent_os/portable/Cargo.lock",
+          "agent_os/sync/Cargo.lock",
+          "native/zk_alignment/Cargo.lock"
+        ],
+        "0.4.3": [
+          "agent_os/core/Cargo.lock",
+          "agent_os/node/Cargo.lock",
+          "agent_os/portable/Cargo.lock"
+        ],
+        "0.4.4": [
+          "agent_os/crypto/Cargo.lock",
+          "agent_os/crypto_jni/Cargo.lock",
+          "agent_os/sync/Cargo.lock"
+        ]
+      },
+      "algorithm": "getrandom",
+      "role": "capability layer",
+      "status": "approved",
+      "reason": "Dependency of the capability layer, or of hashing and random numbers.",
+      "owner": "capability layer"
+    },
+    {
+      "package": "hmac",
+      "versions": {
+        "0.13.0": [
+          "agent_os/crypto/Cargo.lock",
+          "agent_os/crypto_jni/Cargo.lock",
+          "agent_os/node/Cargo.lock",
+          "agent_os/portable/Cargo.lock",
+          "agent_os/sync/Cargo.lock",
+          "agent_os/weave_import/Cargo.lock"
+        ]
+      },
+      "algorithm": "hmac",
+      "role": "capability layer",
+      "status": "approved",
+      "reason": "Dependency of the capability layer, or of hashing and random numbers.",
+      "owner": "capability layer"
+    },
+    {
+      "package": "keccak",
+      "versions": {
+        "0.1.6": [
+          "native/zk_alignment/Cargo.lock"
+        ],
+        "0.2.2": [
+          "agent_os/node/Cargo.lock",
+          "agent_os/portable/Cargo.lock"
+        ],
+        "0.2.4": [
+          "agent_os/crypto/Cargo.lock",
+          "agent_os/crypto_jni/Cargo.lock",
+          "agent_os/sync/Cargo.lock"
+        ]
+      },
+      "algorithm": "keccak",
+      "role": "capability layer",
+      "status": "approved",
+      "reason": "Dependency of the capability layer, or of hashing and random numbers.",
+      "owner": "capability layer"
+    },
+    {
+      "package": "ml-dsa",
+      "versions": {
+        "0.1.3": [
+          "agent_os/crypto/Cargo.lock"
+        ]
+      },
+      "algorithm": "ml-dsa",
+      "role": "second implementation",
+      "status": "external",
+      "reason": "Development dependency: checks our signatures against another library.",
+      "owner": "capability layer"
+    },
+    {
+      "package": "module-lattice",
+      "versions": {
+        "0.2.7": [
+          "agent_os/crypto/Cargo.lock"
+        ]
+      },
+      "algorithm": "module-lattice",
+      "role": "second implementation",
+      "status": "external",
+      "reason": "Development dependency: checks our signatures against another library.",
+      "owner": "capability layer"
+    },
+    {
+      "package": "p256",
+      "versions": {
+        "0.14.0": [
+          "agent_os/node/Cargo.lock",
+          "agent_os/weave_import/Cargo.lock"
+        ]
+      },
+      "algorithm": "p256",
+      "role": "weave-record/1 verification",
+      "status": "external",
+      "reason": "Brought in by the pinned Hyphaweave verifier, whose format defines its own signatures.",
+      "owner": "weave import"
+    },
+    {
+      "package": "p384",
+      "versions": {
+        "0.14.0": [
+          "agent_os/node/Cargo.lock",
+          "agent_os/weave_import/Cargo.lock"
+        ]
+      },
+      "algorithm": "p384",
+      "role": "weave-record/1 verification",
+      "status": "external",
+      "reason": "Brought in by the pinned Hyphaweave verifier, whose format defines its own signatures.",
+      "owner": "weave import"
+    },
+    {
+      "package": "pem-rfc7468",
+      "versions": {
+        "1.0.0": [
+          "agent_os/node/Cargo.lock",
+          "agent_os/weave_import/Cargo.lock"
+        ]
+      },
+      "algorithm": "pem-rfc7468",
+      "role": "weave-record/1 verification",
+      "status": "external",
+      "reason": "Brought in by the pinned Hyphaweave verifier, whose format defines its own signatures.",
+      "owner": "weave import"
+    },
+    {
+      "package": "pkcs1",
+      "versions": {
+        "0.8.0": [
+          "agent_os/node/Cargo.lock",
+          "agent_os/weave_import/Cargo.lock"
+        ]
+      },
+      "algorithm": "pkcs1",
+      "role": "weave-record/1 verification",
+      "status": "external",
+      "reason": "Brought in by the pinned Hyphaweave verifier, whose format defines its own signatures.",
+      "owner": "weave import"
+    },
+    {
+      "package": "pkcs8",
+      "versions": {
+        "0.11.0": [
+          "agent_os/crypto/Cargo.lock",
+          "agent_os/crypto_jni/Cargo.lock",
+          "agent_os/node/Cargo.lock",
+          "agent_os/portable/Cargo.lock",
+          "agent_os/sync/Cargo.lock",
+          "agent_os/weave_import/Cargo.lock"
+        ]
+      },
+      "algorithm": "pkcs8",
+      "role": "capability layer",
+      "status": "approved",
+      "reason": "Dependency of the capability layer, or of hashing and random numbers.",
+      "owner": "capability layer"
+    },
+    {
+      "package": "primeorder",
+      "versions": {
+        "0.14.0": [
+          "agent_os/node/Cargo.lock",
+          "agent_os/weave_import/Cargo.lock"
+        ]
+      },
+      "algorithm": "primeorder",
+      "role": "weave-record/1 verification",
+      "status": "external",
+      "reason": "Brought in by the pinned Hyphaweave verifier, whose format defines its own signatures.",
+      "owner": "weave import"
+    },
+    {
+      "package": "rand",
+      "versions": {
+        "0.10.3": [
+          "agent_os/core/Cargo.lock",
+          "agent_os/portable/Cargo.lock"
+        ],
+        "0.8.8": [
+          "native/zk_alignment/Cargo.lock"
+        ]
+      },
+      "algorithm": "rand",
+      "role": "capability layer",
+      "status": "approved",
+      "reason": "Dependency of the capability layer, or of hashing and random numbers.",
+      "owner": "capability layer"
+    },
+    {
+      "package": "rand_chacha",
+      "versions": {
+        "0.3.1": [
+          "native/zk_alignment/Cargo.lock"
+        ]
+      },
+      "algorithm": "rand_chacha",
+      "role": "proof system",
+      "status": "external",
+      "reason": "Only the edge proof, which is not post-quantum; research with synthetic data.",
+      "owner": "edge"
+    },
+    {
+      "package": "rand_core",
+      "versions": {
+        "0.10.1": [
+          "agent_os/core/Cargo.lock",
+          "agent_os/crypto/Cargo.lock",
+          "agent_os/crypto_jni/Cargo.lock",
+          "agent_os/node/Cargo.lock",
+          "agent_os/portable/Cargo.lock",
+          "agent_os/sync/Cargo.lock",
+          "agent_os/weave_import/Cargo.lock"
+        ],
+        "0.6.4": [
+          "native/zk_alignment/Cargo.lock"
+        ]
+      },
+      "algorithm": "rand_core",
+      "role": "capability layer",
+      "status": "approved",
+      "reason": "Dependency of the capability layer, or of hashing and random numbers.",
+      "owner": "capability layer"
+    },
+    {
+      "package": "rcgen",
+      "versions": {
+        "0.14.12": [
+          "agent_os/crypto/Cargo.lock",
+          "agent_os/node/Cargo.lock",
+          "agent_os/sync/Cargo.lock"
+        ]
+      },
+      "algorithm": "rcgen",
+      "role": "capability layer",
+      "status": "approved",
+      "reason": "Dependency of the capability layer, or of hashing and random numbers.",
+      "owner": "capability layer"
+    },
+    {
+      "package": "ring",
+      "versions": {
+        "0.17.14": [
+          "agent_os/crypto/Cargo.lock",
+          "agent_os/node/Cargo.lock",
+          "agent_os/sync/Cargo.lock"
+        ]
+      },
+      "algorithm": "ring",
+      "role": "unused option",
+      "status": "external",
+      "reason": "In the lock file as an optional part of rustls and rcgen; the ban list and a CI step keep it out of the build.",
+      "owner": "capability layer"
+    },
+    {
+      "package": "rsa",
+      "versions": {
+        "0.10.0": [
+          "agent_os/node/Cargo.lock",
+          "agent_os/weave_import/Cargo.lock"
+        ]
+      },
+      "algorithm": "rsa",
+      "role": "weave-record/1 verification",
+      "status": "external",
+      "reason": "Brought in by the pinned Hyphaweave verifier, whose format defines its own signatures.",
+      "owner": "weave import"
+    },
+    {
+      "package": "rustls",
+      "versions": {
+        "0.23.49": [
+          "agent_os/crypto/Cargo.lock",
+          "agent_os/node/Cargo.lock",
+          "agent_os/sync/Cargo.lock"
+        ]
+      },
+      "algorithm": "rustls",
+      "role": "capability layer",
+      "status": "approved",
+      "reason": "Dependency of the capability layer, or of hashing and random numbers.",
+      "owner": "capability layer"
+    },
+    {
+      "package": "rustls-pki-types",
+      "versions": {
+        "1.16.0": [
+          "agent_os/crypto/Cargo.lock",
+          "agent_os/node/Cargo.lock",
+          "agent_os/sync/Cargo.lock"
+        ]
+      },
+      "algorithm": "rustls-pki-types",
+      "role": "capability layer",
+      "status": "approved",
+      "reason": "Dependency of the capability layer, or of hashing and random numbers.",
+      "owner": "capability layer"
+    },
+    {
+      "package": "rustls-webpki",
+      "versions": {
+        "0.103.17": [
+          "agent_os/crypto/Cargo.lock",
+          "agent_os/node/Cargo.lock",
+          "agent_os/sync/Cargo.lock"
+        ]
+      },
+      "algorithm": "rustls-webpki",
+      "role": "capability layer",
+      "status": "approved",
+      "reason": "Dependency of the capability layer, or of hashing and random numbers.",
+      "owner": "capability layer"
+    },
+    {
+      "package": "sec1",
+      "versions": {
+        "0.8.1": [
+          "agent_os/node/Cargo.lock",
+          "agent_os/weave_import/Cargo.lock"
+        ]
+      },
+      "algorithm": "sec1",
+      "role": "weave-record/1 verification",
+      "status": "external",
+      "reason": "Brought in by the pinned Hyphaweave verifier, whose format defines its own signatures.",
+      "owner": "weave import"
+    },
+    {
+      "package": "sha2",
+      "versions": {
+        "0.10.9": [
+          "agent_os/core/Cargo.lock",
+          "agent_os/node/Cargo.lock",
+          "agent_os/portable/Cargo.lock",
+          "agent_os/weave_import/Cargo.lock",
+          "native/zk_alignment/Cargo.lock"
+        ],
+        "0.11.1": [
+          "agent_os/node/Cargo.lock",
+          "agent_os/portable/Cargo.lock",
+          "agent_os/weave_import/Cargo.lock"
+        ],
+        "0.11.3": [
+          "agent_os/crypto/Cargo.lock",
+          "agent_os/crypto_jni/Cargo.lock",
+          "agent_os/sync/Cargo.lock"
+        ]
+      },
+      "algorithm": "sha2",
+      "role": "capability layer",
+      "status": "approved",
+      "reason": "Dependency of the capability layer, or of hashing and random numbers.",
+      "owner": "capability layer"
+    },
+    {
+      "package": "signature",
+      "versions": {
+        "3.0.0": [
+          "agent_os/crypto/Cargo.lock",
+          "agent_os/crypto_jni/Cargo.lock",
+          "agent_os/node/Cargo.lock",
+          "agent_os/portable/Cargo.lock",
+          "agent_os/sync/Cargo.lock",
+          "agent_os/weave_import/Cargo.lock"
+        ]
+      },
+      "algorithm": "signature",
+      "role": "capability layer",
+      "status": "approved",
+      "reason": "Dependency of the capability layer, or of hashing and random numbers.",
+      "owner": "capability layer"
+    },
+    {
+      "package": "slh-dsa",
+      "versions": {
+        "0.2.0": [
+          "agent_os/crypto/Cargo.lock",
+          "agent_os/crypto_jni/Cargo.lock",
+          "agent_os/node/Cargo.lock",
+          "agent_os/portable/Cargo.lock",
+          "agent_os/sync/Cargo.lock"
+        ]
+      },
+      "algorithm": "slh-dsa",
+      "role": "capability layer",
+      "status": "approved",
+      "reason": "Dependency of the capability layer, or of hashing and random numbers.",
+      "owner": "capability layer"
+    },
+    {
+      "package": "spki",
+      "versions": {
+        "0.8.1": [
+          "agent_os/crypto/Cargo.lock",
+          "agent_os/crypto_jni/Cargo.lock",
+          "agent_os/node/Cargo.lock",
+          "agent_os/portable/Cargo.lock",
+          "agent_os/sync/Cargo.lock",
+          "agent_os/weave_import/Cargo.lock"
+        ]
+      },
+      "algorithm": "spki",
+      "role": "capability layer",
+      "status": "approved",
+      "reason": "Dependency of the capability layer, or of hashing and random numbers.",
+      "owner": "capability layer"
+    },
+    {
+      "package": "subtle",
+      "versions": {
+        "2.6.1": [
+          "agent_os/crypto/Cargo.lock",
+          "agent_os/node/Cargo.lock",
+          "agent_os/sync/Cargo.lock",
+          "agent_os/weave_import/Cargo.lock",
+          "native/zk_alignment/Cargo.lock"
+        ]
+      },
+      "algorithm": "subtle",
+      "role": "capability layer",
+      "status": "approved",
+      "reason": "Dependency of the capability layer, or of hashing and random numbers.",
+      "owner": "capability layer"
+    },
+    {
+      "package": "traceweave-crypto",
+      "versions": {
+        "0.1.0": [
+          "agent_os/crypto/Cargo.lock",
+          "agent_os/crypto_jni/Cargo.lock",
+          "agent_os/node/Cargo.lock",
+          "agent_os/portable/Cargo.lock",
+          "agent_os/sync/Cargo.lock"
+        ]
+      },
+      "algorithm": "traceweave-crypto",
+      "role": "our capability layer",
+      "status": "approved",
+      "reason": "This repository.",
+      "owner": "capability layer"
+    },
+    {
+      "package": "traceweave-crypto-jni",
+      "versions": {
+        "0.1.0": [
+          "agent_os/crypto_jni/Cargo.lock",
+          "agent_os/sync/Cargo.lock"
+        ]
+      },
+      "algorithm": "traceweave-crypto-jni",
+      "role": "our capability layer",
+      "status": "approved",
+      "reason": "This repository.",
+      "owner": "capability layer"
+    },
+    {
+      "package": "x509-parser",
+      "versions": {
+        "0.18.1": [
+          "agent_os/crypto/Cargo.lock",
+          "agent_os/node/Cargo.lock",
+          "agent_os/sync/Cargo.lock"
+        ]
+      },
+      "algorithm": "x509-parser",
+      "role": "capability layer",
+      "status": "approved",
+      "reason": "Dependency of the capability layer, or of hashing and random numbers.",
+      "owner": "capability layer"
+    },
+    {
+      "package": "zeroize",
+      "versions": {
+        "1.9.0": [
+          "native/zk_alignment/Cargo.lock"
+        ],
+        "1.9.1": [
+          "agent_os/node/Cargo.lock",
+          "agent_os/portable/Cargo.lock",
+          "agent_os/weave_import/Cargo.lock"
+        ],
+        "1.9.2": [
+          "agent_os/crypto/Cargo.lock",
+          "agent_os/crypto_jni/Cargo.lock",
+          "agent_os/sync/Cargo.lock"
+        ]
+      },
+      "algorithm": "zeroize",
+      "role": "capability layer",
+      "status": "approved",
+      "reason": "Dependency of the capability layer, or of hashing and random numbers.",
+      "owner": "capability layer"
+    }
+  ]
+}

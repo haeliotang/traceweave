@@ -10,6 +10,8 @@ import sys
 import tempfile
 import unittest
 
+from scripts.owner_approval_fixture import JAVA_SOURCE
+
 
 class TestProofVerifierProcess(unittest.TestCase):
     def test_cancelled_verifier_is_reaped_and_interrupt_preserved(self):
@@ -31,7 +33,7 @@ public class Context {
 }''')
             (base / 'ApplicationInfo.java').write_text('package android.content.pm; public class ApplicationInfo { public String nativeLibraryDir; }')
             (base / 'JSONObject.java').write_text('package org.json; public class JSONObject { public JSONObject put(String key, Object value) { return this; } }')
-            executable = base / 'libtraceform_zk_verify.so'
+            executable = base / 'libtraceweave_zk_verify.so'
             executable.write_text(f'#!{sys.executable}\nimport os,sys,time\nfrom pathlib import Path\nPath(sys.argv[1], "verifier.pid").write_text(str(os.getpid()))\ntime.sleep(30)\n')
             executable.chmod(0o755)
             harness = base / 'ProofProcessTest.java'
@@ -60,10 +62,10 @@ public final class ProofProcessTest {
         } finally { Thread.interrupted(); cancel.join(); }
     }
 }''')
-            sources = ['ProofVerifier', 'PrivateAlignmentOutput', 'PrivateParticipant', 'OwnerAuthentication', 'ApprovedPrivateAlignment', 'AlignmentQueryLease']
+            sources = ['ProofVerifier', 'PrivateAlignmentOutput', 'PrivateParticipant', 'OwnerAuthentication', 'ApprovedPrivateAlignment', 'AlignmentQueryLease', 'ComputationSessions']
             subprocess.run(['javac', '--release', '8', '-d', directory,
                 *(str(root / f'android/src/com/inceptless/traceweave/edge/{name}.java') for name in sources),
-                *(str(base / name) for name in ['Context.java', 'ApplicationInfo.java', 'JSONObject.java']), str(harness)],
+                str(JAVA_SOURCE), *(str(base / name) for name in ['Context.java', 'ApplicationInfo.java', 'JSONObject.java']), str(harness)],
                 check=True, capture_output=True)
             pid = None
             try:

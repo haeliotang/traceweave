@@ -564,7 +564,8 @@ impl AgentStore {
         Ok(is_newer)
     }
 
-    pub(crate) fn import_sync_payload(&self, payload: &crate::sync::SyncPayload) -> Result<crate::sync::MergeStats> {
+    /// Merge all of a payload or nothing. Tombstones first, then last writer wins.
+    pub fn import_sync_payload(&self, payload: &crate::sync::SyncPayload) -> Result<crate::sync::MergeStats> {
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction()?;
         let mut stats = crate::sync::MergeStats::default();

@@ -107,7 +107,7 @@ fn crash_between_begin_and_finish_needs_reconciliation_after_restore() {
 
     // Simulated process restart: only canonical bytes survive.
     let bytes = state.canonical_bytes().unwrap();
-    let mut restored = SubstrateState::from_canonical_bytes(&bytes).unwrap();
+    let mut restored = SubstrateState::from_bytes(&bytes).unwrap();
     let mut checkpoint = restored.tasks.remove("task-1").unwrap();
 
     assert_eq!(
@@ -119,6 +119,45 @@ fn crash_between_begin_and_finish_needs_reconciliation_after_restore() {
         checkpoint.begin_effect("op-1", "calendar", "write", 22),
         Err(CheckpointError::AlreadyPerformed("op-1".into()))
     );
+}
+
+#[test]
+fn knowledge_about_effects_is_never_lost_in_a_merge() {
+    let (fresh, _) = task_with_effect();
+    let after = |outcome: Option<EffectOutcome>| {
+        let mut task = fresh.clone();
+        task.begin_effect("op-1", "calendar", "write", 10).unwrap();
+        if let Some(outcome) = outcome {
+            task.finish_effect("op-1", outcome, 11).unwrap();
+        }
+        task
+    };
+    let merged = |ours: &TaskCheckpoint, theirs: &TaskCheckpoint| {
+        let mut ours = ours.clone();
+        let changed = ours.absorb_effects(theirs);
+        (changed, ours.begin_effect("op-1", "calendar", "write", 20))
+    };
+    let (done, failed) = (after(Some(EffectOutcome::Succeeded)), after(Some(EffectOutcome::Failed)));
+    let already = Err(CheckpointError::AlreadyPerformed("op-1".into()));
+    let doubt = Err(CheckpointError::NeedsReconciliation("op-1".into()));
+    for other in [&fresh, &failed, &after(None), &after(Some(EffectOutcome::Unknown))] {
+        assert_eq!(merged(other, &done), (true, already.clone()));
+        assert_eq!(merged(&done, other), (false, already.clone()));
+    }
+    for doubtful in [after(None), after(Some(EffectOutcome::Unknown))] {
+        assert_eq!(merged(&fresh, &doubtful), (true, doubt.clone()));
+        // The outcome of this attempt is known here, so an old copy does not raise the question again.
+        assert_eq!(merged(&failed, &doubtful), (false, Ok(())));
+        // Another attempt is another question.
+        let mut later = doubtful.clone();
+        later.effects.get_mut("op-1").unwrap().last_attempt_at = 15;
+        assert_eq!(merged(&failed, &later), (true, doubt.clone()));
+        // Also if we have tried more often since: that attempt may have been made elsewhere.
+        let mut retried = failed.clone();
+        retried.begin_effect("op-1", "calendar", "write", 18).unwrap();
+        retried.finish_effect("op-1", EffectOutcome::Failed, 19).unwrap();
+        assert_eq!(merged(&retried, &later), (true, doubt.clone()));
+    }
 }
 
 #[test]
@@ -196,14 +235,14 @@ fn canonical_envelope_round_trips_and_rejects_non_canonical_bytes() {
     state.add_grant(grant("agent-a", "task-1", "calendar", "write", 20, false));
     state.merge_memory("mem-1", &[version("a", 1, Some("hello"))]).unwrap();
     let bytes = state.canonical_bytes().unwrap();
-    let restored = SubstrateState::from_canonical_bytes(&bytes).unwrap();
+    let restored = SubstrateState::from_bytes(&bytes).unwrap();
     assert_eq!(restored.canonical_bytes().unwrap(), bytes);
 
     let mut json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     let grants = json.get_mut("grants").unwrap().as_array_mut().unwrap();
     grants.reverse();
     let reordered = serde_json::to_vec(&json).unwrap();
-    assert!(SubstrateState::from_canonical_bytes(&reordered).is_err());
+    assert!(SubstrateState::from_bytes(&reordered).is_err());
 }
 
 #[test]
@@ -212,7 +251,7 @@ fn unknown_format_version_is_rejected() {
     let mut json: serde_json::Value = serde_json::from_slice(&state.canonical_bytes().unwrap()).unwrap();
     json["version"] = serde_json::json!(STATE_FORMAT_VERSION + 1);
     let bytes = serde_json::to_vec(&json).unwrap();
-    assert!(SubstrateState::from_canonical_bytes(&bytes).is_err());
+    assert!(SubstrateState::from_bytes(&bytes).is_err());
 }
 
 #[test]

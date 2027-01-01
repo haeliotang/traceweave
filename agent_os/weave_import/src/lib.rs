@@ -45,6 +45,17 @@ pub const HYPHAWEAVE_REV: &str = "7353a1fa3a38a01b28ea92abecd0821ce3043679";
 /// Where the pinned commit comes from.
 pub const HYPHAWEAVE_REPOSITORY: &str = "https://github.com/haeliotang/hyphaweave";
 
+/// The one record format that the embedded verifier reads.
+pub const RECORD_FORMAT: &str = "weave-record/1";
+
+/// Its status. The Hyphaweave project retired it on 2027-01-01 without a repair.
+pub const RECORD_FORMAT_STATUS: &str = "retired";
+
+/// What a reader of any result has to know. A host shows it next to imported containers.
+pub const RECORD_FORMAT_WARNING: &str = "weave-record/1 is retired: a forged container can be reported as valid, \
+in one case without any stolen key (Hyphaweave S-01, S-19, S-20). Do not rely on `valid` or on the actor type; \
+compare the key id of the actor with one that you know";
+
 /// Device-side cap on one received container: the zip bytes, or the summed bytes of the files
 /// of a directory container. H1 needs a zip in memory, and §13 allows containers up to 1 GiB;
 /// a phone-class device takes far less. 64 MiB is the order of a `.taos` archive; a Koinoweave

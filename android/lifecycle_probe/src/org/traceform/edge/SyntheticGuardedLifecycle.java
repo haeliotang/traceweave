@@ -6,13 +6,12 @@ package com.inceptless.traceweave.edge;
 import android.content.Context;
 import java.io.File;
 import java.nio.file.Files;
-import java.security.PublicKey;
 import org.json.JSONObject;
 
 /** Host signals withdrawal only after observing authenticated MPC and CPU work. */
 final class SyntheticGuardedLifecycle {
     static JSONObject verify(Context context, String[] command, File circuit, File root,
-                             PublicKey[] owners, String bits, String mode) throws Exception {
+                             byte[][] owners, String bits, String mode) throws Exception {
         if (!mode.equals("cancel") && !mode.equals("withdraw") && !mode.equals("pressure")) throw new IllegalArgumentException("unknown lifecycle case");
         String pin = "ba00463c74f7899a069305ab7edf8041234dea76ae6fb5a430182191c924dca2";
         File signal = new File(root, "withdraw.signal");
@@ -41,7 +40,7 @@ final class SyntheticGuardedLifecycle {
                                 if (!process.getName().matches("[0-9]+")
                                     || android.system.Os.stat(process.getAbsolutePath()).st_uid != android.os.Process.myUid()) continue;
                                 String args = new String(Files.readAllBytes(new File(process, "cmdline").toPath()), "UTF-8");
-                                if (args.contains("libtraceform_private_participant.so") && args.contains("private-circuit-"))
+                                if (args.contains("libtraceweave_private_participant.so") && args.contains("private-circuit-"))
                                     child[0] = Integer.parseInt(process.getName());
                             } catch (java.io.IOException | android.system.ErrnoException unavailable) { }
                             if (child[0] == 0) throw new IllegalStateException("running child not observed");
@@ -49,7 +48,7 @@ final class SyntheticGuardedLifecycle {
                             if (mode.equals("cancel")) Thread.currentThread().interrupt();
                             if (mode.equals("pressure") && pressure[0] == null) try {
                                 pressure[0] = new ProcessBuilder(new File(context.getApplicationInfo().nativeLibraryDir,
-                                    "libtraceform_memory_pressure.so").getAbsolutePath(), "running").start();
+                                    "libtraceweave_memory_pressure.so").getAbsolutePath(), "running").start();
                                 pressureOutput[0] = new java.io.BufferedReader(new java.io.InputStreamReader(pressure[0].getInputStream()));
                                 pressureInput[0] = new java.io.OutputStreamWriter(pressure[0].getOutputStream());
                             } catch (java.io.IOException error) { throw new IllegalStateException("pressure launch failed", error); }

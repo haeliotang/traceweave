@@ -1,5 +1,8 @@
 # 威胁模型与审计准备（E3）
 
+> **密码学部分已被取代（2026-12-27）。** 本文关于同步种子、Noise、PBKDF2 与签名的内容是历史记录。现行设计见
+> [security/CRYPTO-ARCHITECTURE.md](../security/CRYPTO-ARCHITECTURE.md) 全文；现行威胁模型见 [security/THREAT-MODEL.md](../security/THREAT-MODEL.md)。对旧设计的评审、测试与签署不适用于新设计。
+
 状态：**草案完成，等待外部审计方**。本文件用于界定资产、对手、信任边界与首轮审计范围；它不是审计报告，也不构成安全保证。
 
 ## 1. 系统概览与信任边界

@@ -7,7 +7,6 @@ import android.app.Activity;
 import android.os.Bundle;
 import java.io.File;
 import java.nio.file.Files;
-import java.security.PublicKey;
 import org.json.JSONObject;
 
 /** Approved computation waits for a peer, then the finished activity becomes cached. */
@@ -31,12 +30,10 @@ public final class SyntheticLmkActivity extends Activity {
                 StringBuilder session = new StringBuilder();
                 for(int index=0;index<32;index++) session.append(String.format("%02x",bindings[index==31 ? 32 : index]&255));
                 String pin = new String(OwnerAuthentication.readBounded(new File(root,"2.pin"),64),"US-ASCII");
-                String[] command = {new File(getApplicationInfo().nativeLibraryDir,"libtraceform_private_participant.so").getAbsolutePath(),
+                String[] command = {new File(getApplicationInfo().nativeLibraryDir,"libtraceweave_private_participant.so").getAbsolutePath(),
                     "1","24885",new File(root,"circuit.txt").getAbsolutePath(),new File(root,"1.pem").getAbsolutePath(),
                     new File(root,"1.key").getAbsolutePath(),new File(root,"2.pem").getAbsolutePath(),pin,session.toString()};
-                PublicKey[] owners = new PublicKey[2];
-                for(int owner=0;owner<2;owner++) owners[owner]=java.security.KeyFactory.getInstance("EC").generatePublic(
-                    new java.security.spec.X509EncodedKeySpec(OwnerAuthentication.readBounded(new File(root,"owner"+owner+".der"),256)));
+                byte[][] owners = OwnerAuthentication.readOwners(root,"owner");
                 String bits = new String(OwnerAuthentication.readBounded(new File(root,"own.bits"),6224),"US-ASCII");
                 UniformPrivateAlignment.computeApproved(this,command,new File(root,"circuit.txt"),root,owners,bits);
                 result.put("unexpected_completed",true);
@@ -56,7 +53,7 @@ public final class SyntheticLmkActivity extends Activity {
             if(processes!=null) for(File process:processes) try {
                 if(!process.getName().matches("[0-9]+") || android.system.Os.stat(process.getAbsolutePath()).st_uid!=android.os.Process.myUid()) continue;
                 String command=new String(Files.readAllBytes(new File(process,"cmdline").toPath()),"UTF-8");
-                if(command.contains("libtraceform_private_participant.so") && command.contains("private-circuit-approved-")) child=Integer.parseInt(process.getName());
+                if(command.contains("libtraceweave_private_participant.so") && command.contains("private-circuit-approved-")) child=Integer.parseInt(process.getName());
             } catch(java.io.IOException | android.system.ErrnoException unavailable) { }
             if(child!=0) {
                 JSONObject report=new JSONObject().put("nonce",nonce).put("pid",android.os.Process.myPid())

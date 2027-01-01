@@ -8,7 +8,6 @@ import android.app.job.JobParameters;
 import android.os.Handler;
 import android.os.Looper;
 import java.io.File;
-import java.security.PublicKey;
 import org.json.JSONObject;
 
 /** Synthetic signed proof, optionally bound to MPC with a separate Mac peer. */
@@ -25,9 +24,7 @@ public final class SyntheticProofJob extends JobService {
                 JSONObject fixture = new JSONObject(new String(OwnerAuthentication.readBounded(new File(root, "fixture.json"), 256), "UTF-8"));
                 String label = fixture.getString("case");
                 String pin = fixture.getString("trusted_key_hash");
-                PublicKey[] owners = new PublicKey[2];
-                for (int owner = 0; owner < 2; owner++) owners[owner] = java.security.KeyFactory.getInstance("EC").generatePublic(
-                    new java.security.spec.X509EncodedKeySpec(OwnerAuthentication.readBounded(new File(root, "owner" + owner + ".der"), 256)));
+                byte[][] owners = OwnerAuthentication.readOwners(root, "owner");
                 report.put("case", label);
                 if ("lifecycle".equals(label)) report.put("lifecycle", SyntheticPrivateLifecycle.verify(this, root));
                 else try {
@@ -49,7 +46,7 @@ public final class SyntheticProofJob extends JobService {
                         String peerPin = new String(OwnerAuthentication.readBounded(new File(root, "2.pin"), 64), "US-ASCII");
                         String circuitPin = new String(OwnerAuthentication.readBounded(new File(root, "circuit.pin"), 64), "US-ASCII");
                         String bits = new String(OwnerAuthentication.readBounded(new File(root, "own.bits"), 638), "US-ASCII");
-                        String[] command = {new File(getApplicationInfo().nativeLibraryDir, "libtraceform_private_participant.so").getAbsolutePath(),
+                        String[] command = {new File(getApplicationInfo().nativeLibraryDir, "libtraceweave_private_participant.so").getAbsolutePath(),
                             "1", "24885", circuit.getAbsolutePath(), new File(root, "1.pem").getAbsolutePath(),
                             new File(root, "1.key").getAbsolutePath(), new File(root, "2.pem").getAbsolutePath(), peerPin, session.toString()};
                         result = ProofVerifier.computeAndVerify(this, root, pin, owners, command, circuit, circuitPin, bits);

@@ -12,6 +12,17 @@ import java.util.concurrent.TimeUnit;
 import org.json.JSONObject;
 
 final class PrivateParticipantFixture {
+    // The peer is another device, so it has its own ledger and lease.
+    private static String runPeer(Context context, File root, String[] command, File circuit, String digest,
+                                  File publicPackage, String keyPin, byte[][] owners, String bits) throws Exception {
+        File files = new File(root, "peer_files");
+        java.nio.file.Files.createDirectories(files.toPath());
+        try (AlignmentQueryLease lease = AlignmentQueryLease.acquire(files)) {
+            return ApprovedPrivateAlignment.run(command, circuit, context.getCacheDir(), digest, publicPackage,
+                keyPin, owners, bits, files, lease);
+        }
+    }
+
     static JSONObject verify(Context context, Runnable started, boolean approved) throws Exception {
         File root = new File(context.getFilesDir(), approved ? "approved_private_fixture" : "private_participant_fixture");
         File circuit = new File(root, "circuit.txt");
@@ -23,9 +34,7 @@ final class PrivateParticipantFixture {
         for (int value = 0; value < 32; value++) sessionBytes.append(String.format("%02x", inputs[value < 31 ? 32 + value : 64] & 255));
         String session = sessionBytes.toString();
         String keyPin = approved ? new String(OwnerAuthentication.readBounded(new File(root, "key.pin"), 64), "US-ASCII") : null;
-        java.security.PublicKey[] owners = new java.security.PublicKey[2];
-        if (approved) for (int owner = 0; owner < 2; owner++) owners[owner] = java.security.KeyFactory.getInstance("EC").generatePublic(
-            new java.security.spec.X509EncodedKeySpec(OwnerAuthentication.readBounded(new File(root, "owner" + owner + ".der"), 256)));
+        byte[][] owners = approved ? OwnerAuthentication.readOwners(root, "owner") : null;
         String executable = new File(context.getApplicationInfo().nativeLibraryDir,
             "libtraceweave_private_participant.so").getAbsolutePath();
         ExecutorService workers = Executors.newFixedThreadPool(2);
@@ -45,7 +54,7 @@ final class PrivateParticipantFixture {
                 ? ProofVerifier.computeAndVerify(context, publicPackage, keyPin, owners, commands[0], circuit, trustedDigest, bits[0]).toString()
                 : PrivateParticipant.runPinnedCircuit(commands[0], circuit, context.getCacheDir(), trustedDigest, bits[0], inputs));
             second = workers.submit(() -> approved
-                ? ApprovedPrivateAlignment.run(commands[1], circuit, context.getCacheDir(), trustedDigest, publicPackage, keyPin, owners, bits[1], new File(context.getFilesDir(), "zk_sessions.bin"))
+                ? runPeer(context, root, commands[1], circuit, trustedDigest, publicPackage, keyPin, owners, bits[1])
                 : PrivateParticipant.runPinnedCircuit(commands[1], circuit, context.getCacheDir(), trustedDigest, bits[1], inputs));
             if (started != null) started.run();
             String a = first.get(150, TimeUnit.SECONDS), b = second.get(125, TimeUnit.SECONDS);

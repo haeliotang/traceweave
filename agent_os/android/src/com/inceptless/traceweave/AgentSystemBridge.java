@@ -39,7 +39,7 @@ public final class AgentSystemBridge {
             unavailable.put("message", "Standalone agentosd transport is disabled in the Android Binder-only MVP");
             return unavailable;
         } catch (Exception e) {
-            Log.e(TAG, "Unable to build disabled-daemon response", e);
+            Log.e(TAG, "Unable to build disabled-daemon response");
             return unavailable;
         }
     }
@@ -59,7 +59,7 @@ public final class AgentSystemBridge {
             payload.put("goal", goal);
             return sendDaemonRequest("eval_task", payload);
         } catch (Exception e) {
-            Log.e(TAG, "evaluateTask error", e);
+            Log.e(TAG, "evaluateTask error");
             return new JSONObject();
         }
     }
@@ -70,7 +70,7 @@ public final class AgentSystemBridge {
             payload.put("memories", memories);
             return sendDaemonRequest("memory_sync", payload);
         } catch (Exception e) {
-            Log.e(TAG, "syncMemories error", e);
+            Log.e(TAG, "syncMemories error");
             return new JSONObject();
         }
     }

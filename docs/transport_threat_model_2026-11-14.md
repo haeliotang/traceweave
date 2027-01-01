@@ -1,5 +1,11 @@
 # Transport threat model (G3)
 
+> **Cryptography replaced (2026-12-27).** What this document says about channels, keys and planned
+> controls is history. The current design is in
+> [security/CRYPTO-ARCHITECTURE.md](../security/CRYPTO-ARCHITECTURE.md), section 4; the current
+> threat model is [security/THREAT-MODEL.md](../security/THREAT-MODEL.md). Reviews, tests and
+> sign-offs of the old design do not carry over to the new one.
+
 Status: design only. HTTP is still loopback research code with bearer tokens; nothing here is
 implemented, and the 0.1.5 release is unaffected.
 

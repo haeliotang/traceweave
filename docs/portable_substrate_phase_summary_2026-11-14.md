@@ -1,5 +1,10 @@
 # Portable Substrate: phase summary (2026-11-14)
 
+> **Cryptography replaced (2026-12-27).** What this document says about `TWPH3`, TRPT/1 and signed
+> handoffs is history. The current design is in
+> [security/CRYPTO-ARCHITECTURE.md](../security/CRYPTO-ARCHITECTURE.md), sections 3 to 5. Reviews,
+> tests and sign-offs of the old design do not carry over to the new one.
+
 > Phase record as of 2026-11-15. Later changes are in the
 > [status matrix](portable_substrate_status_2026-11-14.md).
 

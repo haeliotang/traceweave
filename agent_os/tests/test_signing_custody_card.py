@@ -30,6 +30,18 @@ class CustodyCardTests(unittest.TestCase):
             self.assertIn("9effee32f57b35c256529e97cd8db435813e84025d48601c00770b6adf95a6db", text)
             self.assertIn("e4bd7ecd43aba24b7759519e054b89d937417c1dbc08def02b7e9fd11584cf0c", text)
 
+    def test_card_names_the_container_and_the_option_an_old_one_needs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            old = card.card_text(self._archive(directory), "account-123", None, "2026-11-04")
+            self.assertIn("`TFEDGE01`", old)
+            self.assertIn("  --legacy-container \\\n", old)
+            new = card.card_text(self._archive(directory, b"TFEDGE02" + bytes(64)), "account-123", None, "2026-11-04",
+                                 "org.example.new-key")
+            self.assertIn("`TFEDGE02`", new)
+            self.assertNotIn("--legacy-container", new)
+            with self.assertRaises(ValueError):
+                card.card_text(self._archive(directory, b"unknown!" + bytes(64)), "account-123", None, "2026-11-04")
+
     def test_passphrase_placeholder_when_location_is_missing(self):
         with tempfile.TemporaryDirectory() as directory:
             archive = self._archive(directory)

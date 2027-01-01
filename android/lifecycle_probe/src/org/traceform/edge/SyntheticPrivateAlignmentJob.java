@@ -39,7 +39,7 @@ public final class SyntheticPrivateAlignmentJob extends JobService {
                 StringBuilder session = new StringBuilder();
                 for (int value = 0; value < 32; value++) session.append(String.format("%02x", inputs[value < 31 ? 32 + value : 64] & 255));
                 File circuit = new File(root, "circuit.txt");
-                String[] command = {new File(getApplicationInfo().nativeLibraryDir, "libtraceform_private_participant.so").getAbsolutePath(),
+                String[] command = {new File(getApplicationInfo().nativeLibraryDir, "libtraceweave_private_participant.so").getAbsolutePath(),
                     "1", "24885", circuit.getAbsolutePath(), new File(root, "1.pem").getAbsolutePath(),
                     new File(root, "1.key").getAbsolutePath(), new File(root, "2.pem").getAbsolutePath(), pin, session.toString()};
                 android.app.ActivityManager.MemoryInfo memory = new android.app.ActivityManager.MemoryInfo();
@@ -48,9 +48,7 @@ public final class SyntheticPrivateAlignmentJob extends JobService {
                 try {
                     String output;
                     if (approvedComputation) {
-                        java.security.PublicKey[] owners = new java.security.PublicKey[2];
-                        for (int owner = 0; owner < 2; owner++) owners[owner] = java.security.KeyFactory.getInstance("EC").generatePublic(
-                            new java.security.spec.X509EncodedKeySpec(OwnerAuthentication.readBounded(new File(root, "owner" + owner + ".der"), 256)));
+                        byte[][] owners = OwnerAuthentication.readOwners(root, "owner");
                         String lifecycle = fixture.optString("lifecycle", "");
                         if (!lifecycle.isEmpty()) {
                             report.put("lifecycle", SyntheticGuardedLifecycle.verify(this, command, circuit, root, owners, bits, lifecycle));

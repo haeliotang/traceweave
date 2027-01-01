@@ -4,6 +4,7 @@
 package com.inceptless.traceweave;
 
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -12,9 +13,16 @@ import java.util.TreeMap;
 
 /** Wire format for the sync exchange; keeps memory payloads out of logs. */
 final class SyncRecords {
+    /** One session carries one request and one answer, so everything has to fit into one of them. */
+    static final int MAX_RECORDS = 500;
+    /** The frame limit of the native session. */
+    static final int MAX_BYTES = 1 << 20;
+
     private SyncRecords() {}
 
+    /** Refuses what the other side could not accept, so call it before connecting. */
     static byte[] encode(List<AgentStore.SyncRecord> records) throws Exception {
+        if (records.size() > MAX_RECORDS) throw new SyncRefused(SyncRefused.TOO_LARGE);
         JSONArray array = new JSONArray();
         for (AgentStore.SyncRecord record : records) {
             JSONObject clock = new JSONObject();
@@ -26,13 +34,24 @@ final class SyncRecords {
             if (record.contentHash != null) value.put("hash", record.contentHash);
             array.put(value);
         }
-        return new JSONObject().put("records", array).toString().getBytes(StandardCharsets.UTF_8);
+        byte[] payload = new JSONObject().put("records", array).toString().getBytes(StandardCharsets.UTF_8);
+        if (payload.length > MAX_BYTES) throw new SyncRefused(SyncRefused.TOO_LARGE);
+        return payload;
     }
 
-    static List<AgentStore.SyncRecord> decode(byte[] payload) throws Exception {
+    static List<AgentStore.SyncRecord> decode(byte[] payload) {
+        try {
+            return parse(payload);
+        } catch (JSONException error) {
+            // The message could quote a memory.
+            throw new SyncRefused(SyncRefused.INVALID);
+        }
+    }
+
+    private static List<AgentStore.SyncRecord> parse(byte[] payload) throws JSONException {
         JSONObject root = new JSONObject(new String(payload, StandardCharsets.UTF_8));
         JSONArray array = root.getJSONArray("records");
-        if (array.length() > 500) throw new IllegalArgumentException("Too many records in one exchange");
+        if (array.length() > MAX_RECORDS) throw new SyncRefused(SyncRefused.TOO_LARGE);
         ArrayList<AgentStore.SyncRecord> records = new ArrayList<>();
         for (int index = 0; index < array.length(); index++) {
             JSONObject value = array.getJSONObject(index);
@@ -53,16 +72,18 @@ final class SyncRecords {
     }
 
     /** Answer one exchange: merge the peer's records, then return ours. */
-    static byte[] handle(AgentStore store, byte[] request) {
+    static byte[] handle(AgentStore store, AgentStore.Pairing peer, byte[] request) {
         try {
-            store.mergeSyncRecords(decode(request));
-            return encode(store.exportSyncRecords());
+            return store.answerSync(peer, decode(request));
+        } catch (SyncRefused | AuditAnchorSession.BrokenException error) {
+            throw error;
         } catch (Exception error) {
-            throw new IllegalStateException("sync exchange failed: " + error.getMessage(), error);
+            // The message could quote a memory; the audit event says that the session failed.
+            throw new IllegalStateException("The sync request was not answered");
         }
     }
 
-    static int merge(AgentStore store, byte[] response) throws Exception {
-        return store.mergeSyncRecords(decode(response));
+    static int merge(AgentStore store, AgentStore.Pairing peer, byte[] response) throws Exception {
+        return store.applySync(peer, decode(response));
     }
 }

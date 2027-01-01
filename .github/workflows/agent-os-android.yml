@@ -11,12 +11,99 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # New advisories appear without a push. Only the advisories job runs then.
+  schedule:
+    - cron: "17 4 * * *"
 
 permissions:
   contents: read
 
 jobs:
+  advisories:
+    # Runs on every event, including the daily schedule.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain and cargo-deny
+        run: |
+          rustup toolchain install 1.94.0 --profile minimal
+          rustup run 1.94.0 cargo install cargo-deny --version 0.20.2 --locked
+      - name: Check every lock file against the RustSec advisory database
+        run: RUSTUP_TOOLCHAIN=1.94.0 scripts/ci/cargo_deny_all.sh advisories
+
+  policy:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Compare the cryptography in use with the inventory
+        run: python3 security/check_crypto.py
+      - name: Test the inventory check
+        run: python3 -m unittest agent_os/tests/test_check_crypto.py agent_os/tests/test_no_personal_data.py
+      - name: Scan files and history for secrets
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/gitleaks.tar.gz"
+          curl --fail --silent --show-error --location --proto '=https' --output "$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "$GITLEAKS_SHA256  $archive" | sha256sum --check
+          mkdir "$RUNNER_TEMP/gitleaks"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/gitleaks" gitleaks
+          "$RUNNER_TEMP/gitleaks/gitleaks" dir --redact --no-banner --config .gitleaks.toml .
+          "$RUNNER_TEMP/gitleaks/gitleaks" git --redact --no-banner --config .gitleaks.toml .
+
+  crypto:
+    if: github.event_name != 'schedule'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.94.0 --profile minimal
+      - name: Select the JDK
+        run: |
+          jdk="${JAVA_HOME_17_X64:-${JAVA_HOME_17_arm64:-}}"
+          test -x "$jdk/bin/javac"
+          echo "JAVA_HOME=$jdk" >> "$GITHUB_ENV"
+          echo "$jdk/bin" >> "$GITHUB_PATH"
+      - name: Test the capability layer
+        working-directory: agent_os/crypto
+        run: |
+          rustup run 1.94.0 cargo test --locked
+          rustup run 1.94.0 cargo test --locked --features tls,rng-fault-injection
+      - name: Malformed input, twenty times the usual number of cases
+        working-directory: agent_os/crypto
+        env:
+          TRACEWEAVE_FUZZ_ROUNDS: 20
+        run: rustup run 1.94.0 cargo test --locked --features tls --test malformed
+      - name: Load the Java entry points into a JVM
+        working-directory: agent_os/crypto_jni
+        run: rustup run 1.94.0 cargo test --locked
+      - name: Sign and verify a synthetic release with a throwaway key
+        run: |
+          (cd agent_os/crypto && rustup run 1.94.0 cargo build --locked --bin traceweave-release-sign)
+          TRACEWEAVE_REQUIRE_TOOLS=1 \
+          TRACEWEAVE_RELEASE_SIGN="$PWD/agent_os/crypto/target/debug/traceweave-release-sign" \
+            python3 -m unittest agent_os/tests/test_release_signature.py
+
   rust-core:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
@@ -34,8 +121,13 @@ jobs:
           rustup run 1.94.0 cargo test --locked --test causal_memory_merge --test persistent_store_policy
 
   sync-transport:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    if: github.event_name != 'schedule'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
     defaults:
       run:
         working-directory: agent_os/sync
@@ -45,16 +137,47 @@ jobs:
           persist-credentials: false
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.94.0 --profile minimal
-      - name: Test sync transport limits and binding
-        run: rustup run 1.94.0 cargo test --locked --lib
+      - name: Select the JDK
+        run: |
+          jdk="${JAVA_HOME_17_X64:-${JAVA_HOME_17_arm64:-}}"
+          test -x "$jdk/bin/javac"
+          echo "JAVA_HOME=$jdk" >> "$GITHUB_ENV"
+          echo "$jdk/bin" >> "$GITHUB_PATH"
+      - name: Test the channel, pairing and limits
+        run: rustup run 1.94.0 cargo test --locked
 
   android-host:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Select the JDK
+        run: |
+          test -x "$JAVA_HOME_17_X64/bin/javac"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+      - name: Install hash-locked Python packages
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --require-hashes --only-binary :all: -r scripts/ci/requirements-tests.txt
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - name: Install pinned Android NDK, platform and build-tools
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "ndk;26.3.11579264" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+          test -f "$ANDROID_HOME/ndk/26.3.11579264/source.properties"
+      - name: Install pinned Rust toolchain
+        run: |
+          rustup toolchain install 1.94.0 --profile minimal
+          rustup target add aarch64-linux-android --toolchain 1.94.0
+      - name: Build the sync library for Android
+        run: |
+          python3 agent_os/scripts/build_sync_library_android.py \
+            --ndk "$ANDROID_HOME/ndk/26.3.11579264" \
+            --output-dir agent_os/build/sync-runtime-ci
       - name: Rebuild pinned on-device model runtime
         shell: bash
         run: |
@@ -64,7 +187,7 @@ jobs:
           git -C "$RUNNER_TEMP/llama-source" checkout --detach FETCH_HEAD
           python3 agent_os/scripts/build_experimental_model_runtime.py \
             --llama-source "$RUNNER_TEMP/llama-source" \
-            --ndk "$ANDROID_NDK_HOME" \
+            --ndk "$ANDROID_HOME/ndk/26.3.11579264" \
             --output-dir agent_os/build/model-runtime-ci
       - name: Build and verify with disposable signing identity
         shell: bash
@@ -73,9 +196,11 @@ jobs:
           python3 agent_os/scripts/ci_android.py \
             --android-jar "$ANDROID_HOME/platforms/android-35/android.jar" \
             --build-tools "$ANDROID_HOME/build-tools/35.0.0" \
-            --model-runtime agent_os/build/model-runtime-ci/libtraceweave_local_model.so
+            --model-runtime agent_os/build/model-runtime-ci/libtraceweave_local_model.so \
+            --sync-runtime agent_os/build/sync-runtime-ci/libtraceweave_sync.so
 
   portable-linux-secret-service:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -101,37 +226,29 @@ jobs:
           '
 
   license:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Check REUSE licensing metadata
         # Ubuntu 24.04 marks the system Python as externally managed (PEP 668), so a
-        # pinned venv is used instead of pip install --user.
+        # venv is used. Every package in it is pinned by hash.
         run: |
           python3 -m venv "$RUNNER_TEMP/reuse-venv"
-          "$RUNNER_TEMP/reuse-venv/bin/pip" install "reuse[charset-normalizer]==6.3.0"
+          "$RUNNER_TEMP/reuse-venv/bin/pip" install --require-hashes -r scripts/ci/requirements-reuse.txt
           "$RUNNER_TEMP/reuse-venv/bin/reuse" lint
-      - name: Check dependency licences with cargo-deny
+      - name: Install pinned Rust toolchain and cargo-deny
         run: |
-          cargo install cargo-deny --version 0.20.2 --locked
-          for crate in agent_os/core agent_os/sync agent_os/portable agent_os/node agent_os/weave_import native/zk_alignment agent_os/tests/libp2p agent_os/tests/libp2p_live_binding agent_os/tests/libp2p_retry agent_os/tests/libp2p_wire; do
-            (cd "$crate" && cargo deny check licenses)
-          done
-      - name: Check dependencies against the RustSec advisory database
-        run: |
-          for crate in agent_os/core agent_os/sync agent_os/portable agent_os/node agent_os/weave_import native/zk_alignment agent_os/tests/libp2p agent_os/tests/libp2p_live_binding agent_os/tests/libp2p_retry agent_os/tests/libp2p_wire; do
-            (cd "$crate" && cargo deny --locked check advisories)
-          done
-      - name: Apache-licensed components keep a permissive dependency closure
-        run: |
-          for crate in agent_os/tests/libp2p agent_os/tests/libp2p_live_binding agent_os/tests/libp2p_retry agent_os/tests/libp2p_wire; do
-            (cd "$crate" && cargo deny --config "$GITHUB_WORKSPACE/deny-permissive.toml" check licenses)
-          done
+          rustup toolchain install 1.94.0 --profile minimal
+          rustup run 1.94.0 cargo install cargo-deny --version 0.20.2 --locked
+      - name: Check licences, sources, banned crates and advisories of every lock file
+        run: RUSTUP_TOOLCHAIN=1.94.0 scripts/ci/cargo_deny_all.sh
 
   weave-import:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -168,6 +285,7 @@ jobs:
         run: rustup run 1.94.0 cargo test --locked --features weave-fault-injection --test weave_faults
 
   zk-alignment:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
@@ -184,10 +302,68 @@ jobs:
         # witness; a full sixteen-node proof needs about 20 GB and must not run here.
         run: rustup run 1.94.0 cargo test --locked --release -- --test-threads=2
 
-  portable-core:
+  edge-approvals:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      TRACEWEAVE_OPENSSL_PREFIX: /tmp/traceweave-openssl
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.94.0 --profile minimal
+      - name: Select the JDK
+        run: |
+          jdk="${JAVA_HOME_17_X64:-${JAVA_HOME_17_arm64:-}}"
+          test -x "$jdk/bin/javac"
+          echo "JAVA_HOME=$jdk" >> "$GITHUB_ENV"
+          echo "$jdk/bin" >> "$GITHUB_PATH"
+      - name: Install the pinned Android platform
+        # The SDK test compiles against it, and may not be skipped.
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-35" > /dev/null
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+      - name: Build the pinned OpenSSL
+        # Ubuntu 24.04 has 3.0, which has neither the hybrid group nor ML-DSA. This is the commit
+        # in native/private_alignment_probe/dependencies.json.
+        run: |
+          set -euo pipefail
+          git init -q "$RUNNER_TEMP/openssl"
+          cd "$RUNNER_TEMP/openssl"
+          git fetch -q --depth=1 https://github.com/openssl/openssl.git f4dc4d58b48d346a8270183f89acf826d459b0ca
+          git checkout -q --detach FETCH_HEAD
+          ./Configure --prefix="$TRACEWEAVE_OPENSSL_PREFIX" --openssldir="$TRACEWEAVE_OPENSSL_PREFIX/ssl" --libdir=lib no-shared no-tests
+          make -s -j4 build_sw
+          make -s install_sw install_ssldirs
+      - name: Test owner approvals, sessions, private output and the participant channel
+        # A skipped test is a failure here: these checks must really run.
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/tests-venv"
+          "$RUNNER_TEMP/tests-venv/bin/pip" install --require-hashes --only-binary :all: -r scripts/ci/requirements-tests.txt
+          "$RUNNER_TEMP/tests-venv/bin/python" scripts/ci/run_required_tests.py \
+            tests/test_private_computation_approval.py tests/test_private_computation_fixture.py \
+            tests/test_approved_private_alignment.py tests/test_approved_unknown_computation.py \
+            tests/test_proof_owner_approval.py tests/test_proof_verifier_process.py \
+            tests/test_computation_session_reservation.py tests/test_private_circuit_resource_admission.py \
+            tests/test_private_interrupted_snapshot_recovery.py tests/test_private_unknown_objective_output.py \
+            tests/test_native_private_alignment_output.py tests/test_native_private_participant.py \
+            tests/test_private_sdk_usb_statement.py tests/test_alignment_query_lease.py \
+            tests/test_native_signing_identity.py tests/test_private_tls_channel.py tests/test_edge_fixture_gate.py \
+            tests/test_native_sdk_dependencies.py::TestNativeSdkDependencies::test_unknown_score_entry_is_usable_from_built_sdk
+
+  portable-core:
+    if: github.event_name != 'schedule'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
     # The parity test compiles agent_os/core as a dev-dependency, so allow the extra build time.
-    timeout-minutes: 20
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: agent_os/portable
@@ -211,3 +387,34 @@ jobs:
       - name: Run the recovery demo
         working-directory: .
         run: agent_os/scripts/portable_recovery_demo.sh "$RUNNER_TEMP/recovery-demo"
+
+  python-suites:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Select the JDK
+        run: |
+          test -x "$JAVA_HOME_17_X64/bin/javac"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+      - name: Install hash-locked Python packages
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --require-hashes --only-binary :all: -r scripts/ci/requirements-tests.txt
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - name: Install pinned Rust toolchain
+        # The approval tests of the root suite build the real signer and verifier.
+        run: rustup toolchain install 1.94.0 --profile minimal
+      - name: Archive container and signing recovery, none may be skipped
+        # The approval and Edge channel tests are in the edge-approvals job.
+        run: |
+          python3 scripts/ci/run_required_tests.py \
+            tests/test_edge_encrypted_archive.py \
+            tests/test_device_archive.py \
+            agent_os/tests/test_recover_signing_archive.py
+      - name: Root test suite
+        run: python3 -m pytest -q -rs

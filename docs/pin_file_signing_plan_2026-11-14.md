@@ -1,5 +1,10 @@
 # Pin file signing plan (G9)
 
+> **Cryptography replaced (2026-12-27).** What this document says about the signature and format
+> of pin files is history. The current design is in
+> [security/CRYPTO-ARCHITECTURE.md](../security/CRYPTO-ARCHITECTURE.md), section 5.6. Reviews,
+> tests and sign-offs of the old design do not carry over to the new one.
+
 Status: implemented for the identity-key case. `pin-sign` signs a pin file with the node identity
 key, and `sync-url` verifies signed envelopes before any network access when
 `--expected-pin-signer` is supplied; `--require-signed-pins true` refuses plain files. The identity

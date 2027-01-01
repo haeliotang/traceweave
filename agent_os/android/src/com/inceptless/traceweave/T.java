@@ -374,30 +374,15 @@ public final class T {
         add("localmodel.local_runtime_is_unavailable_on_this_d", " Local runtime is unavailable on this device or build.", " 此设备或构建上的端侧运行库不可用。");
         add("sync.sync", "Sync: ", "同步：");
         add("sync.runtime_unavailable_in_this_build", "runtime unavailable in this build", "此构建不包含同步运行库");
-        add("sync.this_device", " · this device ", " · 本机 ");
-        add("sync.this_device_2", "This device: ", "本机：");
-        add("sync.sync_id", "Sync ID: ", "同步 ID：");
-        add("sync.pair_by_fingerprint", "Pair by fingerprint", "用指纹配对");
-        add("sync.enter_the_other_device_s_fingerprint", "Enter the other device's fingerprint", "请输入对端设备的指纹");
-        add("sync.compare_this_code", "Compare this code", "核对确认码");
-        add("sync.code", "Code: ", "确认码：");
-        add("sync.sync_runtime_is_not_in_this_build", "Sync runtime is not in this build", "此构建不包含同步运行库");
-        add("sync.searching_the_local_network", "Searching the local network…", "正在搜索局域网…");
-        add("sync.no_device_found_on_this_network", "No device found on this network", "局域网内没有发现设备");
-        add("sync.pick_a_device", "Pick a device", "选择设备");
-        add("sync.enter_host_port", "Enter host:port", "请输入 主机:端口");
+        add("sync.enter_host_port", "Enter the address as 192.168.0.25:47961",
+            "请按 192.168.0.25:47961 的形式输入地址");
         add("sync.pairing", "Pairing…", "正在配对…");
-        add("sync.waiting_for_the_other_device", "Waiting for the other device…", "正在等待对方设备…");
-        add("sync.pair_a_device_and_add_its_sync_id_firs", "Pair a device and add its sync ID first", "请先配对并填写对端同步 ID");
-        add("sync.waiting_for_the_peer", "Waiting for the peer…", "正在等待对端…");
         add("sync.peer_synced", "Peer synced", "对端已完成同步");
-        add("sync.wait_failed", "Wait failed: ", "等待失败：");
-        add("sync.sync_failed_no_response_from_the_peer", "Sync failed: no response from the peer", "同步失败：对端没有响应");
-        add("sync.sync_failed", "Sync failed: ", "同步失败：");
         add("settings.cloud_planning_is_disabled_task_planni", "Cloud planning is disabled. Task planning and synthesis run locally.", "云端规划已关闭，任务规划与综合分析在本地运行。");
         add("settings.saving_this_configuration_sends_no_tas", "Saving this configuration sends no task. For each task, select memories, preview the exact endpoint and payload, then approve one planning request or keep the task local. Pattern redaction can miss sensitive information. Failed requests are not resent automatically; later execution observations stay local.", "保存配置不会发送任务。每次任务需选择记忆、预览实际端点与请求内容，再决定仅允许本次规划或保持本地。规则脱敏可能遗漏敏感信息；请求失败不自动重发，后续执行观察保持本地。");
         add("settings.use_https_for_cloud_endpoints_http_is", "Use HTTPS for cloud endpoints; HTTP is allowed only on this device.", "云端端点必须使用 HTTPS；仅允许本机回环地址使用 HTTP。");
-        add("settings.could_not_protect_the_api_key_with_and", "Could not protect the API key with Android Keystore; configuration was not saved.", "无法使用 Android Keyhost.storeRef() 加密 API Key，配置未保存。");
+        add("settings.could_not_protect_the_api_key_with_and", "Could not protect the API key with Android Keystore; configuration was not saved.",
+            "无法使用 Android Keystore 加密 API Key，配置未保存。");
         add("memorydetail.a_tombstone_prevents_old_archives_from", "A tombstone prevents old archives from restoring this record. Historical task snapshots and generated files retain their copies; delete those separately. You can review task references first.", "删除标记会随加密档案迁移，旧档案不能恢复这条记忆。历史任务快照和已生成文件中的副本仍保留，需要分别删除。可先查看任务引用。");
         add("memorydetail.expiration_excludes_this_memory_from_n", "Expiration excludes this memory from new task selections; existing task snapshots remain.", "到期后不再用于新任务选择；已有任务快照仍保留。工作流模板内容请在工作流界面管理。");
         add("memorydetail.workflow_templates_in_this_source_are", ". Workflow templates in this source are included. Existing task snapshots and files remain. Changes since this preview are rejected.", " 的记录（包括此来源的工作流模板）。已有任务快照和文件仍保留。预览后发生变化的记录将拒绝删除。");
@@ -434,7 +419,6 @@ public final class T {
         add("settings.paired_count", "Paired devices: %d", "已配对设备：%d");
         add("settings.cloud_configured", "Configured (Model: %s) · Each planning request needs its own preview and approval; execution observations stay local.", "已配置（模型：%s）· 每次规划请求仍需单独预览与授权；执行观察保持本地。");
         add("sync.paired_devices", "%d paired device(s)", "%d 台已配对设备");
-        add("sync.wait_failed", "Wait failed: %s", "等待失败：%s");
         add("sync.changes_applied", "Synced; %d change(s) applied", "同步完成；应用 %d 条变更");
         add("sync.searching", "Searching the local network…", "正在搜索局域网…");
         add("sync.none_found", "No device found on this network", "局域网内没有发现设备");
@@ -443,8 +427,8 @@ public final class T {
         add("sync.waiting_other", "Waiting for the other device…", "正在等待对方设备…");
         add("sync.waiting_peer", "Waiting for the peer…", "正在等待对端…");
         add("sync.peer_synced", "Peer synced", "对端已完成同步");
-        add("sync.failed_no_response", "Sync failed: no response from the peer", "同步失败：对端没有响应");
-        add("sync.need_pair", "Pair a device and add its sync ID first", "请先配对并填写对端同步 ID");
+        add("sync.need_pair", "Pair a device first",
+            "请先配对一台设备");
         add("sync.no_runtime", "Sync runtime is not in this build", "此构建不包含同步运行库");
         add("memory.expire_90", "Expire in 90 days", "90 天后到期");
         add("memory.keep_expiration", "Keep current expiration", "保持当前有效期");
@@ -554,9 +538,8 @@ public final class T {
         add("audit.tsv_scope_title", "Export audit log?", "导出审计日志？");
         add("pair.never_synced", "Never synced", "尚未同步");
         add("pair.sync_done", "Synced · %s changes", "已同步 · %s 条变更");
-        add("pair.paired_not_synced", "Paired, not synced yet", "已配对，尚未同步");
+        add("pair.sync_served", "Synced", "已同步");
         add("pair.peer_offline", "Peer offline", "对端不在线");
-        add("pair.sync_skipped", "Skipped", "已跳过");
         add("pair.sync_error", "Failed", "失败");
         add("memory.pending_badge", "%d pending", "%d 待定");
         add("memory.pending_button", "Pending versions (%d)", "待定版本（%d）");
@@ -668,7 +651,8 @@ public final class T {
         add("task.delete_confirm", "Delete", "删除");
         add("archive.passphrase_new", "New archive passphrase", "新建档案口令");
         add("archive.passphrase_again", "Repeat passphrase", "再次输入口令");
-        add("archive.passphrase_note", "Use and retain a passphrase of at least 12 characters. To restore this archive, the destination must run Agent OS 0.6.0 or later.", "请使用至少 12 个字符的长口令，并妥善保存。新档案需在 Agent OS 0.6.0 或更新版本导入；忘记口令后无法恢复内容。");
+        add("archive.passphrase_note", "Use and keep a passphrase of at least 12 characters. This archive can only be opened by this version of Traceweave or a later one.",
+            "请使用至少 12 个字符的长口令，并妥善保存。此档案只能由当前版本或更高版本的 Traceweave 打开。");
         add("archive.export_title", "Encrypted export", "加密导出");
         add("archive.choose_location", "Choose location", "选择保存位置");
         add("archive.passphrase_mismatch", "The two passphrases do not match", "两次输入的口令不一致");
@@ -774,10 +758,10 @@ public final class T {
         add("audit.event.memory_other", "Memory event: %s", "记忆事件：%s");
         add("audit.event.sync_other", "Sync event: %s", "同步事件：%s");
         add("audit.event.task_other", "Task event: %s", "任务事件：%s");
-        add("audit.integrity_ok", "Tamper check: chain intact across %d events", "防篡改校验：%d 条事件链完整");
         add("audit.integrity_broken", "Tamper check: row %d does not match its hash chain", "防篡改校验：第 %d 条与哈希链不一致");
         add("audit.integrity_unknown", "Tamper check unavailable", "无法执行防篡改校验");
-        add("audit.integrity_anchored", "Tamper check: chain intact across %d events; %d heads anchored to the device key", "防篡改校验：%d 条事件链完整，%d 个链头已用设备密钥锚定");
+        add("audit.integrity_anchored", "Tamper check: chain intact across %d events and confirmed by the device key",
+            "防篡改校验：%d 条事件链完整，并已由设备密钥确认");
         add("archive.audit_mismatch", "The archive's audit rows do not match its declared chain head; the file was altered.", "档案内的审计记录与其声明的链头不一致，文件可能被改动过。");
         add("archive.export_head", "Audit head at export: %s (%d events). Keep it somewhere outside this device to prove the history later.", "导出时的审计链头：%s（共 %d 条）。把它保存在本机之外，日后可用于证明历史未被改写。");
         add("crash.history_button", "Crash history (%d)", "崩溃历史（%d）");
@@ -792,11 +776,14 @@ public final class T {
         add("audit.event.sync_auto_completed.arg", "Background sync finished: %s", "后台同步完成：%s");
         add("audit.event.sync_auto_failed.arg", "Background sync failed: %s", "后台同步失败：%s");
         add("audit.event.sync_auto_error.arg", "Background sync error: %s", "后台同步出错：%s");
-        add("audit.integrity_anchor_problem", "Tamper check failed: anchor problem %s", "防篡改校验失败：锚点异常 %s");
-        add("audit.rebuild_anchors", "Rebuild anchors once (legacy install)", "一次性重建锚点（旧版本遗留）");
-        add("audit.rebuild_done", "Anchors rebuilt for %d events", "已为 %d 条事件重建锚点");
-        add("audit.rebuild_failed", "Anchor rebuild failed", "重建锚点失败");
-        add("audit.integrity_unanchored", "Chain intact, but %d events have no device-key anchor", "链完整，但有 %d 条事件没有设备密钥锚点");
+        add("audit.integrity_anchor_problem", "Tamper check failed (%s). Rows were removed, changed or rolled back. Nothing is recorded until you accept this.",
+            "防篡改校验失败（%s）。有记录被删除、修改或回退。在你确认之前不会再写入任何记录。");
+        add("audit.rebuild_anchors", "Accept and continue recording",
+            "确认并继续记录");
+        add("audit.rebuild_done", "Recording continues after %d existing events",
+            "已从现有 %d 条事件之后继续记录");
+        add("audit.rebuild_failed", "Recording could not be resumed: the device key is not available",
+            "无法恢复记录：设备密钥不可用");
         add("overlay.channel_name", "Floating capsule", "悬浮胶囊");
         add("overlay.channel_description", "Keeps the capsule running while you use other apps.", "在你使用其他应用时保持胶囊运行。");
         add("overlay.channel_title", "Traceweave capsule is running", "Traceweave 胶囊运行中");
@@ -808,7 +795,8 @@ public final class T {
         add("summary.unreadable", "%d records cannot be decrypted on this device", "本机有 %d 条记录无法解密");
         add("settings.migration_note", "Moving to a new device: export an encrypted archive here and import it on the new device. Backups and device transfer are excluded because the Keystore key does not leave this phone.", "换机请在这里导出加密档案，再在新设备导入。系统备份与设备迁移被排除，因为 Keystore 密钥不会离开本机。");
         add("audit.imported_marker", "[imported] ", "[导入] ");
-        add("audit.baseline_rebuilt", "Note: the anchor baseline was rebuilt once on this device (see audit_anchors_rebuilt).", "注意：本机曾一次性重建锚点基线（见 audit_anchors_rebuilt 事件）。");
+        add("audit.baseline_rebuilt", "Note: the trail was started again at least once on this device. Events before that point are not proven.",
+            "注意：本机的审计记录至少重新起始过一次，此前的事件无法证明完整。");
         add("memorydetailpanel.previous_versions", "Previous versions (%d)", "历史版本（%d）");
         add("memorydetailpanel.restore_version", "Restore this version", "恢复此版本");
         add("memorydetailpanel.version_restored", "Version restored", "已恢复该版本");
@@ -819,19 +807,6 @@ public final class T {
         add("settings.revoke_agent", "Revoke", "撤销");
         add("settings.agent_revoked", "Agent revoked and its grants cleared", "已撤销该 Agent 并清除其授权");
         add("export.audit_trimmed", "Audit rows: %d. Only the newest %d travel with this archive; older events stay on this device.", "审计记录 %d 条，本档案只携带最新 %d 条；更早的事件仍保留在本机。");
-        add("sync.pairing_not_p256_bound", "This pairing predates P-256 binding. Re-pair by fingerprint to enable channel-bound sync.", "该配对早于 P-256 绑定。请用指纹配对重新配对后再同步。");
-        add("sync.peer_binding_rejected", "Peer rejected the channel binding: %s", "对端拒绝了通道绑定：%s");
-        add("pairing.p256_bound", "P-256 bound", "P-256 已绑定");
-        add("pairing.p256_unbound", "no P-256 binding (re-pair by fingerprint)", "无 P-256 绑定（需用指纹重新配对）");
-        add("pair.card_copy", "Copy pairing card (out-of-band)", "复制配对卡（带外）");
-        add("pair.card_paste", "Paste pairing card", "粘贴配对卡");
-        add("pair.card_copied", "Pairing card copied; move it to the other device yourself", "配对卡已复制；请自己把它送到另一台设备");
-        add("pair.card_pasted", "Pairing card imported into the fields above", "配对卡已填入上方字段");
-        add("pair.card_invalid", "Pairing card rejected: %s", "配对卡无效：%s");
-        add("pair.clipboard_unavailable", "Clipboard is unavailable", "剪贴板不可用");
-        add("pair.oob_title", "Trust this fingerprint?", "确认信任这个指纹？");
-        add("pair.oob_message", "You are about to trust:\n\n%s\n\nThis is safe only if you carried it from the other device yourself (pairing card, or reading its screen). A network relay can replace a fingerprint you did not verify out of band.", "你即将信任：\n\n%s\n\n只有当这个指纹是你亲自从另一台设备带过来的（配对卡，或直接看它的屏幕），这一步才安全。没有经过带外的指纹可能被网络中继替换。");
-        add("pair.oob_confirm", "I verified it", "我已核对");
         add("settings.section_about", "About and licence", "关于与许可");
         add("settings.source_line", "Source: %s", "源码：%s");
         add("settings.source_button", "Source (AGPL section 13)", "源码（AGPL 第 13 条）");
@@ -845,17 +820,14 @@ public final class T {
         add("common.enable", "Enable", "启用");
         add("common.cancel", "Cancel", "取消");
         add("pair.title", "Pair a device", "配对新设备");
-        add("pair.remote_hint", "Remote fingerprint (64 hex characters)", "对端指纹（64 位十六进制）");
-        add("pair.sync_hint", "Peer sync ID (hex, optional)", "对端同步 ID（十六进制，可选）");
-        add("pair.address_hint", "Peer address, e.g. 192.168.0.25:47961", "对端地址，如 192.168.0.25:47961");
+        add("pair.address_hint", "Address of the waiting device, e.g. 192.168.0.25:47961",
+            "等待方的地址，如 192.168.0.25:47961");
         add("pair.find", "Find on this network", "局域网发现");
         add("pair.wait", "Wait for the other device", "等待对方设备");
         add("pair.connect", "Connect to address", "连接此地址");
         add("pair.compare", "Compare the code", "核对确认码");
-        add("pair.same_code", "Both devices must show the same code.", "两台设备必须显示相同的确认码。");
         add("pair.confirm", "Pair", "确认配对");
         add("pair.done", "Device paired", "设备已配对");
-        add("pair.failed", "Pairing failed", "配对失败");
         add("taskcenter.open", "Open", "打开");
         add("taskcenter.actions", "Actions", "更多操作");
         add("taskcenter.pause", "Pause", "暂停");
@@ -868,6 +840,182 @@ public final class T {
         add("taskcenter.heading", "Task center", "任务中心");
         add("taskcenter.note", "Cloud approvals expire with the process; recovery never repeats a file write.",
             "云请求授权不跨进程保留；恢复只核验，不重复写入。");
+        add("settings.api_key_again", "The stored API key cannot be used for this endpoint. Enter it again.",
+            "已保存的 API Key 无法用于此端点，请重新输入。");
+        add("settings.api_key_kept", "A key is stored; leave empty to keep it",
+            "已保存密钥；留空则保持不变");
+        add("settings.api_key_remove", "Remove the stored API key",
+            "删除已保存的 API Key");
+        add("settings.api_key_not_moved", "Saved. The API key was bound to the old endpoint and was removed; enter it again for the new one.",
+            "已保存。原 API Key 绑定在旧端点上，已被移除；请为新端点重新输入。");
+        add("audit.blocked", "The audit trail does not match its anchor (%s). Open the audit page to review it; until then nothing is changed.",
+            "审计记录与其锚点不一致（%s）。请打开审计页面核查；在此之前不会做任何更改。");
+        add("audit.rebuild_confirm", "The existing rows stay as they are, but nothing proves that they are complete. The reason is recorded. Continue?",
+            "现有记录保持不变，但无法证明其完整。原因会被记录。是否继续？");
+        add("archive.legacy_title", "Open an old archive?",
+            "打开旧格式档案？");
+        add("archive.legacy_message", "This archive uses the old format %d with weaker protection against password guessing. Open it only if you made it yourself. The import is marked in the audit trail; export a new archive afterwards.",
+            "此档案使用旧格式 %d，对口令猜测的防护较弱。仅在它由你本人创建时才打开。导入会在审计记录中标注；之后请重新导出新档案。");
+        add("archive.legacy_open", "Open old format",
+            "打开旧格式");
+        add("pair.how", "Start waiting on one device and connect from the other. Each shows six digits; type them on the other one.",
+            "在一台设备上开始等待，再从另一台连接。两台设备各显示六位数字，请在对方设备上输入。");
+        add("pair.this_code", "This device: %s",
+            "本机：%s");
+        add("pair.code_note", "Type these digits on the other device, and its digits here. The two codes are different.",
+            "请把以上数字输入对方设备，并在此输入对方显示的数字。两组数字不同。");
+        add("pair.code_wrong", "Wrong code. Attempts left: %d",
+            "数字不正确。剩余次数：%d");
+        add("pair.code_six", "Enter all six digits",
+            "请输入完整的六位数字");
+        add("pair.damaged", "Stored key damaged: revoke it and pair again",
+            "保存的密钥已损坏：请撤销后重新配对");
+        add("pair.dropped_title", "Pair your devices again",
+            "请重新配对设备");
+        add("pair.dropped_message", "This version uses a new pairing method. %d old pairing(s) were removed; pair each device again. Your tasks and memories are unchanged.",
+            "此版本采用新的配对方式，已移除 %d 个旧配对，请重新配对每台设备。你的任务和记忆不受影响。");
+        add("identity.damaged_title", "Device identity damaged",
+            "设备身份已损坏");
+        add("identity.damaged_message", "A part of this device's key is missing. You can create a new identity, but all pairings are removed and every device must be paired again.",
+            "本机密钥的一部分已丢失。你可以创建新身份，但所有配对都会被移除，每台设备都要重新配对。");
+        add("identity.replace", "Create new identity",
+            "创建新身份");
+        add("identity.replacing", "Creating a new identity…",
+            "正在创建新身份…");
+        add("identity.replaced", "New identity created. Pair your devices again.",
+            "已创建新身份，请重新配对设备。");
+        add("sync.busy", "A pairing or sync session is already running",
+            "已有配对或同步正在进行");
+        add("sync.connecting", "Connecting…",
+            "正在连接…");
+        add("sync.address_title", "Address of the other device",
+            "对方设备的地址");
+        add("sync.address_hint", "e.g. 192.168.0.25",
+            "例如 192.168.0.25");
+        add("sync.address_invalid", "Enter an IPv4 address such as 192.168.0.25",
+            "请输入 IPv4 地址，例如 192.168.0.25");
+        add("sync.reason.untrusted", "Refused: this is not the paired device",
+            "已拒绝：这不是已配对的设备");
+        add("sync.reason.handshake", "Refused: the secure connection could not be set up",
+            "已拒绝：无法建立安全连接");
+        add("sync.reason.proof", "Refused: the other device could not prove its identity",
+            "已拒绝：对方无法证明其身份");
+        add("sync.reason.protocol", "Refused: the other device uses another version or sent invalid data",
+            "已拒绝：对方版本不同或发送了无效数据");
+        add("sync.reason.limit", "Refused: too much data for one session",
+            "已拒绝：单次会话的数据过多");
+        add("sync.reason.code", "Pairing refused: the codes do not match",
+            "配对已拒绝：确认码不一致");
+        add("sync.reason.timeout", "No answer in time",
+            "等待超时");
+        add("sync.reason.network", "Network error: check the address and that both devices are on the same network",
+            "网络错误：请检查地址，并确认两台设备在同一网络");
+        add("sync.reason.closed", "The other device closed the connection",
+            "对方关闭了连接");
+        add("sync.reason.cancelled", "Cancelled",
+            "已取消");
+        add("sync.reason.handler", "This device could not answer the request",
+            "本机无法响应该请求");
+        add("sync.reason.argument", "Invalid address or setting",
+            "地址或设置无效");
+        add("sync.reason.key", "The key of this device could not be used",
+            "无法使用本机密钥");
+        add("sync.reason.identity_damaged", "The identity of this device is damaged",
+            "本机身份已损坏");
+        add("sync.reason.identity_missing", "This device has no identity yet; pair a device first",
+            "本机尚无身份，请先配对设备");
+        add("sync.reason.audit", "The audit trail needs your review before anything can be synced",
+            "审计记录需要你先核查，之后才能同步");
+        add("sync.reason.revoked", "Refused: this device was removed from the paired devices",
+            "已拒绝：该设备已从配对列表中移除");
+        add("sync.reason.too_large", "Too much to sync: one session carries at most 500 records and 1 MiB. Deleted memories and open conflicts count as records too. Nothing was changed. Use an encrypted archive instead.",
+            "同步内容过多：每次会话最多 500 条记录、1 MiB。已删除的记忆和未解决的冲突也计为记录。双方数据都未改动，请改用加密档案。");
+        add("sync.reason.closed_late", "The other device ended the session and sent no reason. The records of both devices together may be too many: one sync carries at most 500 records and 1 MiB, and deleted memories and open conflicts count too. The other device shows the reason. If it is the limit, use an encrypted archive instead.",
+            "对方设备结束了会话，未说明原因。可能是两台设备的记录合计过多：每次同步最多 500 条记录、1 MiB，已删除的记忆和未解决的冲突也计算在内。具体原因请查看对方设备；若为超限，请改用加密档案。");
+        add("pair.sync_closed_late", "Ended by the other device, maybe over the sync limit",
+            "被对方设备结束，可能超出同步上限");
+        add("store.busy", "The local data is in use right now. Open this page again in a moment.",
+            "本机数据正在使用中，请稍后重新打开此页面。");
+        add("sync.reason.invalid_records", "Refused: the other device sent invalid records. None of them was stored.",
+            "已拒绝：对方设备发来了无效记录，未保存其中任何一条。");
+        add("pair.sync_too_large", "Too much for one sync",
+            "超出单次同步上限");
+        add("export.left_out", "%d damaged or invalid records cannot be exported and will be missing in the archive. They stay on this device.",
+            "有 %d 条损坏或无效的记录无法导出，档案中将缺少它们。这些记录仍保留在本机。");
+        add("archive.incomplete", "This archive is incomplete: the exporting device left out %d damaged or invalid records.",
+            "此档案不完整：导出设备略去了 %d 条损坏或无效的记录。");
+        add("export.audit_rows_unverified", "Warning: the audit trail on this device has entries that were changed or cannot be verified. Of %d entries only the newest %d, which still fit together, go into the archive. This export is no proof of the history.",
+            "警告：本机审计记录中有条目被改动过或无法验证。共 %d 条，只有仍能相互衔接的最新 %d 条会写入档案。本次导出不能证明历史未被改写。");
+        add("export.audit_anchor_broken", "Warning: the audit trail does not match the device key on this device: entries were removed, changed or rolled back, or the key gave no answer. The archive says so. This export is no proof of the history.",
+            "警告：审计记录与本机设备密钥不符：条目可能被删除、改动或回退，或密钥没有响应。档案会注明这一点。本次导出不能证明历史未被改写。");
+        add("archive.audit_none", "Checked on this device: the archive carries no audit history.",
+            "本机校验：档案不含审计历史。");
+        add("archive.audit_unverified", "Checked on this device: the audit history in the archive cannot be verified.",
+            "本机校验：无法验证档案中的审计历史。");
+        add("archive.audit_from_start", "Checked on this device: the %d audit entries in the archive fit together from the first one.",
+            "本机校验：档案中的 %d 条审计记录自首条起相互衔接。");
+        add("archive.audit_later_part", "Checked on this device: the %d audit entries in the archive fit together, but earlier ones are missing.",
+            "本机校验：档案中的 %d 条审计记录相互衔接，但缺少更早的记录。");
+        add("archive.stated_size_limit", "The exporting device says: its trail has %d entries, and the older ones were left out because of the size limit.",
+            "导出设备声明：其审计记录共 %d 条，较早的因大小限制未包含在内。");
+        add("archive.stated_rows_unverified", "The exporting device says: its trail of %d entries was changed or cannot be verified. The history before the entries in this archive is not proven.",
+            "导出设备声明：其审计记录共 %d 条，其中有条目被改动过或无法验证。本档案所含记录之前的历史未经证实。");
+        add("archive.stated_anchor_broken", "The exporting device says: its trail did not match its device key. The history in this archive is not proven.",
+            "导出设备声明：其审计记录与设备密钥不符。本档案中的历史未经证实。");
+        add("archive.stated_cut", "The exporting device says: its trail has %d entries and was cut; it gives no reason.",
+            "导出设备声明：其审计记录共 %d 条且已被截断，未说明原因。");
+        add("archive.local_damaged", "This copy is damaged and can no longer be opened. The archive copy can replace it.",
+            "此副本已损坏，无法再打开。可用档案中的副本替换。");
+        add("archive.damaged_tasks", "%d tasks on this device are damaged and can no longer be opened. The copies from the archive will replace them; newer progress is lost.",
+            "本机有 %d 个任务已损坏，无法再打开，将由档案中的副本替换；较新的进度会丢失。");
+        add("audit.event.task_restored_from_archive", "Damaged task replaced by its copy from an archive",
+            "损坏的任务已由档案中的副本替换");
+        add("archive.readback_failed", "The new archive could not be opened again, so it was not saved. Please try the export again.",
+            "新档案无法重新打开，因此未保存。请再次尝试导出。");
+        add("upgrade.title", "Upgrading local storage",
+            "正在升级本地存储");
+        add("upgrade.running", "Your tasks and memories are being sealed again and checked. This can take a few minutes. Please keep the app open.",
+            "正在重新加密并核对你的任务和记忆，可能需要几分钟。请不要关闭应用。");
+        add("upgrade.failed", "The upgrade did not finish. Your old data was kept unchanged. Try again; restarting the phone can help.",
+            "升级未完成，旧数据保持不变。请重试，重启手机可能有帮助。");
+        add("upgrade.key_missing", "The key of your old data was not found, so %d stored records cannot be opened now. This can be a temporary error of the key store: try again or restart the phone first. Your old data was kept unchanged.",
+            "找不到旧数据的密钥，目前无法打开 %d 条已保存的记录。这可能是密钥库的临时故障：请先重试或重启手机。旧数据保持不变。");
+        add("upgrade.retry", "Try again",
+            "重试");
+        add("upgrade.accept_loss", "Continue without these records",
+            "放弃这些记录并继续");
+        add("upgrade.accept_loss_confirm", "Continue only if the key is really gone. %d records stay in the database, but you may never be able to read them again. The audit trail records your choice.",
+            "仅当密钥确实已丢失时才继续。%d 条记录会留在数据库中，但你可能再也无法读取。你的选择会写入审计记录。");
+        add("audit.event.archive_export_incomplete.arg", "Archive exported without damaged records (%s)",
+            "已导出档案，但不含损坏记录（%s）");
+        add("audit.event.storage_key_loss_accepted.arg", "Upgrade continued without the old storage key (%s)",
+            "在缺少旧存储密钥的情况下继续升级（%s）");
+        add("sync.reason.internal", "The session failed",
+            "会话失败");
+        add("audit.event.sync_session_accepted.arg", "Session accepted: %s",
+            "会话已接受：%s");
+        add("audit.event.sync_session_rejected.arg", "Session rejected: %s",
+            "会话被拒绝：%s");
+        add("audit.event.sync_session_failed.arg", "Session failed: %s",
+            "会话失败：%s");
+        add("audit.event.sync_session_refused.arg", "Connections refused: %s",
+            "已拒绝的连接：%s");
+        add("audit.event.pairings_dropped.arg", "Old pairings removed by the upgrade: %s",
+            "升级移除的旧配对：%s");
+        add("audit.event.device_identity_replaced.arg", "Device identity replaced (%s)",
+            "设备身份已更换（%s）");
+        add("audit.event.audit_anchor_migrated.arg", "Audit anchor upgraded; earlier rows: %s",
+            "审计锚点已升级；此前记录：%s");
+        add("audit.event.audit_anchors_rebuilt.arg", "Audit trail accepted by the user after: %s",
+            "用户在以下问题后确认审计记录：%s");
+        add("audit.event.audit_history_missing", "An earlier audit trail was missing when the database was created",
+            "创建数据库时发现先前的审计记录缺失");
+        add("audit.event.storage_upgraded.arg", "Local storage upgraded (%s)",
+            "本地存储已升级（%s）");
+        add("audit.event.archive_imported.arg", "Archive imported (%s)",
+            "已导入档案（%s）");
+        add("audit.event.archive_imported_legacy.arg", "Archive in an old format imported (%s)",
+            "已导入旧格式档案（%s）");
         add("settings.note_export", "Local data is exported only on demand. Import merges by ID; tombstones win.",
             "本机数据仅在你选择时导出。导入时按 ID 合并，删除墓碑优先。");
     }

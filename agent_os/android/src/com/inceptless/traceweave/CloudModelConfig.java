@@ -5,17 +5,14 @@ package com.inceptless.traceweave;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.security.keystore.KeyGenParameterSpec;
-import android.security.keystore.KeyProperties;
 import android.util.Base64;
 
-import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.security.KeyStore;
-import javax.crypto.Cipher;
-import javax.crypto.KeyGenerator;
-import javax.crypto.SecretKey;
 
+/**
+ * The optional cloud model. The API key is sealed for one endpoint: if the stored address is
+ * changed, the key does not open and is not sent to the new one.
+ */
 final class CloudModelConfig {
     private static final String PREFS_NAME = "agent_os_cloud_model_prefs";
     private static final String KEY_ENABLED = "cloud_model_enabled";
@@ -24,8 +21,11 @@ final class CloudModelConfig {
     private static final String KEY_MODEL_NAME = "cloud_model_name";
     private static final String KEY_TIMEOUT_MILLIS = "cloud_timeout_millis";
     private static final String KEY_TEMPERATURE = "cloud_temperature";
-    private static final String KEY_ALIAS = "traceweave.agentos.cloud-api-key.v1";
-    private static final String API_KEY_PREFIX = "android-keystore:v1:";
+    private static final String KEY_REENTER = "cloud_api_key_reenter";
+    private static final String KEY_ALIAS = "traceweave.agentos.cloud-api-key.v2";
+    private static final String OLD_KEY_ALIAS = "traceweave.agentos.cloud-api-key.v1";
+    private static final String API_KEY_PREFIX = "android-keystore:v2:";
+    private static final int KEY_NUMBER = 1;
 
     static final int DEFAULT_TIMEOUT_MILLIS = 15000;
     static final double DEFAULT_TEMPERATURE = 0.1;
@@ -54,22 +54,17 @@ final class CloudModelConfig {
 
     static CloudModelConfig load(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        String apiKey = prefs.getString(KEY_API_KEY, "");
-        if (!apiKey.isEmpty()) {
+        String stored = prefs.getString(KEY_API_KEY, "");
+        if (!stored.isEmpty() && !stored.startsWith(API_KEY_PREFIX)) {
+            dropOldKey(prefs);
+            stored = "";
+        }
+        String apiKey = "";
+        if (!stored.isEmpty()) {
             try {
-                if (apiKey.startsWith(API_KEY_PREFIX)) {
-                    apiKey = decryptApiKey(apiKey.substring(API_KEY_PREFIX.length()));
-                } else {
-                    String encrypted = API_KEY_PREFIX + encryptApiKey(apiKey);
-                    if (prefs.edit().putString(KEY_API_KEY, encrypted).commit()) {
-                        // Migrate the legacy plaintext value only after its encrypted replacement is durable.
-                    } else {
-                        prefs.edit().remove(KEY_API_KEY).commit();
-                        apiKey = "";
-                    }
-                }
+                apiKey = open(stored.substring(API_KEY_PREFIX.length()), prefs.getString(KEY_ENDPOINT_URL, ""));
             } catch (Exception error) {
-                if (!apiKey.startsWith(API_KEY_PREFIX)) prefs.edit().remove(KEY_API_KEY).commit();
+                // Not usable for this endpoint. The settings page asks for it again.
                 apiKey = "";
             }
         }
@@ -83,10 +78,28 @@ final class CloudModelConfig {
         );
     }
 
+    /** Values of older versions are plain or not bound to an endpoint, so they are not taken over. */
+    private static void dropOldKey(SharedPreferences prefs) {
+        prefs.edit().remove(KEY_API_KEY).putBoolean(KEY_REENTER, true).commit();
+        try {
+            KeystoreKeys.delete(OLD_KEY_ALIAS);
+        } catch (Exception ignored) {
+            // The value it protected is gone.
+        }
+    }
+
+    /** True if an API key was stored but cannot be used; the user has to enter it again. */
+    static boolean needsApiKeyAgain(Context context) {
+        CloudModelConfig config = load(context);
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        return prefs.getBoolean(KEY_REENTER, false)
+            || (config.apiKey.isEmpty() && !prefs.getString(KEY_API_KEY, "").isEmpty());
+    }
+
     boolean save(Context context) {
         String encryptedApiKey;
         try {
-            encryptedApiKey = apiKey.isEmpty() ? "" : API_KEY_PREFIX + encryptApiKey(apiKey);
+            encryptedApiKey = apiKey.isEmpty() ? "" : API_KEY_PREFIX + seal(apiKey, endpointUrl);
         } catch (Exception error) {
             return false;
         }
@@ -97,44 +110,24 @@ final class CloudModelConfig {
         editor.putString(KEY_MODEL_NAME, modelName);
         editor.putInt(KEY_TIMEOUT_MILLIS, timeoutMillis);
         editor.putLong(KEY_TEMPERATURE, Double.doubleToLongBits(temperature));
-        editor.apply();
-        return true;
+        editor.remove(KEY_REENTER);
+        return editor.commit();
     }
 
-    private static String encryptApiKey(String apiKey) throws Exception {
-        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey());
-        byte[] encrypted = cipher.doFinal(apiKey.getBytes(StandardCharsets.UTF_8));
-        ByteBuffer payload = ByteBuffer.allocate(cipher.getIV().length + encrypted.length);
-        payload.put(cipher.getIV());
-        payload.put(encrypted);
-        return Base64.encodeToString(payload.array(), Base64.NO_WRAP);
+    private static String[] place(String endpointUrl) {
+        return new String[]{"cloud_model", "api_key", KEY_ALIAS,
+            EndpointName.of(CloudModelClient.normalizeEndpointUrl(endpointUrl))};
     }
 
-    private static String decryptApiKey(String encodedPayload) throws Exception {
-        byte[] payload = Base64.decode(encodedPayload, Base64.NO_WRAP);
-        if (payload.length <= 12) throw new IllegalArgumentException("Invalid encrypted API key");
-        ByteBuffer buffer = ByteBuffer.wrap(payload);
-        byte[] iv = new byte[12];
-        buffer.get(iv);
-        byte[] encrypted = new byte[buffer.remaining()];
-        buffer.get(encrypted);
-        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), new javax.crypto.spec.GCMParameterSpec(128, iv));
-        return new String(cipher.doFinal(encrypted), StandardCharsets.UTF_8);
+    private static String seal(String apiKey, String endpointUrl) throws Exception {
+        if (!KeystoreKeys.exists(KEY_ALIAS)) KeystoreKeys.createAes(KEY_ALIAS);
+        return Base64.encodeToString(SealedBlob.seal(number -> KeystoreKeys.secret(KEY_ALIAS), KEY_NUMBER,
+            apiKey.getBytes(StandardCharsets.UTF_8), place(endpointUrl)), Base64.NO_WRAP);
     }
 
-    private static SecretKey getOrCreateSecretKey() throws Exception {
-        KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
-        keyStore.load(null);
-        if (keyStore.containsAlias(KEY_ALIAS)) return (SecretKey) keyStore.getKey(KEY_ALIAS, null);
-        KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
-        generator.init(new KeyGenParameterSpec.Builder(KEY_ALIAS,
-            KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .setRandomizedEncryptionRequired(true)
-            .build());
-        return generator.generateKey();
+    private static String open(String encoded, String endpointUrl) throws Exception {
+        byte[] plain = SealedBlob.open(number -> number == KEY_NUMBER ? KeystoreKeys.secret(KEY_ALIAS) : null,
+            Base64.decode(encoded, Base64.NO_WRAP), place(endpointUrl));
+        return new String(plain, StandardCharsets.UTF_8);
     }
 }

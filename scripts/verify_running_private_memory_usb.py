@@ -16,6 +16,7 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.verify_guarded_private_sdk_usb import prepare_case, wait_terminal
+from scripts.owner_approval_fixture import sign
 from scripts.preflight_private_computation_fixture import APPROVED_CIRCUIT, approval_bits
 
 PACKAGE = 'com.inceptless.traceweave.edge.synthetic'
@@ -40,7 +41,6 @@ def main():
     parser.add_argument('--adb', type=Path, required=True)
     parser.add_argument('--serial', required=True)
     parser.add_argument('--runtime', type=Path, required=True)
-    parser.add_argument('--openssl', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--resume-recovery', action='store_true',
                         help='Resume a recorded verified withdrawal without repeating memory pressure')
@@ -79,7 +79,7 @@ def main():
 
     def cpu_process():
         for line in shell(['ps', '-A', '-o', 'PID,ARGS']).decode().splitlines():
-            if 'libtraceform_private_participant.so' in line and 'private-circuit-' in line:
+            if 'libtraceweave_private_participant.so' in line and 'private-circuit-' in line:
                 pid = int(line.split()[0])
                 stat = shell(['run-as', PACKAGE, 'cat', f'/proc/{pid}/stat']).decode().rpartition(')')[2].split()
                 return pid, int(stat[11]) + int(stat[12])
@@ -151,12 +151,8 @@ def main():
     def approve_case(case, lifecycle):
         upload('own.bits', case['own'].encode()); upload('bindings.bin', case['bindings'])
         for owner in range(2):
-            material = base / 'pressure-approval-message.bin'
-            material.write_bytes(b'traceform.gw.compute-approval.v2\0' + bytes([owner])
-                                 + APPROVED_CIRCUIT.encode() + case['bindings'])
-            signature = subprocess.run([str(args.openssl), 'dgst', '-sha256', '-sign',
-                                       str(identities / f'owner{owner}.key'), str(material)], capture_output=True, check=True).stdout
-            upload(f'owner{owner}.sig', signature)
+            upload(f'owner{owner}.sig', sign(identities / f'owner{owner}.key', owner, 'compute',
+                                             APPROVED_CIRCUIT, case['bindings']))
         upload('fixture.json', json.dumps({'case': case['case'], 'expected_valid': True,
                                            'approved_computation': True, 'lifecycle': lifecycle}).encode())
 
@@ -170,7 +166,7 @@ def main():
     if not args.resume_recovery:
         case = prepare_case('different_scale', 0, report['run_tag'])
         shell(['run-as', PACKAGE, 'mkdir', '-p', ROOT])
-        for name in ('1.pem', '1.key', '2.pem', '2.pin', 'owner0.der', 'owner1.der'):
+        for name in ('1.pem', '1.key', '2.pem', '2.pin', 'owner0.pub', 'owner1.pub'):
             upload(name, (identities / name).read_bytes())
         upload('circuit.txt', circuit.read_bytes())
         approve_case(case, 'pressure')

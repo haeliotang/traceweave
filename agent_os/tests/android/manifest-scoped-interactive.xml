@@ -20,6 +20,7 @@
         <service android:name="com.inceptless.traceweave.ControlledProbeService" android:foregroundServiceType="specialUse" android:exported="false">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-consented synthetic power measurement" />
         </service>
+        <activity android:name="com.inceptless.traceweave.StoreUpgradeActivity" android:exported="false" />
         <activity android:name="com.inceptless.traceweave.MainActivity" android:exported="true" />
         <activity android:name="com.inceptless.traceweave.ExternalActionActivity" android:exported="false" />
         <activity android:name="com.inceptless.traceweave.DocumentTaskActivity" android:exported="false" />

@@ -165,6 +165,8 @@ fn j1_without_a_trust_root() {
         s(&dir),
         "--promote",
         "true",
+        "--accept-retired-format",
+        "true",
         "--at",
         "4000",
     ]);

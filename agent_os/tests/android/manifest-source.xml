@@ -13,6 +13,7 @@
         android:label="Agent OS Validation Source"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="false">
+        <activity android:name="com.inceptless.traceweave.StoreUpgradeActivity" android:exported="false" />
         <activity android:name="com.inceptless.traceweave.MainActivity" android:exported="true" />
         <activity android:name="com.inceptless.traceweave.DeviceValidationActivity" android:exported="true">
             <intent-filter>

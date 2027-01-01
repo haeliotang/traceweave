@@ -28,6 +28,36 @@ exceptions = []
 # away once the upstream crate allows it. Yanked crates stay a warning.
 [advisories]
 ignore = [
-    { id = "RUSTSEC-2024-0436", reason = "paste is unmaintained, not vulnerable; a build-time proc-macro pulled in by libp2p through if-watch and netlink-packet-core, with no patched release" },
     { id = "RUSTSEC-2024-0388", reason = "derivative is unmaintained, not vulnerable; a build-time proc-macro of ark-crypto-primitives 0.6.1 (native/zk_alignment), with no patched release" },
+]
+
+# Only crates.io, and the one git dependency of the weave-record import, at a full commit.
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = ["https://github.com/haeliotang/hyphaweave"]
+required-git-spec = "rev"
+
+# Crypto that the capability layer (agent_os/crypto) replaced. A ban keeps it from coming back
+# through a feature or a new dependency.
+[bans]
+multiple-versions = "allow"
+wildcards = "allow"
+deny = [
+    { crate = "ring", reason = "one provider: aws-lc-rs, through traceweave-crypto" },
+    { crate = "openssl", reason = "one provider: aws-lc-rs, through traceweave-crypto" },
+    { crate = "openssl-sys", reason = "one provider: aws-lc-rs, through traceweave-crypto" },
+    { crate = "native-tls", reason = "TLS settings live in traceweave-crypto" },
+    { crate = "libp2p-noise", reason = "classical key exchange; replaced by the hybrid channel" },
+    { crate = "libp2p-tls", reason = "classical key exchange; replaced by the hybrid channel" },
+    { crate = "snow", reason = "classical key exchange; replaced by the hybrid channel" },
+    { crate = "x25519-dalek", reason = "classical key exchange; replaced by the hybrid channel" },
+    { crate = "ed25519-dalek", reason = "classical signatures; replaced by composite signatures" },
+    { crate = "aes-gcm", reason = "envelopes live in traceweave-crypto" },
+    { crate = "chacha20poly1305", reason = "envelopes live in traceweave-crypto" },
+    { crate = "pbkdf2", reason = "old containers are read by traceweave-crypto only" },
+    { crate = "sha1", reason = "broken" },
+    { crate = "md5", reason = "broken" },
+    { crate = "md-5", reason = "broken" },
 ]

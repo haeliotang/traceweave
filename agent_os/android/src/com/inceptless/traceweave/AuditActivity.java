@@ -32,6 +32,7 @@ public final class AuditActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (StoreUpgradeActivity.redirect(this)) return;
         store = new AgentStore(this);
         en = "en".equals(getSharedPreferences("agent_os_prefs", 0).getString("app_lang", "zh"));
         LinearLayout root = new LinearLayout(this);
@@ -122,7 +123,11 @@ public final class AuditActivity extends Activity {
         rebuildButton.setBackgroundColor(Ui.secondaryBg(this));
         rebuildButton.setTextColor(Ui.secondaryFg(this));
         rebuildButton.setVisibility(View.GONE);
-        rebuildButton.setOnClickListener(view -> rebuildAnchors());
+        rebuildButton.setOnClickListener(view -> new android.app.AlertDialog.Builder(this)
+            .setMessage(T.s("audit.rebuild_confirm", en))
+            .setNegativeButton(T.s("common.cancel", en), null)
+            .setPositiveButton(T.s("audit.rebuild_anchors", en), (dialog, which) -> rebuildAnchors())
+            .show());
         root.addView(rebuildButton, new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 48)));
 
@@ -173,7 +178,7 @@ public final class AuditActivity extends Activity {
             showIntegrity();
         } catch (Exception error) {
             android.widget.Toast.makeText(this,
-                error.getMessage() == null ? T.s("audit.rebuild_failed", en) : error.getMessage(),
+                T.s("audit.rebuild_failed", en),
                 android.widget.Toast.LENGTH_LONG).show();
         }
     }
@@ -184,24 +189,18 @@ public final class AuditActivity extends Activity {
             java.util.Map<String, Object> report = store.auditIntegrity();
             boolean ok = Boolean.TRUE.equals(report.get("ok"));
             int checked = ((Number) report.get("checked")).intValue();
-            int anchors = report.get("anchors") == null ? 0 : ((Number) report.get("anchors")).intValue();
-            boolean macsValid = !Boolean.FALSE.equals(report.get("anchorMacsValid"));
             rebuildButton.setVisibility(Boolean.TRUE.equals(report.get("reconcilable")) ? View.VISIBLE : View.GONE);
             baselineLine.setVisibility(Boolean.TRUE.equals(report.get("anchorBaselineRebuilt")) ? View.VISIBLE : View.GONE);
             String anchorProblem = report.get("anchorProblem") == null ? null
                 : String.valueOf(report.get("anchorProblem"));
             int brokenAt = ((Number) report.get("brokenAt")).intValue();
-            if (!ok && brokenAt >= 0) {
-                integrityLine.setText(T.format("audit.integrity_broken", en, brokenAt + 1));
-            } else if (!ok && anchorProblem != null) {
+            // A broken anchor stops all recording, so it is named first.
+            if (anchorProblem != null) {
                 integrityLine.setText(T.format("audit.integrity_anchor_problem", en, anchorProblem));
-            } else if (!ok && anchors < checked) {
-                // The chain itself is intact but the device key could not seal every row.
-                integrityLine.setText(T.format("audit.integrity_unanchored", en, checked - anchors));
-            } else if (anchors > 0 && macsValid) {
-                integrityLine.setText(T.format("audit.integrity_anchored", en, checked, anchors));
+            } else if (brokenAt >= 0) {
+                integrityLine.setText(T.format("audit.integrity_broken", en, brokenAt + 1));
             } else {
-                integrityLine.setText(T.format("audit.integrity_ok", en, checked));
+                integrityLine.setText(T.format("audit.integrity_anchored", en, checked));
             }
             integrityLine.setTextColor(ok ? 0xFF15803D : 0xFFB91C1C);
         } catch (Exception error) {
@@ -229,7 +228,7 @@ public final class AuditActivity extends Activity {
                 || name.startsWith("local_rule_");
             if ("task".equals(category) && !taskCategory) return false;
             if ("memory".equals(category) && !name.startsWith("memory_")) return false;
-            if ("sync".equals(category) && !(name.startsWith("sync_") || name.startsWith("pair_"))) return false;
+            if ("sync".equals(category) && !(name.startsWith("sync_") || name.startsWith("pair"))) return false;
         }
         if (query == null || query.isEmpty()) return true;
         String haystack = (event.event == null ? "" : event.event)
@@ -371,30 +370,29 @@ public final class AuditActivity extends Activity {
             report.put("tasks", store.listTasks().size());
             report.put("memories", store.listMemories().size());
             report.put("sync_runtime", SyncTransport.available());
-            org.json.JSONArray events = new org.json.JSONArray();
-            for (AgentStore.AuditEvent event : store.listRecentAuditEvents(20)) {
-                events.put(new org.json.JSONObject().put("at", event.occurredAt).put("event", event.event));
-            }
-            report.put("recent_events", events);
+            report.put("recent_events", DiagnosticEvents.report(store.listRecentLocalAuditEvents(20)));
             String crash = CrashLog.read(this);
             if (crash.isEmpty()) {
                 report.put("last_crash", org.json.JSONObject.NULL);
             } else {
                 report.put("last_crash", new org.json.JSONObject()
-                    .put("summary", CrashLog.sanitize(CrashLog.summarize(crash)))
-                    .put("raw_sanitized", CrashLog.sanitize(crash)));
+                    .put("summary", CrashLog.summarize(crash)).put("trace", crash));
             }
             org.json.JSONArray crashes = new org.json.JSONArray();
-            for (CrashLog.Entry entry : CrashLog.history(this)) {
+            for (CrashHistory.Entry entry : CrashLog.history(this)) {
                 crashes.put(new org.json.JSONObject()
                     .put("at", entry.occurredAt)
-                    .put("type", entry.type)
-                    .put("message", entry.message));
+                    .put("type", entry.type));
             }
             report.put("crash_history", crashes);
+            report.put("key_protection", new org.json.JSONObject()
+                .put("storage", KeystoreKeys.protection(StoreKeys.STORAGE))
+                .put("audit_anchor", KeystoreKeys.protection(StoreKeys.ANCHOR))
+                .put("device_identity", KeystoreKeys.protection(DeviceIdentity.SIGNER_ALIAS))
+                .put("device_seed", KeystoreKeys.protection(DeviceIdentity.SEED_ALIAS)));
             report.put("skipped_undecryptable_rows", store.skippedUndecryptable);
-            report.put("note", "Best effort: crash messages are sanitized (no exception text, no absolute "
-                + "paths) and no memory or task payloads are read, but review the file before sharing.");
+            report.put("note", "Crash entries hold exception types and stack frames only. No memory or task text, "
+                + "query, prompt or key is included. Review the file before sharing it.");
             return report;
         }
     }
@@ -415,7 +413,7 @@ public final class AuditActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
-        store.close();
+        if (store != null) store.close();
         super.onDestroy();
     }
 }

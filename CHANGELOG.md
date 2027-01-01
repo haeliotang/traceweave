@@ -6,6 +6,58 @@ what changed between versions; the prototype disclaimer from the README still ap
 
 ## Unreleased
 
+### Post-quantum migration
+
+One library, `agent_os/crypto`, now does the cryptography of the node and both apps, apart from keys
+in the Android Keystore and the Edge private computation. Suites and policy are in one place. The design is in `security/CRYPTO-ARCHITECTURE.md`. **Tested on computers only, not on a phone,
+and not reviewed by an outside expert.**
+
+What changed:
+
+- Traffic between Traceweave devices uses TLS 1.3 with X25519MLKEM768 and nothing else. This
+  replaces libp2p, Noise and Ed25519 in phone sync, and TRPT/1 and token-only HTTP in the node.
+- Identity, device, handoff, approval and release signatures need ML-DSA-65 **and** ECDSA P-256.
+  Recovery also needs SLH-DSA. Identity and device ids no longer depend on a key.
+- Passphrase files use Argon2id (64 MiB) and AES-256-GCM: `.taos` archives (`TAOS4`), node backups
+  and handoffs (`TWPH4`), and `.edgea` archives (`TFEDGE02`). Archives fetched from a phone are
+  encrypted now.
+- Pairing shows twelve digits; each person types the half that the other screen shows.
+- Memory archives have data schema 7. They say how many damaged records were left out and why an audit
+  trail is not complete.
+- The app database is version 21: history is stored sealed and the audit chain has a keyed anchor.
+- Release directories can carry a signed manifest. The release key does not exist yet, so there is
+  no signed release.
+- `agent_os/core` lost its unused cryptography, vault and peer code.
+
+What you must do:
+
+- **Pair phones again.** Old pairings do not work, and both phones need the new version. This also
+  replaces the pairing and channel-binding entries under "Other changes" below.
+- **Enter the cloud API key again** in the app settings.
+- **Move old node files** with `traceweave-node migrate`. It brings content over, but no identity,
+  devices or grants: make or join an identity, enrol the devices and authorise tasks again.
+- **Sign owner approvals again.** Approvals made with ECDSA alone are refused.
+- Confirm once when you import an older `.taos` archive, then export a new one. Older app versions
+  cannot read new archives, and the database cannot go back.
+- Older plain `.tar.gz` device archives stay unencrypted, and `TFEDGE01` archives need
+  `--legacy-container` or `edge_encrypted_archive.py migrate`.
+
+What stays classical:
+
+- the Android signature of the APK, and TLS to cloud model services and GitHub;
+- Groth16 proofs over BLS12-381 and the base oblivious transfer of the private computation;
+- Ed25519 signatures inside imported `weave-record/1` files, which another project defines;
+- anything recorded from older versions: a future quantum computer may read it, and nothing here
+  can change that.
+
+### `weave-record/1` is retired
+
+- `weave-import` and `weave-verify --promote true` refuse containers of this format unless
+  `--accept-retired-format true` is given: the embedded verifier can call a forged one `valid` (Hyphaweave S-01,
+  S-19, S-20). Stored containers stay as they are and readable; every output marks them as retired.
+
+### Other changes
+
 - `native/zk_alignment`: arkworks 0.5 -> 0.6 (ark-crypto-primitives 0.6.1), clearing
   RUSTSEC-2026-0664 (Merkle multi-proofs, which this crate does not use) and RUSTSEC-2025-0055,
   and dropping the unmaintained paste. The circuit, the proof package format and the verifier

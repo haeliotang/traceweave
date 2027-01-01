@@ -3,8 +3,9 @@
 > 以 `AgentStore.DATABASE_VERSION`、`AndroidManifest.xml` 与
 > [production_signing_decision.md](../docs/production_signing_decision.md) 为准。
 >
-> 当前事实：包名 `com.inceptless.traceweave`、schema **17**、已发布 v0.1.0–v0.1.4（开发密钥侧载）、
-> 开发签名密钥别名 `agent-os-rotation-20261025`、Keychain service `com.inceptless.traceform.agentos.signing`。
+> 当前事实：包名 `com.inceptless.traceweave`、数据库 schema **21**（工作区；已发布的 v0.1.4 为 17）、已发布 v0.1.0–v0.1.4（开发密钥侧载）、
+> 开发签名密钥别名 `agent-os-rotation-20261025`、口令在登录 Keychain。
+> service 名称在两份文档里不同，使用前必须核对，见[发布操作手册第 0 节](../docs/release_runbook_2026-10-31.md)。
 >
 > **定位更新（2026-11-13）：** 本文描述的 Android 应用是「个人计算基底」的**设备适配器原型**，
 > 不是架构本身。可移植核心、macOS 参考节点与身份恢复的主研究线见根目录 README 与
@@ -36,7 +37,7 @@ This is an independent Android application prototype in the Traceform repository
 - Request `RECEIVE_BOOT_COMPLETED` for persisted jobs. The manifest also declares `INTERNET` and `ACCESS_NETWORK_STATE` for optional cloud reasoning; local task execution works with system airplane mode enabled, but that does not prove zero egress in every app state. Sensor collection is off by default. The optional Traceform adapter uses its signature-protected Binder interface and is off by default; it does not access Traceform's private database. Use synthetic content only during validation.
 - Android app backup remains disabled. A user-created archive is the only portable backup in this prototype.
 
-The app manifest declares `INTERNET` for optional cloud reasoning. Sensor collection is off by default, starts only from the visible control, and stops when the main Activity pauses. Microphone, Bluetooth, and accessibility functions require their own user-controlled access. Cloud API keys are encrypted with an Android Keystore key before being stored in app-private `SharedPreferences`; legacy plaintext values migrate on load. This prototype's redaction is not a complete privacy boundary.
+The app manifest declares `INTERNET` for optional cloud reasoning. Sensor collection is off by default, starts only from the visible control, and stops when the main Activity pauses. Microphone, Bluetooth, and accessibility functions require their own user-controlled access. Cloud API keys are encrypted with an Android Keystore key before being stored in app-private `SharedPreferences`; a key stored by an older version cannot be carried over and must be entered again. This prototype's redaction is not a complete privacy boundary.
 
 **Daemon deployment status:** Rust `agentosd` is disabled. Its binary exits with status 78, the deployment script and Magisk installer reject deployment, Magisk init/hooks and Android watchdog scripts are inert, and non-test builds reject file-backed Rust SQLite stores. The Android app has no TCP/UDS daemon client path. Do not re-enable a standalone daemon until authenticated IPC, per-action authorization, and encrypted persistence are implemented. The Android Binder service binds sessions to the caller UID and capability requests require an explicit approval tap.
 
@@ -44,22 +45,43 @@ The app manifest declares `INTERNET` for optional cloud reasoning. Sensor collec
 
 The calendar and deterministic Markdown editors work locally. The Markdown editor also offers a model-assisted document path: select context, approve one exact request, edit the returned proposal, then separately confirm the file picker/save. Model output cannot choose a URI, call tools or grant permissions. See [the 0.4.0 model-document acceptance](../docs/agent_os_model_document_acceptance.md). Cancellation discards a late result; failures do not retry automatically. General tasks first show an explicit memory selection. Global cloud configuration permits previews only: each actual planning request needs approval of its exact endpoint and payload, valid once for up to five minutes within the process. Execution synthesis and background recovery remain local. No task-level cloud approval is exported. See [the verified-document and privacy acceptance](../docs/agent_os_documents_privacy_acceptance.md). See [the current action-flow acceptance](../docs/agent_os_actions_acceptance.md) for the draft/handoff/result and memory-review boundaries. The 2026-10-24 Phase 1 rerun exercised all seven exit gates on an isolated Pixel 6a package: six gates passed, and the power/background gate has a recorded but screen-dominated 28-second measurement. See [the current acceptance record](../docs/agent_os_phase1_acceptance.md) and [current device receipt](../artifacts/agent_os/phase1/phase1_rerun_20261024_device_receipt.json); the older `phase1_mvp_complete_device_receipt.json` describes a previous build. Legacy workflow notes remain notes; only validated v1 document recipes can create executable workflow runs.
 
-## Archive: encryption envelope v3, data schema v5
+## Archive: envelope `TAOS4`, data schema 7
 
-The `.taos` file is a binary envelope followed by authenticated ciphertext:
+A `.taos` file is one envelope of the capability layer (`agent_os/crypto/src/envelope.rs`), suite `0x0201`:
+
+| Field | Encoding |
+|---|---|
+| Magic | ASCII `TWEV` |
+| Envelope version | unsigned 8-bit integer, `1` |
+| Suite | unsigned 16-bit big-endian integer, `0x0201` |
+| Key derivation profile | unsigned 8-bit integer; `1` is Argon2id with 64 MiB, 3 passes, 4 lanes |
+| Purpose | length (32-bit), then `traceweave/sealed/memory-archive/v4` |
+| Context | length (32-bit), then `TAOS4` |
+| Salt | 32 random bytes |
+| Check | 32 bytes that commit the file to one passphrase |
+| Wrapped data key | 12-byte nonce, 32-byte key encrypted with AES-256-GCM, 16-byte tag |
+| Content | 12-byte nonce, AES-256-GCM ciphertext, 16-byte tag |
+
+Argon2id stretches the passphrase; HKDF-SHA384 derives the wrapping key and the check value from the result. Everything before a ciphertext is authenticated with it. The file names a profile, never the costs, so a crafted file cannot ask for weak or unbounded work. The passphrase is normalised to Unicode NFC and encoded as UTF-8. Export needs at least 12 characters; a long, unique passphrase is recommended.
+
+The decrypted UTF-8 JSON document has `format: com.inceptless.traceweave.memory`, `schemaVersion: 7`, and arrays for `tasks`, `memories`, `audit`, and `tombstones`. Task records include the execution version, committed step, checkpoint content, and result. Memory records include `source` and `sourceReference`. `omittedRecords` counts records that were damaged and left out; `auditReason` says why the audit trail is not complete (`size_limit`, `rows_unverified` or `anchor_broken`). Audit rows with digest version 3 carry their `origin`. Data schemas 1 to 6 can still be imported; they have none of these fields, and older app versions reject schema 7. Export removes live file URIs from receipts, retaining historical origin identifiers. Import forces task policy to local-only and never installs file grants or cloud approvals. A dispatched action imported on another installation becomes outcome-unknown and cannot replay. Archives cap at 32 MiB and 20,000 total records.
+
+Import rejects unknown versions, suites and profiles, damaged authentication tags, malformed UTF-8, invalid IDs/statuses, duplicate records, and inconsistent task history. The archive is encrypted at rest, but plaintext exists briefly in app memory during export/import. This format has not received an independent cryptographic audit and has not been checked on a device. It is a prototype migration format, not a production security certification.
+
+### Older archives, versions 1 to 3 (read only)
+
+Released versions up to 0.1.4 write this format. The app reads it only after a separate confirmation, marks the import as legacy, and never writes it.
 
 | Field | Encoding |
 |---|---|
 | Magic | ASCII `TAOS` |
-| Encryption format version | unsigned 8-bit integer, currently `3` |
+| Encryption format version | unsigned 8-bit integer, `1` to `3` |
 | PBKDF2 iteration count | unsigned 32-bit big-endian integer, fixed at `600000` |
 | Salt | 16 random bytes |
 | AES-GCM nonce | 12 random bytes |
 | Ciphertext | AES-256-GCM, 128-bit authentication tag |
 
-The complete header is AES-GCM additional authenticated data. The passphrase is encoded as UTF-8 and processed with PBKDF2-HMAC-SHA256. The decrypted UTF-8 JSON document has `format: org.traceform.agentos.memory`, `schemaVersion: 5`, and arrays for `tasks`, `memories`, `audit`, and `tombstones`. Task records include the execution version, committed step, checkpoint content, and result. Memory records include `source` and `sourceReference`; older archives import with source `user`, matching the earlier manual-entry-only UI. The importer remains compatible with data schema versions 1–4. Schema 5 carries document receipts, selected memory snapshots and individual review decisions; older app versions reject it. Export removes live file URIs from receipts, retaining historical origin identifiers. Import forces task policy to local-only and never installs file grants or cloud approvals. A dispatched action imported on another installation becomes outcome-unknown and cannot replay. Archives cap at 32 MiB and 20,000 total records. The key-derivation work factor follows OWASP's current PBKDF2-HMAC-SHA256 guidance ([Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)).
-
-Export enforces a 12-character minimum and recommends a long, unique passphrase. Import rejects unsupported versions and work factors, damaged authentication tags, malformed UTF-8, invalid IDs/statuses, duplicate records, and inconsistent task history. It never accepts a work factor from an arbitrary range, which also bounds import work. The archive is encrypted at rest, but plaintext exists briefly in app memory during export/import. This format has not received an independent cryptographic audit. On the GrapheneOS Pixel 6a, PBKDF2-HMAC-SHA256 derivation at 600,000 iterations measured a median of 3,089.1 ms across three device measurements. This is a prototype migration format, not a production security certification.
+The complete header is additional authenticated data and the key comes from PBKDF2-HMAC-SHA256. After importing an old archive, export a new one and delete the old file: its key derivation is weaker.
 
 Deletion removes task content and its audit events from the local database while retaining a typed tombstone. Memory deletion works the same way. Deleting a memory record does not rewrite prior task snapshots or user-created output files; those task/file copies must be deleted separately. This is a logical database deletion, not a forensic secure erase: SQLite pages or its write-ahead log may retain old encrypted payload bytes until reused. Tombstones are included in later exports and take precedence during import, so an older archive cannot restore deleted content after the tombstone has reached the destination. Import asks the user whether to keep local memories or replace them from the archive when IDs conflict; task conflicts remain local to avoid replacing a live execution journal. There is no automatic synchronization, tombstone garbage collection, or recovery if the user loses the archive passphrase. Users must carry the latest archive to propagate deletions.
 
@@ -84,7 +106,7 @@ python3 agent_os/scripts/build_android.py \
 
 The signed development APK and its source-digest report are written under the ignored `agent_os/build/` directory. The development keystore must remain outside version control and must not be used as a release key.
 
-The current local development signer is `agent_os/build/agent-os-rotation-20261025.p12` (alias `agent-os-rotation-20261025`). Its passphrase is stored in this Mac's login Keychain under service `com.inceptless.traceform.agentos.signing` and account `agent-os-rotation-20261025`; keep both the ignored keystore file and Keychain item for future same-signer updates. Replacing this signer requires an app-data archive migration and temporarily disconnects the signature-protected Traceform Edge provider.
+The current local development signer is `agent_os/build/agent-os-rotation-20261025.p12` (alias `agent-os-rotation-20261025`). Its passphrase is stored in this Mac's login Keychain under account `agent-os-rotation-20261025`. The service name is `com.inceptless.traceform.agentos.signing` or `com.inceptless.traceweave.agentos.signing`: documents disagree and nobody has checked, so look it up as described in [the release runbook, section 0](../docs/release_runbook_2026-10-31.md) before use. Keep both the ignored keystore file and Keychain item for future same-signer updates. Replacing this signer requires an app-data archive migration and temporarily disconnects the signature-protected Traceform Edge provider.
 
 ## Stage 2 status and next gate
 

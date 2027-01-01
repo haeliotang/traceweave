@@ -27,7 +27,7 @@ public final class SyntheticMemoryPressureJob extends JobService {
                 report.put("baseline_admitted", true);
                 if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
                 child = new ProcessBuilder(new File(getApplicationInfo().nativeLibraryDir,
-                    "libtraceform_memory_pressure.so").getAbsolutePath()).start();
+                    "libtraceweave_memory_pressure.so").getAbsolutePath()).start();
                 JSONArray samples = new JSONArray();
                 boolean rejected = false;
                 try (BufferedReader reader = new BufferedReader(new InputStreamReader(child.getInputStream()));

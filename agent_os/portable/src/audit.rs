@@ -29,6 +29,15 @@ impl AuditChain {
         Self { entries: Vec::new() }
     }
 
+    /// The chain that these payloads, given by their hashes, lead to.
+    pub fn from_payload_hashes(hashes: impl IntoIterator<Item = [u8; 32]>) -> Self {
+        let mut chain = Self::new();
+        for payload_hash in hashes {
+            chain.push(payload_hash);
+        }
+        chain
+    }
+
     pub fn len(&self) -> usize {
         self.entries.len()
     }
@@ -60,13 +69,16 @@ impl AuditChain {
     /// Append a payload and return its entry. Payloads are opaque bytes; the substrate does
     /// not embed device-specific fields in the hash.
     pub fn append(&mut self, payload: &[u8]) -> AuditEntry {
+        self.push(Sha256::digest(payload).into())
+    }
+
+    fn push(&mut self, payload_hash: [u8; 32]) -> AuditEntry {
         let seq = self.entries.len() as u64 + 1;
         let prev_hash = self
             .entries
             .last()
             .map(|entry| entry.hash)
             .unwrap_or([0u8; 32]);
-        let payload_hash: [u8; 32] = Sha256::digest(payload).into();
         let hash = Self::entry_hash(seq, &prev_hash, &payload_hash);
         let entry = AuditEntry {
             seq,

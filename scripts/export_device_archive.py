@@ -2,12 +2,18 @@
 # SPDX-FileCopyrightText: 2026 Inceptless <support@inceptless.com>
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-"""Serve a one-time, USB-only archive of this Termux device's local data."""
+"""Serve a one-time, USB-only archive of this Termux device's local data.
+
+The one-time token is typed by the user on the computer and is never sent. Both sides derive two
+values from it: the path of the request, and the key of an authentication code over the archive.
+A process that listens on the forwarded port therefore learns nothing that lets it forge an archive.
+"""
 
 from __future__ import annotations
 
 import datetime
 import hashlib
+import hmac
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import io
 import json
@@ -25,9 +31,20 @@ import uuid
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEVICE_PORT = 18765
+MAC_HEADER = "X-Traceweave-Archive-Mac"
 EXCLUDED_NAMES = {".device_fingerprint_salt", ".traceform_archive_device_id"}
 EXCLUDED_SUFFIXES = (".lock", ".pid", ".log", ".tmp", ".part", "-wal", "-shm")
 SQLITE_SUFFIXES = (".sqlite", ".sqlite3", ".db")
+
+
+def request_path(token: str) -> str:
+    return "/archive/" + hmac.new(token.encode(), b"traceweave/device-archive/request/v2", hashlib.sha256).hexdigest()
+
+
+def archive_mac(token: str):
+    """An HMAC object over the archive bytes, under a key used for nothing else."""
+    key = hmac.new(token.encode(), b"traceweave/device-archive/content/v2", hashlib.sha256).digest()
+    return hmac.new(key, digestmod=hashlib.sha256)
 
 
 class HashingLimitedReader:
@@ -193,10 +210,11 @@ def build_archive(output_path: Path) -> dict:
 
 class ArchiveHandler(BaseHTTPRequestHandler):
     archive_path: Path
-    transfer_token: str
+    path_expected: str
+    authentication_code: str
 
     def do_GET(self):
-        if self.path != f"/archive/{self.transfer_token}":
+        if not hmac.compare_digest(self.path.encode(), self.path_expected.encode()):
             self.send_error(404)
             return
         size = self.archive_path.stat().st_size
@@ -204,6 +222,7 @@ class ArchiveHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/gzip")
         self.send_header("Content-Length", str(size))
         self.send_header("Cache-Control", "no-store")
+        self.send_header(MAC_HEADER, self.authentication_code)
         self.end_headers()
         with self.archive_path.open("rb") as archive:
             shutil.copyfileobj(archive, self.wfile, length=1024 * 1024)
@@ -220,10 +239,15 @@ def main() -> int:
             archive_path = Path(scratch) / "device-archive.tar.gz"
             manifest = build_archive(archive_path)
             transfer_token = secrets.token_urlsafe(32)
+            code = archive_mac(transfer_token)
+            with archive_path.open("rb") as archive:
+                while chunk := archive.read(1024 * 1024):
+                    code.update(chunk)
             handler = type(
                 "DeviceArchiveHandler",
                 (ArchiveHandler,),
-                {"archive_path": archive_path, "transfer_token": transfer_token},
+                {"archive_path": archive_path, "path_expected": request_path(transfer_token),
+                 "authentication_code": code.hexdigest()},
             )
             server = HTTPServer(("127.0.0.1", DEVICE_PORT), handler)
             server.timeout = 15 * 60

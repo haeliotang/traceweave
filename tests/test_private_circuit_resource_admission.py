@@ -9,6 +9,8 @@ import sys
 import tempfile
 import unittest
 
+from scripts import owner_approval_fixture as approvals
+
 
 class TestPrivateCircuitResourceAdmission(unittest.TestCase):
     def test_large_snapshot_limits_and_running_resource_rejection(self):
@@ -94,8 +96,6 @@ public final class ResourceTest {
                 os.kill(pid, 0)
 
     def test_android_uniform_admission_and_fixed_circuit_pin(self):
-        if not shutil.which('javac') or not shutil.which('java'):
-            self.skipTest('Java compiler/runtime unavailable')
         root = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)
@@ -120,6 +120,10 @@ public class Context {
             harness.write_text('''package com.inceptless.traceweave.edge;
 public class AdmissionTest {
     public static void main(String[] args) throws Exception {
+        // The only entry for other packages is the one that checks approvals and spends the session.
+        for (java.lang.reflect.Method method : UniformPrivateAlignment.class.getDeclaredMethods())
+            if (java.lang.reflect.Modifier.isPublic(method.getModifiers()) && !method.getName().equals("computeApproved"))
+                throw new AssertionError("exported without a session ledger: " + method);
         android.content.Context context = new android.content.Context();
         context.cache = new java.io.File(args[0]);
         java.io.File circuit = new java.io.File(context.cache,"bad-circuit.txt");
@@ -152,19 +156,12 @@ public class AdmissionTest {
             throw new AssertionError("insufficient memory accepted");
         }
         // A spent approved session is rejected before low-memory admission.
-        java.security.KeyPairGenerator keys=java.security.KeyPairGenerator.getInstance("EC");keys.initialize(256);
-        java.security.KeyPair[] pairs={keys.generateKeyPair(),keys.generateKeyPair()};
-        java.security.PublicKey[] owners={pairs[0].getPublic(),pairs[1].getPublic()};
+        String[] signer={args[1],args[2],args[3]};
+        byte[][] owners=OwnerAuthentication.readOwners(context.cache,"owner");
         byte[] replayBindings=new byte[192];
         java.nio.file.Files.write(new java.io.File(context.cache,"bindings.bin").toPath(),replayBindings);
         String approvedPin="ba00463c74f7899a069305ab7edf8041234dea76ae6fb5a430182191c924dca2";
-        for(int owner=0;owner<2;owner++) {
-            java.security.Signature signer=java.security.Signature.getInstance("SHA256withECDSA");
-            signer.initSign(pairs[owner].getPrivate());
-            signer.update("traceform.gw.compute-approval.v2\\0".getBytes("UTF-8"));signer.update((byte)owner);
-            signer.update(approvedPin.getBytes("US-ASCII"));signer.update(replayBindings);
-            java.nio.file.Files.write(new java.io.File(context.cache,"owner"+owner+".sig").toPath(),signer.sign());
-        }
+        OwnerSigner.approve(signer,context.cache,"compute",approvedPin,replayBindings);
         context.manager.available=0;context.manager.low=true;
         boolean resourceRejected=false;
         try { UniformPrivateAlignment.computeApproved(context,command,circuit,context.cache,owners,bits); }
@@ -204,10 +201,9 @@ public class AdmissionTest {
     }
 }''')
             sources = ['PrivateAlignmentOutput', 'PrivateParticipant', 'UniformPrivateAlignment', 'OwnerAuthentication', 'AlignmentQueryLease', 'ComputationSessions']
-            compiled = subprocess.run(['javac', '--release', '8', '-d', directory,
-                *[str(root / 'android/src/com/inceptless/traceweave/edge' / (name + '.java')) for name in sources],
-                str(manager), str(context), str(harness)], capture_output=True)
-            self.assertEqual(compiled.returncode, 0, compiled.stderr.decode())
-            result = subprocess.run(['java', '-cp', directory, 'com.inceptless.traceweave.edge.AdmissionTest',
-                directory], capture_output=True, timeout=10)
+            approvals.compile_java(directory, [
+                *(root / f'android/src/com/inceptless/traceweave/edge/{name}.java' for name in sources),
+                manager, context, harness])
+            result = approvals.java(directory, 'com.inceptless.traceweave.edge.AdmissionTest', directory,
+                                    *approvals.owners(directory))
             self.assertEqual(result.returncode, 0, result.stderr.decode())

@@ -3,26 +3,29 @@
 
 [package]
 name = "traceweave-sync"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
+rust-version = "1.88"
 authors = ["Inceptless <support@inceptless.com>"]
 license = "AGPL-3.0-or-later"
-description = "Traceweave cross-device sync transport (default off, synthetic tests only)"
+description = "Traceweave phone sync and pairing, protocol 2, over the project's hybrid channel"
 
 [lib]
 name = "traceweave_sync"
 path = "src/lib.rs"
 crate-type = ["lib", "cdylib"]
 
-[[bin]]
-name = "sync-probe"
-path = "src/bin/sync_probe.rs"
-
 [dependencies]
-futures = "0.3"
-libp2p = { version = "=0.57.1", default-features = false, features = ["tokio", "tcp", "noise", "yamux", "ed25519", "request-response", "cbor", "mdns"] }
-sha2 = "0.10"
 jni = "0.21"
-getrandom = "0.3"
-p256 = { version = "0.14", features = ["ecdsa", "pkcs8"] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "sync", "io-std"] }
+mdns-sd = { version = "0.23.1", default-features = false }
+rustls = { version = "0.23.49", default-features = false, features = ["std"] }
+traceweave-crypto = { path = "../crypto", features = ["tls"] }
+# Its Java entry points are exported from this library, so the agent app ships one .so.
+traceweave-crypto-jni = { path = "../crypto_jni" }
+
+[profile.dev]
+opt-level = 2
+
+[profile.release]
+strip = "symbols"
+lto = "thin"

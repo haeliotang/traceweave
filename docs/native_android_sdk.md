@@ -5,6 +5,12 @@ contains an ARM64 C++ library, an Android foreground service, private SQLite
 storage and a start/stop activity. It is development-signed and debuggable; it is
 not a consumer release or a validated medical product.
 
+The databases, model snapshots and receipts of this app are plain files in its private directory.
+They rely on Android's file-based encryption and the app sandbox only: there is no encryption by
+the app itself. Root access to an unlocked phone, or a debug build with `run-as`, can read them.
+Backup is off (`allowBackup="false"`). Android file encryption is symmetric, so a quantum computer
+does not change this. The app is a prototype and must not hold data that needs more protection.
+
 `NativeCore` provides robust scaling, kinetic quantization and Monte Carlo
 occupancy from caller-supplied time-conditioned CDF tables. `ModelEngine` loads
 the model/normalizer asset pair. The generated `traceweave-sdk.jar` requires the
@@ -130,6 +136,13 @@ successfully, and temporary network permission was revoked. Receipt:
 `private_participant_activity_cancel_pixel.json`. This establishes this explicit
 debug Activity-exit path, not arbitrary process death, background restrictions
 or separate-owner production lifecycle behavior.
+
+> Changed on 2026-12-27: `PrivateParticipant`, `ApprovedPrivateAlignment` and
+> `UniformPrivateAlignment.run` are no longer public. An app starts a computation with
+> `ProofVerifier.computeAndVerify` or `UniformPrivateAlignment.computeApproved`. Both write the
+> session to `computation_sessions.bin` before the participant starts and never release it. The
+> descriptions and receipts below are from before this change. `build_native_lifecycle_probe.py`
+> now needs `--ndk-root`, and `verify_computation_restart_usb.py` runs the restart check.
 
 `PrivateParticipant.runPinnedCircuit` copies a caller-supplied public circuit
 to a unique app-private cache file, with a 64MiB size limit, and checks SHA-256
@@ -1473,7 +1486,13 @@ Development builds in separate output directories can reuse an existing signing
 identity with `build_native_android.py --keystore /absolute/path/to/development.keystore`.
 A supplied key must already exist; an absent key fails before native compilation
 rather than generating a replacement identity. With no option, the existing
-per-output-directory development-key behavior remains. Verify the signed APK
+per-output-directory development-key behavior remains. A generated key gets a random password,
+stored next to it in `development.password` (mode 0600, ignored by Git). For a key made elsewhere,
+put its password in an environment variable and pass the variable's name with `--password-env`
+(and its alias with `--key-alias`); a password is never accepted on the command line.
+Older builds used a password that is printed in the public repository history. Treat such a key as
+disclosed if the file ever left this computer: change its password, or make a new key and
+reinstall. Verify the signed APK
 certificate against the installed package before upgrading; never uninstall the
 primary app to work around a certificate mismatch. This is local development
 signing and does not establish release-key management or final deployment.

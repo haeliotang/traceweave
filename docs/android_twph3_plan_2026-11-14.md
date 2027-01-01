@@ -1,5 +1,11 @@
 # Android TWPH3 plan (G1)
 
+> **Cryptography replaced (2026-12-27).** What this document says about TWPH2 and TWPH3 handoffs
+> is history. The current design is in
+> [security/CRYPTO-ARCHITECTURE.md](../security/CRYPTO-ARCHITECTURE.md), section 5.3 (format 4,
+> `TWPH4`). There is no writer for the older formats, and only `migrate` reads them. Reviews,
+> tests and sign-offs of the old design do not carry over to the new one.
+
 Status: implemented and device-tested on an isolated variant. No Android code changes on `main`; the
 frozen 0.1.5 app keeps PBKDF2. The writer lives on `trackb/production-export` (`0f06486`, isolated
 variant `f8b6b2b`) and does not change the 0.1.5 database schema. A Pixel 6a round-trip passed with

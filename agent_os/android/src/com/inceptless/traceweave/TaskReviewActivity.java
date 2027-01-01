@@ -38,6 +38,7 @@ public final class TaskReviewActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        if (StoreUpgradeActivity.redirect(this)) return;
         store = new AgentStore(this);
         en = "en".equals(getSharedPreferences("agent_os_prefs", MODE_PRIVATE).getString("app_lang", "zh"));
         document = state == null ? getIntent().getBooleanExtra(EXTRA_DOCUMENT, false) : state.getBoolean("document", false);
@@ -70,7 +71,7 @@ public final class TaskReviewActivity extends Activity {
         if (busy && localRequest != null) {
             try { cancelLocalRequest(); } catch (Exception ignored) { LocalModelDraft.cancel(localRequest); }
         }
-        if (!busy) store.close();
+        if (!busy && store != null) store.close();
         super.onDestroy();
     }
 

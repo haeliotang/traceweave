@@ -1,5 +1,14 @@
 # Experimental alignment proof backend
 
+**Not post-quantum, not for real models.** The proof is Groth16 over BLS12-381. A quantum computer
+breaks its pairing assumption: false statements can then be proved, and no signature around the
+proof repairs that. The hybrid owner approval protects who approved a proof, not whether it is
+sound. The zero-knowledge property itself does not rest on that assumption, so published proofs
+do not reveal the models later. The setup is generated locally by one party: whoever ran `fixture`
+could have kept the trapdoor and forge proofs today. Before any real use, a reviewed post-quantum
+proof system without such a setup (or, for classical security only, a multi-party ceremony) is
+required. Until then every key and proof here is synthetic.
+
 This independent Rust module pins Arkworks 0.5 dependencies and locks their
 resolved versions. It implements scalar-field bounds, circuit-enforced integer
 ranges, metric symmetry/zero diagonals/triangle inequalities, exact transport
@@ -66,12 +75,12 @@ protection; production must keep it in the app's private persistent storage.
 
 The Android SDK now requires two distinct trusted owner public keys. Both owners
 sign a domain-separated approval containing their ordered position, the trusted
-verifying-key SHA256, all packed public inputs and the exact proof. Standard
-SHA256withECDSA verifies both signatures before proof verification or session
-consumption. The app takes bounded private snapshots first to prevent public
-package replacement between signature and proof checks. The host Java fixture
-accepts valid approvals and rejects a replacement owner or changed statement;
-private signing keys stay in memory. This is trusted-key authentication, not
+verifying-key SHA256, all packed public inputs and the exact proof. Both hybrid
+signatures (revision 2 in `docs/zero_knowledge_alignment_protocol.md`) are verified
+before proof verification or session consumption. The device results below were
+made with revision 1, plain ECDSA signatures, and do not cover revision 2. The app takes bounded private snapshots first to prevent public
+package replacement between signature and proof checks. `tests/test_proof_owner_approval.py`
+accepts valid approvals and rejects a replacement owner or changed statement. This is trusted-key authentication, not
 identity enrollment or validation that a model represents a particular person.
 The updated APK was installed and verified a new signed synthetic session on
 Pixel, then rejected its replay. A modified owner signature is rejected by Java

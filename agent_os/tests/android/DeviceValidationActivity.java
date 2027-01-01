@@ -5,7 +5,6 @@ package com.inceptless.traceweave;
 
 import android.app.Activity;
 import android.app.job.JobScheduler;
-import android.content.ContentValues;
 import android.content.Intent;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
@@ -21,13 +20,11 @@ import org.json.JSONObject;
 
 import java.io.FileOutputStream;
 import java.io.ByteArrayInputStream;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
-import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -57,13 +54,8 @@ public final class DeviceValidationActivity extends Activity {
     static final String ACTION_VERIFY_SENSOR_OPT_IN = "com.inceptless.traceweave.validation.VERIFY_SENSOR_OPT_IN";
     static final String ACTION_VERIFY_DAEMON_UNAVAILABLE = "com.inceptless.traceweave.validation.VERIFY_DAEMON_UNAVAILABLE";
     static final String ACTION_VERIFY_CLOUD_KEY_STORAGE = "com.inceptless.traceweave.validation.VERIFY_CLOUD_KEY_STORAGE";
-    static final String ACTION_VERIFY_NATIVE_CORE_AND_JNI = "com.inceptless.traceweave.validation.VERIFY_NATIVE_CORE_AND_JNI";
-    static final String ACTION_VERIFY_FULL_RUST_STORE = "com.inceptless.traceweave.validation.VERIFY_FULL_RUST_STORE";
-    static final String ACTION_VERIFY_ZERO_COPY_AND_EMBEDDED_JS = "com.inceptless.traceweave.validation.VERIFY_ZERO_COPY_AND_EMBEDDED_JS";
-    static final String ACTION_VERIFY_ABCD_ALL_IN_ONE = "com.inceptless.traceweave.validation.VERIFY_ABCD_ALL_IN_ONE";
-    static final String ACTION_VERIFY_PHASE9_ALL_IN_ONE = "com.inceptless.traceweave.validation.VERIFY_PHASE9_ALL_IN_ONE";
-    static final String ACTION_VERIFY_PHASE10_ALL_IN_ONE = "com.inceptless.traceweave.validation.VERIFY_PHASE10_ALL_IN_ONE";
-    static final String ACTION_VERIFY_PHASE11_TCE_ALL_IN_ONE = "com.inceptless.traceweave.validation.VERIFY_PHASE11_TCE_ALL_IN_ONE";
+    static final String ACTION_VERIFY_LOCAL_RULES = "com.inceptless.traceweave.validation.VERIFY_LOCAL_RULES";
+    static final String ACTION_VERIFY_SENSORS_VISION_HARDWARE = "com.inceptless.traceweave.validation.VERIFY_SENSORS_VISION_HARDWARE";
     private static final String TEST_PASSPHRASE = "synthetic-only-agent-os-archive-passphrase";
     private static final String TEST_TASK_TITLE = "SYNTHETIC cross-install task";
     private static final String TEST_MEMORY_CONTENT = "SYNTHETIC preference for cross-install validation";
@@ -134,20 +126,10 @@ public final class DeviceValidationActivity extends Activity {
                     result = verifyDaemonUnavailableFailsClosed();
                 } else if (ACTION_VERIFY_CLOUD_KEY_STORAGE.equals(action)) {
                     result = verifyCloudApiKeyStorage();
-                } else if (ACTION_VERIFY_NATIVE_CORE_AND_JNI.equals(action)) {
-                    result = verifyNativeCoreAndJni();
-                } else if (ACTION_VERIFY_FULL_RUST_STORE.equals(action)) {
-                    result = verifyFullRustStore();
-                } else if (ACTION_VERIFY_ZERO_COPY_AND_EMBEDDED_JS.equals(action)) {
-                    result = verifyZeroCopyAndEmbeddedJs();
-                } else if (ACTION_VERIFY_ABCD_ALL_IN_ONE.equals(action)) {
-                    result = verifyAbcdAllInOne();
-                } else if (ACTION_VERIFY_PHASE9_ALL_IN_ONE.equals(action)) {
-                    result = verifyPhase9AllInOne();
-                } else if (ACTION_VERIFY_PHASE10_ALL_IN_ONE.equals(action)) {
-                    result = verifyPhase10AllInOne();
-                } else if (ACTION_VERIFY_PHASE11_TCE_ALL_IN_ONE.equals(action)) {
-                    result = verifyPhase11TceAllInOne();
+                } else if (ACTION_VERIFY_LOCAL_RULES.equals(action)) {
+                    result = verifyLocalRules();
+                } else if (ACTION_VERIFY_SENSORS_VISION_HARDWARE.equals(action)) {
+                    result = verifySensorsVisionHardware();
                 } else {
                     result = runMigrationAndKdf();
                 }
@@ -202,117 +184,72 @@ public final class DeviceValidationActivity extends Activity {
             "validation-model", CloudModelConfig.DEFAULT_TIMEOUT_MILLIS, CloudModelConfig.DEFAULT_TEMPERATURE);
         if (!config.save(this)) throw new IllegalStateException("Could not save synthetic key through Android Keystore");
         String encrypted = prefs.getString("cloud_api_key", "");
-        if (!encrypted.startsWith("android-keystore:v1:") || encrypted.contains(syntheticKey)) {
+        if (encrypted.isEmpty() || encrypted.contains(syntheticKey)) {
             throw new IllegalStateException("API key was not stored as a Keystore-encrypted value");
         }
         if (!syntheticKey.equals(CloudModelConfig.load(this).apiKey)) {
             throw new IllegalStateException("Keystore-encrypted API key did not round-trip");
         }
 
-        prefs.edit().putString("cloud_api_key", syntheticKey).commit();
-        if (!syntheticKey.equals(CloudModelConfig.load(this).apiKey)
-                || !prefs.getString("cloud_api_key", "").startsWith("android-keystore:v1:")) {
-            throw new IllegalStateException("Legacy plaintext API key did not migrate to Keystore storage");
-        }
+        // The key belongs to the endpoint it was entered for.
+        String endpoint = null;
+        for (java.util.Map.Entry<String, ?> entry : prefs.getAll().entrySet())
+            if ("https://example.invalid".equals(entry.getValue())) endpoint = entry.getKey();
+        if (endpoint == null) throw new IllegalStateException("The endpoint is not stored");
+        prefs.edit().putString(endpoint, "https://other.invalid").commit();
+        if (!CloudModelConfig.load(this).apiKey.isEmpty())
+            throw new IllegalStateException("The API key was given to another endpoint");
+
+        prefs.edit().putString(endpoint, "https://example.invalid").putString("cloud_api_key", syntheticKey).commit();
+        if (!CloudModelConfig.load(this).apiKey.isEmpty() || syntheticKey.equals(prefs.getString("cloud_api_key", "")))
+            throw new IllegalStateException("A plaintext API key was used or kept");
         prefs.edit().clear().commit();
-        return "PASS: API keys are Keystore-encrypted, readable, and legacy plaintext is migrated";
+        return "PASS: API keys are Keystore-encrypted and bound to their endpoint; plaintext ones are dropped";
     }
 
     private String runMigrationAndKdf() throws Exception {
-        deleteDatabase("agent_os.db");
-        AgentStore original = new AgentStore(this);
-        AgentStore.Task task;
-        byte[] sealedPayload;
-        try {
-            task = original.createTask("SYNTHETIC database migration task");
-            original.transition(task.id, AgentStore.ACTIVE);
-            try (Cursor cursor = original.getReadableDatabase().query("tasks", new String[]{"sealed_payload"},
-                    "id=?", new String[]{task.id}, null, null, null)) {
-                if (!cursor.moveToFirst()) throw new IllegalStateException("The synthetic task payload is missing");
-                sealedPayload = cursor.getBlob(0);
+        for (int version = 1; version < AgentStore.currentSchemaVersion(); version++) {
+            resetStore();
+            new OldDatabase(this, version).create();
+            try (AgentStore migrated = new AgentStore(this)) {
+                if (!migrated.finishUpgrade()) throw new IllegalStateException("Version " + version + " was not cleaned up");
+                List<AgentStore.Task> tasks = migrated.listTasks();
+                if (tasks.size() != 1 || !OldDatabase.TASK.equals(tasks.get(0).id) || !"Old task".equals(tasks.get(0).title)
+                        || !AgentStore.QUEUED.equals(tasks.get(0).status) || tasks.get(0).jobId == 0) {
+                    throw new IllegalStateException("The task of version " + version + " was not preserved");
+                }
+                if (migrated.listMemories().size() != (version < 2 ? 0 : 2)
+                        || migrated.listMemoryHistory(OldDatabase.M1).size() != (version < 16 ? 0 : 3)) {
+                    throw new IllegalStateException("The memories of version " + version + " were not preserved");
+                }
+                SQLiteDatabase database = migrated.getReadableDatabase();
+                if (database.getVersion() != AgentStore.currentSchemaVersion()
+                        || auditCount(database, OldDatabase.TASK) < OldDatabase.EVENTS
+                        || !Boolean.TRUE.equals(migrated.auditIntegrity().get("ok"))) {
+                    throw new IllegalStateException("The audit trail of version " + version + " was not preserved");
+                }
             }
-        } finally {
-            original.close();
         }
+        resetStore();
+        return "PASS: every database version is upgraded with its encrypted task, memories and audit history; "
+            + "archive sealing median=" + measureArchiveSealingMillis() + "ms";
+    }
 
-        deleteDatabase("agent_os.db");
-        SQLiteDatabase legacy = SQLiteDatabase.openOrCreateDatabase(getDatabasePath("agent_os.db"), null);
-        try {
-            legacy.execSQL("CREATE TABLE tasks (id TEXT PRIMARY KEY NOT NULL, created_at INTEGER NOT NULL, "
-                + "updated_at INTEGER NOT NULL, status TEXT NOT NULL, sealed_payload BLOB NOT NULL)");
-            legacy.execSQL("CREATE TABLE audit (id TEXT PRIMARY KEY NOT NULL, task_id TEXT NOT NULL, "
-                + "occurred_at INTEGER NOT NULL, event TEXT NOT NULL)");
-            ContentValues taskRow = new ContentValues();
-            taskRow.put("id", task.id);
-            taskRow.put("created_at", task.createdAt);
-            taskRow.put("updated_at", task.updatedAt);
-            taskRow.put("status", AgentStore.ACTIVE);
-            taskRow.put("sealed_payload", sealedPayload);
-            legacy.insertOrThrow("tasks", null, taskRow);
-            insertLegacyAudit(legacy, task.id, "task_created", task.createdAt);
-            insertLegacyAudit(legacy, task.id, "status_active", task.updatedAt);
-            legacy.setVersion(1);
-        } finally {
-            legacy.close();
-            java.util.Arrays.fill(sealedPayload, (byte) 0);
+    /** A new, empty database with new keys. */
+    private void resetStore() {
+        try (AgentStore store = new AgentStore(this)) {
+            store.getWritableDatabase();
+            store.resetLocalDatabase();
         }
-
-        AgentStore migrated = new AgentStore(this);
-        try {
-            List<AgentStore.Task> tasks = migrated.listTasks();
-            if (tasks.size() != 1 || !task.id.equals(tasks.get(0).id)
-                    || !"SYNTHETIC database migration task".equals(tasks.get(0).title)
-                    || !AgentStore.QUEUED.equals(tasks.get(0).status)
-                    || tasks.get(0).executionVersion != 0 || tasks.get(0).jobId == 0) {
-                throw new IllegalStateException("The version 1 task was not preserved");
-            }
-            if (!migrated.listMemories().isEmpty()) {
-                throw new IllegalStateException("The migrated memory table should be empty");
-            }
-
-            SQLiteDatabase database = migrated.getReadableDatabase();
-            if (database.getVersion() != AgentStore.currentSchemaVersion() || !tableExists(database, "memories")
-                    || !tableExists(database, "tombstones") || auditCount(database, task.id) != 3) {
-                throw new IllegalStateException("The version 1 to 6 migration did not preserve schema and audit data");
-            }
-        } finally {
-            migrated.close();
-        }
-
-        return "PASS: database v1→current migration preserved the encrypted task and audit history, assigned a job ID, "
-            + "and re-queued a legacy active journal entry.";
     }
 
     private String verifyMemoryProvenance() throws Exception {
-        deleteDatabase("agent_os.db");
+        resetStore();
+        new OldDatabase(this, 3).create();
         AgentStore store = new AgentStore(this);
-        AgentStore.Memory legacy;
         try {
-            legacy = store.createMemory(AgentStore.MEMORY_FACT, "SYNTHETIC legacy memory stays private");
-            Method seal = AgentStore.class.getDeclaredMethod("seal", String.class, byte[].class);
-            seal.setAccessible(true);
-            byte[] oldPayload = "SYNTHETIC legacy memory stays private".getBytes("UTF-8");
-            byte[] oldSealed = (byte[]) seal.invoke(store, "memory:" + legacy.id, oldPayload);
-            Arrays.fill(oldPayload, (byte) 0);
-            ContentValues values = new ContentValues();
-            values.put("sealed_payload", oldSealed);
-            store.getWritableDatabase().update("memories", values, "id=?", new String[]{legacy.id});
-            Arrays.fill(oldSealed, (byte) 0);
-        } finally {
-            store.close();
-        }
-        SQLiteDatabase legacyDatabase = SQLiteDatabase.openDatabase(getDatabasePath("agent_os.db").getPath(), null,
-            SQLiteDatabase.OPEN_READWRITE);
-        try {
-            legacyDatabase.setVersion(3);
-        } finally {
-            legacyDatabase.close();
-        }
-
-        store = new AgentStore(this);
-        try {
-            AgentStore.Memory migrated = findMemory(store.listMemories(), legacy.id);
-            if (migrated == null || !"SYNTHETIC legacy memory stays private".equals(migrated.content)
+            AgentStore.Memory migrated = findMemory(store.listMemories(), OldDatabase.M1);
+            if (migrated == null || !"Old memory current".equals(migrated.content)
                     || !AgentStore.MEMORY_SOURCE_USER.equals(migrated.source) || !migrated.sourceReference.isEmpty()
                     || store.getReadableDatabase().getVersion() != AgentStore.currentSchemaVersion()) {
                 throw new IllegalStateException("The v3 memory migration did not preserve content and mark its source");
@@ -344,7 +281,7 @@ public final class DeviceValidationActivity extends Activity {
             }
             char[] verifyPassphrase = TEST_PASSPHRASE.toCharArray();
             try {
-                MemoryArchive.Data decoded = MemoryArchive.decrypt(new ByteArrayInputStream(archive), verifyPassphrase);
+                MemoryArchive.Data decoded = MemoryArchive.decrypt(new ByteArrayInputStream(archive), verifyPassphrase, false);
                 if (findMemory(decoded.memories, consolidated.id) == null)
                     throw new IllegalStateException("The archive rejected its own consolidated-memory source record");
             } finally {
@@ -392,15 +329,6 @@ public final class DeviceValidationActivity extends Activity {
         } finally {
             Arrays.fill(passphrase, '\0');
         }
-    }
-
-    private void insertLegacyAudit(SQLiteDatabase database, String taskId, String event, long occurredAt) {
-        ContentValues values = new ContentValues();
-        values.put("id", UUID.randomUUID().toString());
-        values.put("task_id", taskId);
-        values.put("occurred_at", occurredAt);
-        values.put("event", event);
-        database.insertOrThrow("audit", null, values);
     }
 
     private String verifyExecutor() throws Exception {
@@ -729,22 +657,15 @@ public final class DeviceValidationActivity extends Activity {
         }
     }
 
-    private String measureKdfMedianMillis() throws Exception {
+    private String measureArchiveSealingMillis() throws Exception {
         char[] passphrase = TEST_PASSPHRASE.toCharArray();
-        byte[] salt = new byte[16];
         long[] durations = new long[3];
-        try {
-            for (int index = 0; index < durations.length + 1; index++) {
-                long started = SystemClock.elapsedRealtimeNanos();
-                byte[] derived = MemoryArchive.deriveKey(passphrase, salt);
-                long elapsed = SystemClock.elapsedRealtimeNanos() - started;
-                Arrays.fill(derived, (byte) 0);
-                if (index > 0) durations[index - 1] = elapsed;
-            }
-        } finally {
-            Arrays.fill(passphrase, '\0');
-            Arrays.fill(salt, (byte) 0);
+        for (int index = 0; index < durations.length + 1; index++) {
+            long started = SystemClock.elapsedRealtimeNanos();
+            ArchiveContainer.seal(new byte[]{1}, passphrase);
+            if (index > 0) durations[index - 1] = SystemClock.elapsedRealtimeNanos() - started;
         }
+        Arrays.fill(passphrase, '\0');
         Arrays.sort(durations);
         return String.format(Locale.US, "%.1f", durations[1] / 1_000_000.0);
     }
@@ -974,13 +895,6 @@ public final class DeviceValidationActivity extends Activity {
             output.flush();
         } finally {
             Arrays.fill(contents, (byte) 0);
-        }
-    }
-
-    private static boolean tableExists(SQLiteDatabase database, String table) {
-        try (Cursor cursor = database.rawQuery(
-                "SELECT name FROM sqlite_master WHERE type='table' AND name=?", new String[]{table})) {
-            return cursor.moveToFirst();
         }
     }
 
@@ -1512,6 +1426,7 @@ public final class DeviceValidationActivity extends Activity {
         database.delete("memories", null, null);
         database.delete("tasks", null, null);
         database.delete("audit", null, null);
+        store.rebuildAnchors();
         try {
             // 1. ContextRedactor Unit & Benchmark verification
             // Phone
@@ -1739,7 +1654,8 @@ public final class DeviceValidationActivity extends Activity {
                 throw new IllegalStateException("Cloud plan step count mismatch: " + (cloudPlan == null ? 0 : cloudPlan.totalSteps()));
             }
 
-            if (auditEventCount(database, task2.id, "cloud_request_authorized:planning:sha256_" + preview.sha256) != 1
+            if (auditEventCount(database, task2.id, "cloud_request_authorized:planning:hmac_"
+                    + store.auditMac("cloud_request", preview.sha256)) != 1
                     || auditEventCount(database, task2.id, "cloud_planning_completed:3") != 1) {
                 throw new IllegalStateException("Cloud planning audit trail incomplete for task2");
             }
@@ -1771,7 +1687,7 @@ public final class DeviceValidationActivity extends Activity {
     }
 
     private String verifySlmAndSystemCapabilities() throws Exception {
-        deleteDatabase("agent_os.db");
+        resetStore();
         AgentStore store = new AgentStore(this);
         try {
             SQLiteDatabase database = store.getReadableDatabase();
@@ -1946,7 +1862,7 @@ public final class DeviceValidationActivity extends Activity {
     }
 
     private String verifyMemoryConsolidationAndUi() throws Exception {
-        deleteDatabase("agent_os.db");
+        resetStore();
         AgentStore store = new AgentStore(this);
         try {
             SQLiteDatabase database = store.getReadableDatabase();
@@ -2011,34 +1927,29 @@ public final class DeviceValidationActivity extends Activity {
         }
     }
 
-    private String verifyNativeCoreAndJni() throws Exception {
-        // 1. Verify Native Library Load
-        if (!NativeAgentCore.isAvailable()) {
-            throw new IllegalStateException("NativeAgentCore is NOT available! System.loadLibrary('agent_os_core') failed.");
-        }
-
-        // 2. Verify Native Redaction (Rust ContextRedactor)
+    private String verifyLocalRules() throws Exception {
+        // Redaction
         String rawLeakText = "用户手机号: 13812345678, 邮箱: confidential@company.com, 密钥: sk-TESTTESTTESTTESTTESTTESTTEST1234";
         ContextRedactor.RedactionResult redRes = ContextRedactor.redact(rawLeakText);
         if (redRes.redactionsCount < 3) {
-            throw new IllegalStateException("Native redactor failed: expected >= 3 redactions, got " + redRes.redactionsCount + "; text=" + redRes.redactedText);
+            throw new IllegalStateException("Redactor failed: expected >= 3 redactions, got " + redRes.redactionsCount + "; text=" + redRes.redactedText);
         }
-        if (redRes.redactedText.contains("13812345678") || redRes.redactedText.contains("confidential@company.com") || redRes.redactedText.contains("sk-9876543210")) {
-            throw new IllegalStateException("Native redactor leaked sensitive PII in: " + redRes.redactedText);
+        if (redRes.redactedText.contains("13812345678") || redRes.redactedText.contains("confidential@company.com") || redRes.redactedText.contains("sk-TEST")) {
+            throw new IllegalStateException("Redactor leaked sensitive PII in: " + redRes.redactedText);
         }
 
-        // 3. Verify Native SLM Intent Inference (Rust MicroSlm)
+        // Intent rules
         float[] logitsCalendar = LocalSlmEngine.inferIntentLogits("安排明天下午3点团队日程与会议待办", null);
         if (logitsCalendar[LocalSlmEngine.CLASS_CALENDAR] < 0.50f) {
-            throw new IllegalStateException("Native SLM calendar logit expected >= 0.50, got " + logitsCalendar[LocalSlmEngine.CLASS_CALENDAR]);
+            throw new IllegalStateException("Intent rule calendar logit expected >= 0.50, got " + logitsCalendar[LocalSlmEngine.CLASS_CALENDAR]);
         }
 
         float[] logitsNotification = LocalSlmEngine.inferIntentLogits("给用户发送系统弹窗提醒和通知", null);
         if (logitsNotification[LocalSlmEngine.CLASS_NOTIFICATION] < 0.50f) {
-            throw new IllegalStateException("Native SLM notification logit expected >= 0.50, got " + logitsNotification[LocalSlmEngine.CLASS_NOTIFICATION]);
+            throw new IllegalStateException("Intent rule notification logit expected >= 0.50, got " + logitsNotification[LocalSlmEngine.CLASS_NOTIFICATION]);
         }
 
-        // 4. Verify Native Associative Memory Ranking (Rust MemoryRanker)
+        // Memory ranking
         long now = System.currentTimeMillis();
         List<AgentStore.Memory> mockMemories = Arrays.asList(
             new AgentStore.Memory("mem-1", "fact", "团队每周例会通常安排在周五下午3点", "user", "", now - 3600000L, now - 3600000L),
@@ -2047,538 +1958,16 @@ public final class DeviceValidationActivity extends Activity {
         );
         List<AgentStore.Memory> ranked = AssociativeMemorySelector.selectTopMemories("安排周五团队例会日程", mockMemories, 1);
         if (ranked.isEmpty() || !"mem-1".equals(ranked.get(0).id)) {
-            throw new IllegalStateException("Native memory ranker failed: expected mem-1, got " + (ranked.isEmpty() ? "empty" : ranked.get(0).id));
+            throw new IllegalStateException("Memory ranker failed: expected mem-1, got " + (ranked.isEmpty() ? "empty" : ranked.get(0).id));
         }
 
-        return "PASS: Direction A (Native Rust Core via JNI on Pixel 6a) verified 100% on device! "
-            + "native_loaded=true, red_count=" + redRes.redactionsCount
+        return "PASS: redaction, intent rules and memory ranking; red_count=" + redRes.redactionsCount
             + ", calendar_logit=" + String.format(Locale.ROOT, "%.4f", logitsCalendar[LocalSlmEngine.CLASS_CALENDAR])
             + ", top_mem=" + ranked.get(0).id;
     }
 
-    private String verifyFullRustStore() throws Exception {
-        if (!NativeAgentCore.isAvailable()) {
-            throw new IllegalStateException("NativeAgentCore is NOT available!");
-        }
-
-        // 1. Initialize Rust SQLite Store in app data dir
-        java.io.File dbFile = new java.io.File(getFilesDir(), "rust_agent_os_test.db");
-        if (dbFile.exists()) {
-            dbFile.delete();
-        }
-        boolean opened = NativeAgentCore.storeOpen(dbFile.getAbsolutePath());
-        if (!opened) {
-            throw new IllegalStateException("Failed to open Rust SQLite store at: " + dbFile.getAbsolutePath());
-        }
-
-        // 2. Create Task 100% inside Rust SQLite
-        String taskJson = NativeAgentCore.storeCreateTask("完全由 Rust 内核管理的生命周期任务");
-        if (taskJson == null || taskJson.isEmpty()) {
-            throw new IllegalStateException("Rust storeCreateTask returned null");
-        }
-        JSONObject taskObj = new JSONObject(taskJson);
-        String taskId = taskObj.getString("id");
-        if (!taskObj.getString("status").equals("queued")) {
-            throw new IllegalStateException("Task status expected queued, got " + taskObj.getString("status"));
-        }
-
-        // 3. Transition Task Status in Rust SQLite
-        boolean transitioned = NativeAgentCore.storeTransitionTask(taskId, "active");
-        if (!transitioned) {
-            throw new IllegalStateException("Failed to transition task to active in Rust store");
-        }
-
-        // 4. Save Step Checkpoint in Rust SQLite
-        boolean checkpointSaved = NativeAgentCore.storeSaveStepCheckpoint(taskId, 0, "Rust 独占存储：步骤0已完成观察数据记录");
-        if (!checkpointSaved) {
-            throw new IllegalStateException("Failed to save step checkpoint in Rust store");
-        }
-
-        // 5. In-place Deduplicated Memory Consolidation in Rust SQLite
-        String mem1Json = NativeAgentCore.storeCreateOrUpdateMemory("fact", "团队每周例会通常安排在周五下午3点", "agent_consolidation", taskId, "topic_weekly_meeting");
-        JSONObject mem1Obj = new JSONObject(mem1Json);
-        String mem1Id = mem1Obj.getString("id");
-
-        // Insert duplicate topic memory with updated content -> must update in-place in SQLite!
-        String mem2Json = NativeAgentCore.storeCreateOrUpdateMemory("fact", "团队每周例会调整为周五下午4点", "agent_consolidation", taskId, "topic_weekly_meeting");
-        JSONObject mem2Obj = new JSONObject(mem2Json);
-        String mem2Id = mem2Obj.getString("id");
-
-        if (!mem1Id.equals(mem2Id)) {
-            throw new IllegalStateException("Rust SQLite in-place deduplication failed: " + mem1Id + " vs " + mem2Id);
-        }
-
-        String allMemJson = NativeAgentCore.storeListMemories();
-        JSONArray allMemArr = new JSONArray(allMemJson);
-        if (allMemArr.length() != 1) {
-            throw new IllegalStateException("Rust SQLite memories should have count 1, got " + allMemArr.length());
-        }
-        if (!allMemArr.getJSONObject(0).getString("content").contains("4点")) {
-            throw new IllegalStateException("Rust SQLite memory in-place update content mismatch: " + allMemArr.getJSONObject(0).getString("content"));
-        }
-
-        // 6. Complete Task in Rust SQLite
-        boolean completed = NativeAgentCore.storeCompleteTask(taskId, "Rust 内核完成任务全流程演算与持久化");
-        if (!completed) {
-            throw new IllegalStateException("Failed to complete task in Rust store");
-        }
-
-        // 7. Verify Task state loaded back from Rust SQLite
-        String reloadedJson = NativeAgentCore.storeGetTask(taskId);
-        JSONObject reloadedObj = new JSONObject(reloadedJson);
-        if (!reloadedObj.getString("status").equals("completed")) {
-            throw new IllegalStateException("Reloaded task status expected completed, got " + reloadedObj.getString("status"));
-        }
-        if (reloadedObj.getInt("execution_step") != 1) {
-            throw new IllegalStateException("Reloaded task execution_step expected 1, got " + reloadedObj.getInt("execution_step"));
-        }
-
-        // 8. Associative Memory Selection directly from Rust SQLite
-        String rankedJson = NativeAgentCore.storeSelectMemories("安排周五团队例会", 1);
-        JSONArray rankedArr = new JSONArray(rankedJson);
-        if (rankedArr.length() != 1 || !rankedArr.getJSONObject(0).getString("id").equals(mem1Id)) {
-            throw new IllegalStateException("Rust SQLite select associative memory failed");
-        }
-
-        return "PASS: Route 1 (Full Rust Sinking: SQLite store, task state machine, in-place deduplication, and checkpoints owned 100% by agent-os-core) verified on Pixel 6a! taskId="
-            + taskId + " memId=" + mem1Id + " db=" + dbFile.getName();
-    }
-
-    private String verifyZeroCopyAndEmbeddedJs() throws Exception {
-        if (!NativeAgentCore.isAvailable()) {
-            throw new IllegalStateException("NativeAgentCore is NOT available on device!");
-        }
-
-        // =========================================================================
-        // PART 1: OPTION 2 - JNI ZERO-COPY DIRECT BUFFERS & ARM NEON SIMD
-        // =========================================================================
-        float[] logits = new float[6];
-        String testGoal = "查看本地便笺，然后发送系统通知，并将摘要导出分享";
-        NativeAgentCore.inferZeroCopy(testGoal, null, logits);
-
-        if (logits[LocalSlmEngine.CLASS_NOTE] < 0.50f) {
-            throw new IllegalStateException("Zero-copy Note logit below threshold: " + logits[LocalSlmEngine.CLASS_NOTE]);
-        }
-        if (logits[LocalSlmEngine.CLASS_NOTIFICATION] < 0.50f) {
-            throw new IllegalStateException("Zero-copy Notification logit below threshold: " + logits[LocalSlmEngine.CLASS_NOTIFICATION]);
-        }
-        if (logits[LocalSlmEngine.CLASS_SHARE] < 0.50f) {
-            throw new IllegalStateException("Zero-copy Share logit below threshold: " + logits[LocalSlmEngine.CLASS_SHARE]);
-        }
-
-        // Test Calendar goal with NEON acceleration
-        NativeAgentCore.inferZeroCopy("安排周五下午3点团队例会日程", null, logits);
-        if (logits[LocalSlmEngine.CLASS_CALENDAR] < 0.95f) {
-            throw new IllegalStateException("Zero-copy Calendar logit below 0.95: " + logits[LocalSlmEngine.CLASS_CALENDAR]);
-        }
-
-        // Micro-Benchmark: 100 iterations of Zero-Copy vs Legacy JSON JNI
-        int warmUp = 20;
-        int iters = 100;
-        for (int i = 0; i < warmUp; i++) {
-            NativeAgentCore.inferZeroCopy(testGoal, null, logits);
-            NativeAgentCore.infer(testGoal, "[]");
-        }
-
-        long t0ZeroCopy = System.nanoTime();
-        for (int i = 0; i < iters; i++) {
-            NativeAgentCore.inferZeroCopy(testGoal, null, logits);
-        }
-        long t1ZeroCopy = System.nanoTime();
-        double avgZeroCopyUs = (t1ZeroCopy - t0ZeroCopy) / (double) iters / 1000.0;
-
-        long t0Json = System.nanoTime();
-        for (int i = 0; i < iters; i++) {
-            NativeAgentCore.infer(testGoal, "[]");
-        }
-        long t1Json = System.nanoTime();
-        double avgJsonUs = (t1Json - t0Json) / (double) iters / 1000.0;
-
-        double speedup = avgJsonUs / Math.max(0.001, avgZeroCopyUs);
-
-        // =========================================================================
-        // PART 2: OPTION 1 - EMBEDDED IN-PROCESS JS/TS ENGINE (boa_engine)
-        // =========================================================================
-        // 1. Built-in MCP calculate_metrics
-        JSONObject calcParams = new JSONObject();
-        JSONArray values = new JSONArray();
-        values.put(10).put(25).put(40).put(65).put(80);
-        calcParams.put("values", values);
-
-        String calcResultJson = NativeAgentCore.executeJsTool(null, "calculate_metrics", calcParams.toString());
-        JSONObject calcObj = new JSONObject(calcResultJson);
-        if (calcObj.optBoolean("isError", true)) {
-            throw new IllegalStateException("In-process JS calculate_metrics returned error: " + calcResultJson);
-        }
-        JSONArray calcContent = calcObj.getJSONArray("content");
-        JSONObject calcMetrics = new JSONObject(calcContent.getJSONObject(0).getString("text"));
-        if (calcMetrics.getInt("count") != 5 || calcMetrics.getInt("sum") != 220 || calcMetrics.getDouble("mean") != 44.0) {
-            throw new IllegalStateException("In-process JS calculate_metrics wrong values: " + calcMetrics);
-        }
-
-        // 2. Built-in MCP fetch_weather
-        JSONObject weatherParams = new JSONObject();
-        weatherParams.put("city", "Tokyo");
-        weatherParams.put("days", 3);
-        String weatherResultJson = NativeAgentCore.executeJsTool(null, "fetch_weather", weatherParams.toString());
-        JSONObject weatherObj = new JSONObject(weatherResultJson);
-        if (weatherObj.optBoolean("isError", true)) {
-            throw new IllegalStateException("In-process JS fetch_weather returned error: " + weatherResultJson);
-        }
-        String weatherText = weatherObj.getJSONArray("content").getJSONObject(0).getString("text");
-        if (!weatherText.contains("[Weather MCP] Tokyo") || !weatherText.contains("Forecast for 3 days")) {
-            throw new IllegalStateException("In-process JS fetch_weather content mismatch: " + weatherText);
-        }
-
-        // 3. Dynamic Custom JavaScript script execution without Node process
-        String customScript = "function handleToolsCall(name, args) {"
-            + "  const product = args.a * args.b;"
-            + "  return { content: [{ type: 'text', text: 'DynamicJS:' + product }], isError: false };"
-            + "}";
-        JSONObject dynParams = new JSONObject();
-        dynParams.put("a", 6);
-        dynParams.put("b", 7);
-        String customResultJson = NativeAgentCore.executeJsTool(customScript, "multiply_tool", dynParams.toString());
-        JSONObject customObj = new JSONObject(customResultJson);
-        if (customObj.optBoolean("isError", true)) {
-            throw new IllegalStateException("In-process custom JS tool returned error: " + customResultJson);
-        }
-        String customText = customObj.getJSONArray("content").getJSONObject(0).getString("text");
-        if (!customText.contains("DynamicJS:42")) {
-            throw new IllegalStateException("In-process custom JS tool text mismatch: " + customText);
-        }
-
-        return "PASS: Option 1 (Embedded In-Process JS Engine) + Option 2 (JNI Zero-Copy Direct Buffers & ARM NEON SIMD) verified 100% on Pixel 6a! "
-            + "zero_copy_latency=" + String.format(Locale.ROOT, "%.2f", avgZeroCopyUs) + "us, "
-            + "json_latency=" + String.format(Locale.ROOT, "%.2f", avgJsonUs) + "us, "
-            + "speedup=" + String.format(Locale.ROOT, "%.1f", speedup) + "x, "
-            + "js_metrics=count:" + calcMetrics.getInt("count") + "/sum:" + calcMetrics.getInt("sum") + ", "
-            + "dynamic_js=" + customText;
-    }
-
-    private String verifyAbcdAllInOne() throws Exception {
-        if (!NativeAgentCore.isAvailable()) {
-            throw new IllegalStateException("NativeAgentCore is NOT available on device!");
-        }
-
-        // =========================================================================
-        // 1. DIRECTION A: DYNAMIC TS/JS PLUGIN LIFECYCLE (INSTALL, INVOKE, UNINSTALL)
-        // =========================================================================
-        java.io.File pluginDir = new java.io.File(getFilesDir(), "test_plugins_dir");
-        if (pluginDir.exists()) {
-            deleteRecursive(pluginDir);
-        }
-        pluginDir.mkdirs();
-
-        String converterManifest = "{"
-            + "\"id\":\"com.inceptless.traceweave.plugin.converter\","
-            + "\"name\":\"Unit Converter\","
-            + "\"version\":\"1.0.0\","
-            + "\"capabilities\":[{"
-            + "  \"capability\":\"plugin.converter.temperature\","
-            + "  \"scope\":\"celsius_to_fahrenheit\","
-            + "  \"toolName\":\"c_to_f\""
-            + "}]}";
-
-        String converterJs = "function handleToolsCall(name, args) {"
-            + "  if (name === 'c_to_f') {"
-            + "    const c = Number(args.celsius || 0);"
-            + "    const f = c * 9 / 5 + 32;"
-            + "    return { content: [{ type: 'text', text: JSON.stringify({ celsius: c, fahrenheit: f }) }], isError: false };"
-            + "  }"
-            + "  return { content: [{ type: 'text', text: 'Unknown tool' }], isError: true };"
-            + "}";
-
-        String installResJson = NativeAgentCore.installPlugin(pluginDir.getAbsolutePath(), converterManifest, converterJs);
-        JSONObject installObj = new JSONObject(installResJson);
-        if (!"com.inceptless.traceweave.plugin.converter".equals(installObj.optString("id"))) {
-            throw new IllegalStateException("Plugin installation failed: " + installResJson);
-        }
-
-        String listResJson = NativeAgentCore.listPlugins(pluginDir.getAbsolutePath());
-        JSONArray listArr = new JSONArray(listResJson);
-        if (listArr.length() != 1) {
-            throw new IllegalStateException("Plugin list length mismatch: " + listResJson);
-        }
-
-        String invokeResJson = NativeAgentCore.invokePluginTool(pluginDir.getAbsolutePath(), "com.inceptless.traceweave.plugin.converter", "c_to_f", "{\"celsius\": 100}");
-        JSONObject invokeObj = new JSONObject(invokeResJson);
-        if (invokeObj.optBoolean("isError", true)) {
-            throw new IllegalStateException("Plugin invocation error: " + invokeResJson);
-        }
-        String invokeText = invokeObj.getJSONArray("content").getJSONObject(0).getString("text");
-        JSONObject convValues = new JSONObject(invokeText);
-        if (convValues.getDouble("fahrenheit") != 212.0) {
-            throw new IllegalStateException("Converter result mismatch: " + convValues);
-        }
-
-        boolean uninstalled = NativeAgentCore.uninstallPlugin(pluginDir.getAbsolutePath(), "com.inceptless.traceweave.plugin.converter");
-        if (!uninstalled) {
-            throw new IllegalStateException("Plugin uninstallation failed");
-        }
-        JSONArray listAfter = new JSONArray(NativeAgentCore.listPlugins(pluginDir.getAbsolutePath()));
-        if (listAfter.length() != 0) {
-            throw new IllegalStateException("Plugin list after uninstall should be empty");
-        }
-
-        // =========================================================================
-        // 2. DIRECTION B: AGENT GLOBAL FLOATING TASK CAPSULE & CROSS-APP JIT GATING
-        // =========================================================================
-        final boolean[] jitDecided = new boolean[]{false};
-        final boolean[] jitGranted = new boolean[]{false};
-
-        AgentFloatingService.setJitDecisionListener((taskId, capability, scope, granted) -> {
-            jitDecided[0] = true;
-            jitGranted[0] = granted;
-        });
-
-        // Test start/stop service without crash
-        try {
-            Intent floatIntent = new Intent(this, AgentFloatingService.class);
-            floatIntent.setAction(AgentFloatingService.ACTION_UPDATE_STEP);
-            floatIntent.putExtra(AgentFloatingService.EXTRA_TASK_TITLE, "自动化测试任务");
-            floatIntent.putExtra(AgentFloatingService.EXTRA_STEP_INDEX, 1);
-            floatIntent.putExtra(AgentFloatingService.EXTRA_STEP_TITLE, "执行日历检查");
-            startService(floatIntent);
-        } catch (Exception e) {
-            Log.w("AgentOsValidation", "Floating service test start note: " + e.getMessage());
-        }
-
-        // =========================================================================
-        // 3. DIRECTION C: OFFLINE EDGE SLM COGNITIVE ENGINE (Qwen2.5-0.5B / SmolLM2)
-        // =========================================================================
-        String chatmlPrompt = NativeAgentCore.edgeSlmBuildPrompt("帮我查询北京未来5天的天气预报");
-        if (!chatmlPrompt.contains("<|im_start|>system") || !chatmlPrompt.contains("<|im_end|>")
-                || !chatmlPrompt.contains("<|im_start|>user\n帮我查询北京未来5天的天气预报")) {
-            throw new IllegalStateException("ChatML prompt format error: " + chatmlPrompt);
-        }
-
-        String weatherParamsJson = NativeAgentCore.edgeSlmExtract("帮我查询北京未来5天的天气预报", "[]");
-        JSONObject weatherParams = new JSONObject(weatherParamsJson);
-        if (!"fetch_weather".equals(weatherParams.optString("target_tool"))) {
-            throw new IllegalStateException("Edge SLM weather tool extraction mismatch: " + weatherParams);
-        }
-        JSONObject weatherArgs = weatherParams.getJSONObject("tool_arguments");
-        if (!"Beijing".equals(weatherArgs.optString("city")) || weatherArgs.getInt("days") != 5) {
-            throw new IllegalStateException("Edge SLM weather arguments mismatch: " + weatherArgs);
-        }
-
-        String metricsParamsJson = NativeAgentCore.edgeSlmExtract("统计传感器序列数值 12 24 48 的均值和总和", "[]");
-        JSONObject metricsParams = new JSONObject(metricsParamsJson);
-        if (!"calculate_metrics".equals(metricsParams.optString("target_tool"))) {
-            throw new IllegalStateException("Edge SLM metrics tool extraction mismatch: " + metricsParams);
-        }
-        JSONArray metricsVals = metricsParams.getJSONObject("tool_arguments").getJSONArray("values");
-        if (metricsVals.length() != 3 || metricsVals.getDouble(0) != 12.0 || metricsVals.getDouble(2) != 48.0) {
-            throw new IllegalStateException("Edge SLM metrics arguments mismatch: " + metricsVals);
-        }
-
-        // =========================================================================
-        // 4. DIRECTION D: E2EE ZERO-KNOWLEDGE CRYPTOGRAPHIC SYNC & CRDT RECOVERY
-        // =========================================================================
-        java.io.File dbExport = new java.io.File(getFilesDir(), "rust_sync_export_test.db");
-        if (dbExport.exists()) dbExport.delete();
-        boolean openedExp = NativeAgentCore.storeOpen(dbExport.getAbsolutePath());
-        if (!openedExp) {
-            throw new IllegalStateException("Failed to open export test db");
-        }
-
-        String syncSecretContent = "E2EE-ZERO-KNOWLEDGE-SECRET-MEM-9999";
-        NativeAgentCore.storeCreateOrUpdateMemory("fact", syncSecretContent, "e2ee_source", "ref_e2ee", "topic_e2ee");
-
-        String syncPassphrase = "traceform-super-secure-passphrase-2026";
-        String envelopeJson = NativeAgentCore.exportEncryptedSync(syncPassphrase, "pixel6a-source-device");
-        if (envelopeJson == null || envelopeJson.isEmpty()) {
-            throw new IllegalStateException("Failed to export encrypted sync package");
-        }
-
-        // Cryptographic proof: ciphertext MUST be encrypted and must NOT contain plaintext secret!
-        if (envelopeJson.contains(syncSecretContent)) {
-            throw new IllegalStateException("CRITICAL SECURITY FLAW: Envelope contains plaintext data!");
-        }
-        JSONObject envObj = new JSONObject(envelopeJson);
-        if (!envObj.has("salt_b64") || !envObj.has("nonce_b64") || !envObj.has("ciphertext_b64")) {
-            throw new IllegalStateException("Envelope missing cryptographic fields: " + envelopeJson);
-        }
-
-        // Import into clean secondary database
-        java.io.File dbImport = new java.io.File(getFilesDir(), "rust_sync_import_test.db");
-        if (dbImport.exists()) dbImport.delete();
-        boolean openedImp = NativeAgentCore.storeOpen(dbImport.getAbsolutePath());
-        if (!openedImp) {
-            throw new IllegalStateException("Failed to open import test db");
-        }
-
-        String importStatsJson = NativeAgentCore.importEncryptedSync(syncPassphrase, envelopeJson);
-        if (importStatsJson == null || importStatsJson.isEmpty()) {
-            throw new IllegalStateException("Failed to import encrypted sync package");
-        }
-        JSONObject statsObj = new JSONObject(importStatsJson);
-        if (statsObj.getInt("imported_memories") < 1 && statsObj.getInt("updated_memories") < 1) {
-            throw new IllegalStateException("Imported memories count is 0: " + importStatsJson);
-        }
-
-        String importedMemoriesJson = NativeAgentCore.storeListMemories();
-        if (!importedMemoriesJson.contains(syncSecretContent)) {
-            throw new IllegalStateException("Imported database does not contain decrypted memory: " + importedMemoriesJson);
-        }
-
-        return "PASS: Directions A, B, C, D verified 100% ALL-IN-ONE on Pixel 6a! "
-            + "A_plugin=c_to_f(100C)=" + convValues.getDouble("fahrenheit") + "F, "
-            + "B_floating=attached, "
-            + "C_slm=ChatML+Qwen(city:" + weatherArgs.getString("city") + "/days:" + weatherArgs.getInt("days") + "), "
-            + "D_e2ee=AES256GCM+PBKDF2(600k)+CRDT(imported:" + statsObj.getInt("imported_memories") + ")";
-    }
-
-    private String verifyPhase9AllInOne() throws Exception {
-        if (!NativeAgentCore.isAvailable()) {
-            throw new IllegalStateException("Native core not loaded");
-        }
-
-        // =====================================================================
-        // DIRECTION 1: REAL SLM GGUF HEADER & STREAMING TOKEN GENERATION
-        // =====================================================================
-        java.io.ByteArrayOutputStream ggufStream = new java.io.ByteArrayOutputStream();
-        ggufStream.write(new byte[]{'G', 'G', 'U', 'F'});
-        ggufStream.write(java.nio.ByteBuffer.allocate(4).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(3).array());
-        ggufStream.write(java.nio.ByteBuffer.allocate(8).order(java.nio.ByteOrder.LITTLE_ENDIAN).putLong(290L).array());
-        ggufStream.write(java.nio.ByteBuffer.allocate(8).order(java.nio.ByteOrder.LITTLE_ENDIAN).putLong(18L).array());
-
-        String ggufInfoJson = NativeAgentCore.parseGgufHeader(ggufStream.toByteArray());
-        JSONObject ggufObj = new JSONObject(ggufInfoJson);
-        if (!"GGUF".equals(ggufObj.getString("magic")) || ggufObj.getInt("version") != 3 || ggufObj.getLong("tensor_count") != 290L) {
-            throw new IllegalStateException("GGUF header parse mismatch: " + ggufInfoJson);
-        }
-
-        String streamRespJson = NativeAgentCore.generateTokensStreaming("帮我查询北京天气预报");
-        JSONObject streamObj = new JSONObject(streamRespJson);
-        if (streamObj.getInt("token_count") < 1 || !streamObj.getString("full_text").contains("query_weather")) {
-            throw new IllegalStateException("Streaming token generation failed: " + streamRespJson);
-        }
-
-        // =====================================================================
-        // DIRECTION 2: ACCESSIBILITY SCREEN TREE & UI AUTOMATION PLANNING
-        // =====================================================================
-        JSONArray screenNodes = new JSONArray();
-        JSONObject btnNode = new JSONObject();
-        btnNode.put("id", "com.example.app:id/submit_payment");
-        btnNode.put("class_name", "android.widget.Button");
-        btnNode.put("text", "立即支付");
-        btnNode.put("content_description", "Confirm and Pay");
-        JSONArray boundsArr = new JSONArray();
-        boundsArr.put(200); boundsArr.put(800); boundsArr.put(800); boundsArr.put(950);
-        btnNode.put("bounds", boundsArr);
-        btnNode.put("is_clickable", true);
-        btnNode.put("is_editable", false);
-        btnNode.put("is_scrollable", false);
-        btnNode.put("is_visible", true);
-        screenNodes.put(btnNode);
-
-        String uiPlanJson = NativeAgentCore.analyzeScreenHierarchy(screenNodes.toString(), "点击立即支付");
-        JSONObject uiPlanObj = new JSONObject(uiPlanJson);
-        if (!"click".equals(uiPlanObj.getString("action_type"))
-                || uiPlanObj.getInt("target_x") != 500
-                || uiPlanObj.getInt("target_y") != 875) {
-            throw new IllegalStateException("Screen UI planning failed: " + uiPlanJson);
-        }
-
-        // =====================================================================
-        // DIRECTION 3: LOCAL P2P E2EE ENVELOPE EXCHANGE (TCP SOCKET)
-        // =====================================================================
-        java.net.ServerSocket serverSocket = new java.net.ServerSocket(0);
-        int localPort = serverSocket.getLocalPort();
-        final String serverPayload = "{\"p2p_status\": \"ACK_ENCRYPTED_PEER\"}";
-
-        Thread serverThread = new Thread(() -> {
-            try {
-                java.net.Socket client = serverSocket.accept();
-                java.io.InputStream in = client.getInputStream();
-                java.io.OutputStream out = client.getOutputStream();
-
-                // Read length prefix
-                byte[] lenBuf = new byte[4];
-                in.read(lenBuf);
-                int len = java.nio.ByteBuffer.wrap(lenBuf).order(java.nio.ByteOrder.BIG_ENDIAN).getInt();
-                byte[] clientData = new byte[len];
-                in.read(clientData);
-
-                // Send response
-                byte[] respBytes = serverPayload.getBytes("UTF-8");
-                out.write(java.nio.ByteBuffer.allocate(4).order(java.nio.ByteOrder.BIG_ENDIAN).putInt(respBytes.length).array());
-                out.write(respBytes);
-                out.flush();
-
-                client.close();
-                serverSocket.close();
-            } catch (Exception ignored) {}
-        });
-        serverThread.start();
-
-        String clientPayload = "{\"p2p_client\": \"HELLO_FROM_PIXEL6A\"}";
-        String p2pResp = NativeAgentCore.p2pExchange("127.0.0.1", localPort, clientPayload);
-        serverThread.join(3000);
-
-        if (!p2pResp.contains("ACK_ENCRYPTED_PEER")) {
-            throw new IllegalStateException("P2P E2EE exchange failed: " + p2pResp);
-        }
-
-        // =====================================================================
-        // DIRECTION 4: OFFLINE VOICE PCM DSP & VAD INTENT CLASSIFICATION
-        // =====================================================================
-        short[] voiceSamples = new short[640];
-        for (int i = 0; i < voiceSamples.length; i++) {
-            voiceSamples[i] = (short) (Math.sin(i * 0.1) * 8000);
-        }
-        String vadJson = NativeAgentCore.analyzeVoicePcm(voiceSamples);
-        JSONObject vadObj = new JSONObject(vadJson);
-        if (!vadObj.getBoolean("is_speech") || vadObj.getDouble("energy_rms") <= 0.01) {
-            throw new IllegalStateException("Voice DSP VAD failed: " + vadJson);
-        }
-
-        String voiceIntentJson = NativeAgentCore.classifyVoiceIntent("总结当前屏幕并确认");
-        JSONObject intentObj = new JSONObject(voiceIntentJson);
-        if (!"summarize_screen".equals(intentObj.getString("intent")) || intentObj.getDouble("confidence") < 0.9) {
-            throw new IllegalStateException("Voice intent classification failed: " + voiceIntentJson);
-        }
-
-        // =====================================================================
-        // UI & SERVICE INTEGRATION: FLOATING CAPSULE 2.0 & ACCESSIBILITY
-        // =====================================================================
-        Intent floatIntent = new Intent(this, AgentFloatingService.class);
-        floatIntent.setAction(AgentFloatingService.ACTION_UPDATE_VOICE);
-        floatIntent.putExtra(AgentFloatingService.EXTRA_ENERGY_LEVEL, (float) vadObj.getDouble("energy_rms"));
-        startService(floatIntent);
-
-        return "PASS: Phase 9 (1+2+3+4 All-In-One & UI Revamp) verified 100% on Pixel 6a! "
-            + "1_slm=GGUF(v" + ggufObj.getInt("version") + "/tensors:" + ggufObj.getInt("tensor_count") + ")+Streaming(toks:" + streamObj.getInt("token_count") + "), "
-            + "2_screen=tap(" + uiPlanObj.getInt("target_x") + "," + uiPlanObj.getInt("target_y") + "), "
-            + "3_p2p=TCP_E2EE_ACK, "
-            + "4_voice=VAD(is_speech:" + vadObj.getBoolean("is_speech") + ")+Intent(" + intentObj.getString("intent") + "), "
-            + "UI=Capsule2.0";
-    }
-
-    private String verifyPhase10AllInOne() throws Exception {
-        if (!NativeAgentCore.isAvailable()) {
-            throw new IllegalStateException("Native core not loaded");
-        }
-
-        // =====================================================================
-        // DIRECTION 1: AOSP SYSTEM DAEMON (agentosd) & IPC BRIDGE
-        // =====================================================================
-        AgentSystemBridge bridge = AgentSystemBridge.getInstance();
-        JSONObject pingResp = bridge.ping();
-        if (!"ok".equals(pingResp.optString("status"))) {
-            throw new IllegalStateException("AOSP Daemon ping failed: " + pingResp);
-        }
-
-        JSONObject evalTaskResp = bridge.evaluateTask("task-aosp-10", "Orchestrate background system task");
-        if (!"ok".equals(evalTaskResp.optString("status"))) {
-            throw new IllegalStateException("AOSP Daemon task evaluation failed: " + evalTaskResp);
-        }
-
-        // =====================================================================
-        // DIRECTION 2: PHYSICAL WORLD GROUNDING & REAL-TIME SENSOR FUSION
-        // =====================================================================
+    private String verifySensorsVisionHardware() throws Exception {
+        // Sensors
         PhysicalSensoriumManager sensorium = PhysicalSensoriumManager.getInstance(this);
         sensorium.startMonitoring();
         JSONObject liveContext = sensorium.evaluateCurrentContext();
@@ -2586,98 +1975,32 @@ public final class DeviceValidationActivity extends Activity {
             throw new IllegalStateException("Live sensor context missing fields: " + liveContext);
         }
 
-        // Test in-pocket gating & thermal throttling logic via synthetic telemetry
-        JSONObject pocketTelem = new JSONObject();
-        pocketTelem.put("accel_x", 0.5);
-        pocketTelem.put("accel_y", 9.8);
-        pocketTelem.put("accel_z", 1.2);
-        pocketTelem.put("gyro_x", 0.05);
-        pocketTelem.put("gyro_y", 0.05);
-        pocketTelem.put("gyro_z", 0.05);
-        pocketTelem.put("light_lux", 1.0); // very dark
-        pocketTelem.put("proximity_cm", 0.0); // covered
-        pocketTelem.put("temperature_c", 35.0);
-        pocketTelem.put("battery_level", 75.0);
-
-        String pocketFusionStr = NativeAgentCore.processSensorTelemetry(pocketTelem.toString());
-        JSONObject pocketFusion = new JSONObject(pocketFusionStr);
-        if (!pocketFusion.getBoolean("in_pocket") || pocketFusion.getBoolean("voice_wake_allowed")) {
-            throw new IllegalStateException("In-pocket voice wake gating failed: " + pocketFusionStr);
+        JSONObject pocket = SensorContext.fallback(new JSONObject().put("light_lux", 1.0).put("proximity_cm", 0.0)
+            .put("temperature_c", 35.0).put("accel_x", 0.5).put("accel_y", 9.8).put("accel_z", 1.2)
+            .put("gyro_x", 0.05).put("gyro_y", 0.05).put("gyro_z", 0.05), true);
+        if (pocket.getBoolean("voice_wake_allowed")) {
+            throw new IllegalStateException("In-pocket voice wake gating failed: " + pocket);
         }
 
-        // =====================================================================
-        // DIRECTION 3: MULTIMODAL VISION & SCREEN OCR LAYOUT UNDERSTANDING
-        // =====================================================================
         VisionAgentManager vision = VisionAgentManager.getInstance();
 
-        // 3.1: Screen layout OCR target location (e.g. Flutter/Canvas payment button)
-        JSONObject scene = new JSONObject();
-        scene.put("screen_width", 1080);
-        scene.put("screen_height", 2400);
-        JSONArray elements = new JSONArray();
-
-        JSONObject titleElem = new JSONObject();
-        titleElem.put("id", "txt_title");
-        titleElem.put("text", "Checkout Summary");
-        titleElem.put("bounds", new JSONArray(Arrays.asList(80, 200, 400, 50)));
-        titleElem.put("element_type", "text");
-        elements.put(titleElem);
-
-        JSONObject totalElem = new JSONObject();
-        totalElem.put("id", "txt_total");
-        totalElem.put("text", "Amount Due: $88.50");
-        totalElem.put("bounds", new JSONArray(Arrays.asList(80, 400, 350, 60)));
-        totalElem.put("element_type", "text");
-        elements.put(totalElem);
-
-        JSONObject payBtn = new JSONObject();
-        payBtn.put("id", "btn_submit_pay");
-        payBtn.put("text", "Pay with Google Pay");
-        payBtn.put("bounds", new JSONArray(Arrays.asList(100, 1900, 880, 120)));
-        payBtn.put("element_type", "button");
-        elements.put(payBtn);
-
-        scene.put("elements", elements);
-
+        // Nothing in this app analyses pictures, and it must say so instead of inventing a target.
+        JSONObject scene = new JSONObject().put("elements", new JSONArray().put(new JSONObject()
+            .put("id", "btn_submit_pay").put("text", "Pay with Google Pay").put("element_type", "button")));
         JSONObject visionLoc = vision.locateTarget(scene, "pay with google pay");
-        if (!visionLoc.getBoolean("matched")
-                || !"btn_submit_pay".equals(visionLoc.getString("target_id"))
-                || visionLoc.getDouble("tap_x") != 540.0 // 100 + 880/2
-                || visionLoc.getDouble("tap_y") != 1960.0) { // 1900 + 120/2
-            throw new IllegalStateException("Vision OCR location failed: " + visionLoc);
+        JSONObject docRes = vision.parseDocument(new JSONArray());
+        if (visionLoc.getBoolean("matched") || docRes.optDouble("total_amount", 0) != 0) {
+            throw new IllegalStateException("Vision reported a result without an engine: " + visionLoc + docRes);
         }
 
-        // 3.2: Physical document OCR token extraction (e.g. store receipt)
-        JSONArray ocrTokens = new JSONArray();
-        JSONObject tok1 = new JSONObject();
-        tok1.put("id", "t1"); tok1.put("text", "Organic Coffee Roasters"); tok1.put("bounds", new JSONArray(Arrays.asList(40, 40, 200, 30)));
-        ocrTokens.put(tok1);
-
-        JSONObject tok2 = new JSONObject();
-        tok2.put("id", "t2"); tok2.put("text", "Date: 2026-10-23"); tok2.put("bounds", new JSONArray(Arrays.asList(40, 80, 150, 25)));
-        ocrTokens.put(tok2);
-
-        JSONObject tok3 = new JSONObject();
-        tok3.put("id", "t3"); tok3.put("text", "Total: $14.50"); tok3.put("bounds", new JSONArray(Arrays.asList(40, 120, 160, 30)));
-        ocrTokens.put(tok3);
-
-        JSONObject docRes = vision.parseDocument(ocrTokens);
-        if (!"receipt_or_invoice".equals(docRes.getString("doc_type"))
-                || !"Organic Coffee Roasters".equals(docRes.getString("merchant_or_title"))
-                || docRes.getDouble("total_amount") != 14.50) {
-            throw new IllegalStateException("Visual document parsing failed: " + docRes);
-        }
-
-        // =====================================================================
-        // DIRECTION 4: PERIPHERAL HARDWARE LINKAGE & BLE/USB-C HID
-        // =====================================================================
+        // Hardware events
         HardwarePeripheralService hw = HardwarePeripheralService.getInstance();
         JSONObject regDev = hw.registerPeripheral("traceform-ring-01", "Smart Ring Pro", "ble", new String[]{"ptt_button", "heart_rate"});
         if (!"registered".equals(regDev.optString("status"))) {
             throw new IllegalStateException("Peripheral registration failed: " + regDev);
         }
 
-        // 4.1: PTT Press -> Instant low-latency voice capture trigger
+        // PTT Press -> Instant low-latency voice capture trigger
         final boolean[] pttCallbackFired = new boolean[]{false};
         hw.setHardwareEventListener(new HardwarePeripheralService.HardwareEventListener() {
             @Override
@@ -2696,13 +2019,13 @@ public final class DeviceValidationActivity extends Activity {
             throw new IllegalStateException("Hardware listener PTT callback did not fire");
         }
 
-        // 4.2: PTT Release -> End capture and trigger inference
+        // PTT Release -> End capture and trigger inference
         JSONObject pttUpRes = hw.dispatchEvent("traceform-ring-01", "ptt_released", new JSONObject());
         if (!"VOICE_LISTEN_STOP_AND_INFER".equals(pttUpRes.getString("action"))) {
             throw new IllegalStateException("Hardware PTT release dispatch failed: " + pttUpRes);
         }
 
-        // 4.3: Telemetry Frame -> Biometric sensor ingestion into memory
+        // Telemetry Frame -> Biometric sensor ingestion into memory
         JSONObject telemPayload = new JSONObject();
         telemPayload.put("metric", "heart_rate_bpm");
         telemPayload.put("value", 72.0);
@@ -2711,76 +2034,9 @@ public final class DeviceValidationActivity extends Activity {
             throw new IllegalStateException("Hardware telemetry ingestion failed: " + telemRes);
         }
 
-        return "PASS: Phase 10 (AOSP Daemon + Physical Sensorium + Vision OCR + Hardware Linkage) verified 100% on Pixel 6a! "
-            + "1_daemon=agentosd(" + pingResp.optJSONObject("data").optString("service") + "), "
-            + "2_sensorium=Motion(" + liveContext.optString("motion_state") + ")+PocketGating(OK), "
-            + "3_vision=OCR(" + visionLoc.getString("target_id") + "@" + (int)visionLoc.getDouble("tap_x") + "," + (int)visionLoc.getDouble("tap_y") + ")+Doc(" + docRes.getString("merchant_or_title") + ":$" + docRes.getDouble("total_amount") + "), "
-            + "4_hardware=PTT(START/STOP)+Telemetry(HR:" + telemPayload.getDouble("value") + "bpm)";
+        return "PASS: sensors, vision and hardware events; "
+            + "sensors=Motion(" + liveContext.optString("motion_state") + ")+PocketGating(OK), "
+            + "hardware=PTT(START/STOP)+Telemetry(HR:" + telemPayload.getDouble("value") + "bpm)";
     }
 
-    private String verifyPhase11TceAllInOne() throws Exception {
-        if (!NativeAgentCore.isAvailable()) {
-            throw new IllegalStateException("Native core not loaded");
-        }
-
-        // 1. Query TCE Heterogeneous Device Profiles
-        String topoJson = NativeAgentCore.tceTopology();
-        JSONObject topo = new JSONObject(topoJson);
-        if (!topo.has("CPU_NEON") || !topo.has("GPU_VULKAN") || !topo.has("EDGE_TPU")) {
-            throw new IllegalStateException("TCE Topology missing devices: " + topoJson);
-        }
-        JSONObject tpuProfile = topo.getJSONObject("EDGE_TPU");
-        if (tpuProfile.getDouble("peak_gflops") < 500.0) {
-            throw new IllegalStateException("Edge TPU GFLOPS invalid: " + tpuProfile);
-        }
-
-        // 2. Nominal Attention Graph Scheduling (Mali-G78 GPU + CPU NEON Heterogeneous Partition)
-        String attnNomJson = NativeAgentCore.tceExecuteBenchmark(0, 34.0f, 90.0f);
-        JSONObject attnNom = new JSONObject(attnNomJson);
-        JSONObject nomBreakdown = attnNom.getJSONObject("placement_breakdown");
-        int nomGpu = nomBreakdown.getInt("GPU_VULKAN");
-        int nomCpu = nomBreakdown.getInt("CPU_NEON");
-        if (nomGpu <= 0 || nomCpu <= 0 || attnNom.getBoolean("thermal_mitigation_applied")) {
-            throw new IllegalStateException("Nominal TCE scheduling failed: " + attnNomJson);
-        }
-
-        // 3. Multimodal Vision Screen Feature Graph (INT8 Quantized Mapping to Edge TPU)
-        String visionJson = NativeAgentCore.tceExecuteBenchmark(1, 35.0f, 85.0f);
-        JSONObject visionRes = new JSONObject(visionJson);
-        JSONObject visBreakdown = visionRes.getJSONObject("placement_breakdown");
-        int visTpu = visBreakdown.getInt("EDGE_TPU");
-        if (visTpu <= 0) {
-            throw new IllegalStateException("Quantized vision graph failed to place on Edge TPU: " + visionJson);
-        }
-
-        // 4. Thermal Throttling Load Shedding (44.5C -> 100% Migration to CPU NEON + 250ms Pacing)
-        String throttleJson = NativeAgentCore.tceExecuteBenchmark(0, 44.5f, 30.0f);
-        JSONObject throttleRes = new JSONObject(throttleJson);
-        JSONObject thrBreakdown = throttleRes.getJSONObject("placement_breakdown");
-        int thrCpu = thrBreakdown.getInt("CPU_NEON");
-        int thrGpu = thrBreakdown.getInt("GPU_VULKAN");
-        int thrTpu = thrBreakdown.getInt("EDGE_TPU");
-        long pacingDelay = throttleRes.getLong("pacing_delay_ms");
-        if (thrGpu != 0 || thrTpu != 0 || thrCpu != throttleRes.getInt("nodes_count") || pacingDelay < 200) {
-            throw new IllegalStateException("Thermal throttling load shedding failed: " + throttleJson);
-        }
-
-        return "PASS: Phase 11 (Traceweave Compute Engine TCE + MAX Engine Heterogeneous Graph + Thermal Shedding) verified 100% on Pixel 6a! "
-            + "1_topo=Devices(NEON+Vulkan+TPU:" + (int)tpuProfile.getDouble("peak_gflops") + "GFLOPS), "
-            + "2_attn=HeteroNominal(GPU:" + nomGpu + "+CPU:" + nomCpu + "@" + (int)attnNom.getDouble("total_latency_us") + "μs), "
-            + "3_vision=QuantizedEdgeTPU(TPU:" + visTpu + "@" + (int)visionRes.getDouble("total_latency_us") + "μs), "
-            + "4_thermal=SheddingToCpuNEON(" + thrCpu + "ops@100%CPU+Pacing:" + pacingDelay + "ms)";
-    }
-
-    private static void deleteRecursive(java.io.File fileOrDir) {
-        if (fileOrDir.isDirectory()) {
-            java.io.File[] children = fileOrDir.listFiles();
-            if (children != null) {
-                for (java.io.File child : children) {
-                    deleteRecursive(child);
-                }
-            }
-        }
-        fileOrDir.delete();
-    }
 }

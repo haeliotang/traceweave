@@ -1,5 +1,8 @@
 # Proof 1 — Cross-device Memory Continuity & Sync Trust（执行计划）
 
+> **密码学部分已被取代（2026-12-27）。** 本文关于同步种子、P-256 通道绑定与配对卡（步骤针对 0.1.5 的旧协议）的内容是历史记录。现行设计见
+> [security/CRYPTO-ARCHITECTURE.md](../security/CRYPTO-ARCHITECTURE.md) 第 6 节；执行前要按新协议改写配对与撤销步骤。对旧设计的评审、测试与签署不适用于新设计。
+
 目标：证明同一用户的**记忆**能在两台物理设备之间可信地同步（含编辑、删除、断网恢复、重启与撤销），
 并在撤销配对后拒绝重连。
 

@@ -102,7 +102,7 @@ Android 端新增未接入用户流程的设备身份基础：显式创建 Andro
 
 为探索绑定，设备身份可对有域分隔、带长度的发送方与接收方标识及 32 字节挑战签名；Pixel 隔离测试验证方向调换、挑战修改、跨用途复用及歧义编码被拒，见[测试记录](../artifacts/agent_os/next_stage/device_transport_binding_20261030.json)。本次标识为合成字节，编码不校验 PeerId，也不自动绑定已认证会话或防重放；调用方必须取得实际握手身份并验证挑战有效性。未接入正式应用、真实连接或用户配对，不得据此启用敏感记忆同步。
 
-进一步的[隔离真机实验](../artifacts/agent_os/next_stage/device_noise_binding_20261030.json)在 Mac 与 Pixel 经 USB 转发建立 Noise 连接后，用实际认证的双方 PeerId 验证 Pixel Keystore 对合成挑战的签名，并由宿主测试进程在内存中拒绝同一次运行的重复提交。挑战通过测试脚本在连接前提供，未绑定 Noise 会话或握手记录；传输密钥是公开测试夹具，防重放不跨进程，也没有用户配对或正式应用接入。该结果不能作为生产同步安全性的证明。实验代码位于 [libp2p_live_binding](../agent_os/tests/libp2p_live_binding/)。
+进一步的[隔离真机实验](../artifacts/agent_os/next_stage/device_noise_binding_20261030.json)在 Mac 与 Pixel 经 USB 转发建立 Noise 连接后，用实际认证的双方 PeerId 验证 Pixel Keystore 对合成挑战的签名，并由宿主测试进程在内存中拒绝同一次运行的重复提交。挑战通过测试脚本在连接前提供，未绑定 Noise 会话或握手记录；传输密钥是公开测试夹具，防重放不跨进程，也没有用户配对或正式应用接入。该结果不能作为生产同步安全性的证明。实验代码位于 [libp2p_live_binding](https://github.com/haeliotang/traceweave/tree/1ca102d/agent_os/tests/libp2p_live_binding/)。
 
 后续[会话挑战实验](../artifacts/agent_os/next_stage/device_noise_challenge_20261030.json)在 Noise 连接建立后由接收端测试监督进程生成随机挑战，经该连接发送，手机返回 Keystore 签名；接收端按实际 PeerId、挑战和测试密钥验签，并在同一进程中拒绝重复提交。测试监督进程通过 ADB 将收到的挑战交给手机隔离签名界面，因此尚不是应用内直连；也未绑定握手记录、验证多连接下的会话关联、实现过期或跨重启防重放。测试密钥为公开夹具，验签公钥随测试证明取得，没有用户配对，不能证明真实信任。
 

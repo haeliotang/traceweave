@@ -5,6 +5,11 @@ SPDX-License-Identifier: Apache-2.0
 
 # Portable Substrate status (2026-11-14, updated 2026-12-24)
 
+> **Cryptography replaced (2026-12-27).** What this document says about P-256 keys, `TWPN` and
+> `TWPH1` to `TWPH3` formats and TRPT/1 is history. The current design is in
+> [security/CRYPTO-ARCHITECTURE.md](../security/CRYPTO-ARCHITECTURE.md), sections 3 to 5. Reviews,
+> tests and sign-offs of the old design do not carry over to the new one.
+
 This page records what the device-independent core actually does today, with the tests and scripts
 that demonstrate it. Track A (0.1.5) remains frozen and `BLOCKED_BY_HARDWARE`; every claim below is
 Track B, host-side research.
@@ -104,6 +109,8 @@ handoff formats, and none is two-device evidence.
 
 - `weave-record/1` import: `agent_os/weave_import` embeds the Hyphaweave H1 verifier, pinned at
   v1.0.2, behind the node's `weave-*` commands ([design](weave_record_import_2026-11-15.md)).
+  Retired on 2027-01-01: new imports are refused by default, see the
+  [node README](../agent_os/node/README.md).
 - LAN code pairing (`agent_os/sync`): the listening device now delivers its answer before closing,
   and the pairing nonce is random. Checked with two processes on one host, not on two phones. The
   six-digit code still has no nonce commitment ([limit](sync_protocol_design.md)).

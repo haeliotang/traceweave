@@ -38,6 +38,8 @@ fn kill_at(dir: &Path, input: &Path, point: &str, signal: &Path) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
         .args([
             "weave-import",
+            "--accept-retired-format",
+            "true",
             "--dir",
             s(dir),
             "--in",
@@ -181,6 +183,8 @@ fn two_importers_one_wins_the_other_finds_the_node_locked() {
             Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
                 .args([
                     "weave-import",
+                    "--accept-retired-format",
+                    "true",
                     "--dir",
                     s(&dir),
                     "--in",
@@ -314,6 +318,8 @@ fn fifo_swapped_in_at_open_directory_record() {
         &dir,
         &[
             "weave-import",
+            "--accept-retired-format",
+            "true",
             "--dir",
             s(&dir),
             "--in",
@@ -341,6 +347,8 @@ fn fifo_swapped_in_at_open_zip() {
         &dir,
         &[
             "weave-import",
+            "--accept-retired-format",
+            "true",
             "--dir",
             s(&dir),
             "--in",

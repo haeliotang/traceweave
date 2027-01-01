@@ -3,26 +3,11 @@
 
 //! Adapter parity: two different host adapters, one logical state, one canonical envelope.
 
-use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use traceweave_portable::{
-    AuditChain, CheckpointStep, Clock, DeviceIdentityPort, EffectOutcome, Grant, StateStorePort,
+    AuditChain, CheckpointStep, Clock, EffectOutcome, Grant, StateStorePort,
     StepStatus, SubstrateState, TaskCheckpoint, Version,
 };
-
-struct MockDeviceIdentity {
-    fingerprint: [u8; 32],
-}
-
-impl DeviceIdentityPort for MockDeviceIdentity {
-    fn device_fingerprint(&self) -> [u8; 32] {
-        self.fingerprint
-    }
-
-    fn verify_device_signature(&self, message: &[u8], signature: &[u8]) -> bool {
-        signature == Sha256::digest(message).as_slice()
-    }
-}
 
 /// A macOS-like adapter: state kept in memory during the process.
 struct MemoryStore {
@@ -120,21 +105,7 @@ fn two_adapters_produce_the_same_canonical_state() {
 
     assert_eq!(memory.load_state().unwrap(), file.load_state().unwrap());
 
-    let restored = SubstrateState::from_canonical_bytes(&memory.load_state().unwrap().unwrap()).unwrap();
+    let restored = SubstrateState::from_bytes(&memory.load_state().unwrap().unwrap()).unwrap();
     assert_eq!(restored.canonical_bytes().unwrap(), memory.load_state().unwrap().unwrap());
     assert!(restored.audit.verify());
-}
-
-#[test]
-fn device_identity_port_is_the_only_identity_input() {
-    let identity = MockDeviceIdentity {
-        fingerprint: [7u8; 32],
-    };
-    let message = b"device-enrollment-challenge";
-    let signature = Sha256::digest(message).to_vec();
-
-    assert_eq!(identity.device_fingerprint(), [7u8; 32]);
-    assert!(identity.verify_device_signature(message, &signature));
-    assert!(!identity.verify_device_signature(b"other", &signature));
-    assert!(!identity.verify_device_signature(message, b"short"));
 }

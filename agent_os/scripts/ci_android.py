@@ -24,6 +24,7 @@ def main():
     parser.add_argument('--android-jar', type=Path, required=True)
     parser.add_argument('--build-tools', type=Path, required=True)
     parser.add_argument('--model-runtime', type=Path)
+    parser.add_argument('--sync-runtime', type=Path)
     args = parser.parse_args()
     if not args.android_jar.is_file() or not (args.build_tools / 'aapt2').is_file():
         parser.error('Android platform 35 and build-tools 35.0.0 must already be installed')
@@ -33,6 +34,10 @@ def main():
         sys.path.insert(0, str(ROOT / 'agent_os/scripts'))
         from prepare_release_android import validate_model_runtime
         validate_model_runtime(args.model_runtime, ROOT)
+    if args.sync_runtime:
+        sys.path.insert(0, str(ROOT / 'agent_os/scripts'))
+        from build_sync_library_android import validate_sync_runtime
+        validate_sync_runtime(args.sync_runtime)
     with tempfile.TemporaryDirectory(prefix='traceform-ci-', dir=build_root) as directory:
         base = Path(directory)
         env = os.environ.copy()
@@ -48,15 +53,19 @@ def main():
              '--output-dir', out]
         if args.model_runtime:
             command += ['--native-lib', args.model_runtime]
+        if args.sync_runtime:
+            command += ['--native-lib', args.sync_runtime]
         run(command, env)
         env['AGENT_OS_BUILD_REPORT'] = str(out / 'build_report.json')
+        env['TRACEWEAVE_REQUIRE_HOST_TESTS'] = '1'  # a missing tool is a failure here, not a skip
         run([sys.executable, '-m', 'unittest', 'discover', '-s', 'agent_os/tests', '-p', 'test_*.py', '-v'], env)
         sys.path.insert(0, str(ROOT / 'agent_os/scripts'))
         from verify_release_android import apk_identity, verify
         apk = out / 'agent-os.apk'
         identity = apk_identity(apk, args.build_tools)
         result = verify(apk, json.loads((out / 'build_report.json').read_text()), args.build_tools, identity['signer_sha256'],
-                        require_model_runtime=bool(args.model_runtime))
+                        require_model_runtime=bool(args.model_runtime),
+                        require_sync_runtime=bool(args.sync_runtime))
         print('CI test APK passed package, inputs, signing and manifest gates:', result['version'])
         verification_path = out / 'release_verification.json'
         verification_path.write_text(json.dumps(result, indent=2) + '\n')

@@ -44,20 +44,31 @@ public final class AgentJobService extends JobService {
     }
 
     private void runTask(Run run) {
+        try {
+            StoreGate.prepare(this);
+        } catch (RuntimeException error) {
+            // The task was not touched; the system tries again later.
+            finish(run, true);
+            return;
+        }
         AgentStore store = new AgentStore(this);
+        boolean again = false;
         try {
             new AgentExecutor(store, new CapabilityBroker(this, store), new HybridReasoningEngine(this, store)).execute(run.taskId, run.stopped);
         } catch (Exception error) {
-            if (store.isTaskActive(run.taskId)) store.markExecutionFailed(run.taskId);
+            again = AgentExecutor.mustRunAgain(store, run.taskId, error);
         } finally {
             store.close();
-            runs.remove(run.parameters.getJobId(), run);
-            if (!run.systemStopped.get()) {
-                mainHandler.post(() -> {
-                    if (!run.systemStopped.get()) jobFinished(run.parameters, false);
-                });
-            }
+            finish(run, again);
         }
+    }
+
+    private void finish(Run run, boolean again) {
+        runs.remove(run.parameters.getJobId(), run);
+        if (run.systemStopped.get()) return;
+        mainHandler.post(() -> {
+            if (!run.systemStopped.get()) jobFinished(run.parameters, again);
+        });
     }
 
     @Override

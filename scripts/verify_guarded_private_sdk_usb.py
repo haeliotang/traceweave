@@ -6,7 +6,8 @@
 
 Requires the rebuilt probe installed in com.inceptless.traceweave.edge.synthetic. All keys
 and witnesses are fake and stay in the ignored runtime directory. Never uses
-the primary collector, enrolled owners, or device models.
+the primary collector, enrolled owners, or device models. Make the owner keys with
+scripts/owner_approval_fixture.py (keygen RUNTIME/fixture/owner0 and owner1).
 """
 import argparse
 import hashlib
@@ -22,6 +23,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from native.private_alignment_probe.verify_uniform_permutation import encode, fixtures, packed_uniform_message
+from scripts.owner_approval_fixture import sign
 from scripts.preflight_private_computation_fixture import APPROVED_CIRCUIT, approval_bits
 from scripts.verify_uniform_private_sdk_usb import statement_bytes
 from traceform.dynamics.integer_transport import optimize_quantized_uniform_permutation
@@ -97,7 +99,6 @@ def main():
     parser.add_argument('--adb', type=Path, required=True)
     parser.add_argument('--serial', required=True)
     parser.add_argument('--runtime', type=Path, required=True)
-    parser.add_argument('--openssl', type=Path, required=True)
     parser.add_argument('--prover', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
@@ -132,15 +133,10 @@ def main():
             time.sleep(.2)
         raise RuntimeError('matching device receipt unavailable')
 
-    def sign(data, owner):
-        material = base / 'approval-message.bin'; material.write_bytes(data)
-        return subprocess.run([str(args.openssl), 'dgst', '-sha256', '-sign', str(identities / f'owner{owner}.key'),
-                               str(material)], capture_output=True, check=True).stdout
-
     def cpu_process():
         processes = shell(['ps', '-A', '-o', 'PID,ARGS']).decode()
         for line in processes.splitlines():
-            if 'libtraceform_private_participant.so' in line and 'private-circuit-' in line:
+            if 'libtraceweave_private_participant.so' in line and 'private-circuit-' in line:
                 pid = int(line.split()[0])
                 stat = shell(['run-as', PACKAGE, 'cat', f'/proc/{pid}/stat']).decode().rpartition(')')[2].split()
                 return pid, int(stat[11]) + int(stat[12])
@@ -199,7 +195,7 @@ def main():
             return {'exit_code': child.returncode, 'stdout': out.decode(), 'stderr': err.decode()}, observation
 
     shell(['run-as', PACKAGE, 'mkdir', '-p', ROOT, 'files/proof_v2'])
-    for name in ('1.pem', '1.key', '2.pem', '2.pin', 'owner0.der', 'owner1.der'):
+    for name in ('1.pem', '1.key', '2.pem', '2.pin', 'owner0.pub', 'owner1.pub'):
         upload(name, (identities / name).read_bytes())
     upload('circuit.txt', circuit.read_bytes())
     if shell(['run-as', PACKAGE, 'sha256sum', ROOT + '/circuit.txt']).decode().split()[0] != APPROVED_CIRCUIT:
@@ -218,8 +214,8 @@ def main():
             lifecycle = label.removeprefix('cpu_') if label.startswith('cpu_') else ''
             upload('own.bits', case['own'].encode()); upload('bindings.bin', case['bindings'])
             for owner in range(2):
-                upload(f'owner{owner}.sig', sign(b'traceform.gw.compute-approval.v2\0' + bytes([owner])
-                    + APPROVED_CIRCUIT.encode() + case['bindings'], owner))
+                upload(f'owner{owner}.sig', sign(identities / f'owner{owner}.key', owner, 'compute',
+                                                 APPROVED_CIRCUIT, case['bindings']))
             upload('fixture.json', json.dumps({'case': label, 'expected_valid': case['valid'],
                                                'approved_computation': True, 'lifecycle': lifecycle}).encode())
             shell(['run-as', PACKAGE, 'rm', '-f', ROOT + '/withdraw.signal'])
@@ -252,7 +248,7 @@ def main():
         if (public / 'public_inputs.bin').read_bytes() != discovered: raise RuntimeError('prover changed discovered statement')
         key_hash = hashlib.sha256((public / 'verifying_key.bin').read_bytes()).hexdigest()
         original_proof = (public / 'proof.bin').read_bytes()
-        for name in ('verifying_key.bin', 'owner0.der', 'owner1.der'):
+        for name in ('verifying_key.bin', 'owner0.pub', 'owner1.pub'):
             upload(name, (public / name if name == 'verifying_key.bin' else identities / name).read_bytes(), 'files/proof_v2')
         for label in ('bad_owner', 'bad_binding', 'bad_proof', 'valid', 'replay'):
             statement = bytearray(discovered); proof_bytes = bytearray(original_proof)
@@ -260,8 +256,8 @@ def main():
             if label == 'bad_proof': proof_bytes[:48] = original_proof[144:192]
             upload('public_inputs.bin', statement, 'files/proof_v2'); upload('proof.bin', proof_bytes, 'files/proof_v2')
             for owner in range(2):
-                signature = bytearray(sign(b'traceform.gw.owner-approval.v1\0' + bytes([owner])
-                    + key_hash.encode() + statement + proof_bytes, owner))
+                signature = bytearray(sign(identities / f'owner{owner}.key', owner, 'proof', key_hash,
+                                           statement + proof_bytes))
                 if label == 'bad_owner' and owner == 1: signature[-1] ^= 1
                 upload(f'owner{owner}.sig', signature, 'files/proof_v2')
             upload('fixture.json', json.dumps({'case': label, 'trusted_key_hash': key_hash,

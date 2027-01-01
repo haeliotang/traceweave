@@ -3,6 +3,8 @@
 
 package com.inceptless.traceweave;
 
+import android.database.sqlite.SQLiteDatabaseLockedException;
+
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -21,6 +23,20 @@ final class AgentExecutor {
 
     AgentExecutor(AgentStore store, CapabilityBroker broker) {
         this(store, broker, new SemanticRulePlanner());
+    }
+
+    /**
+     * After an error in {@link #execute}. True if the database was only busy: then the task stays
+     * active, and the job has to run again from its last checkpoint.
+     */
+    static boolean mustRunAgain(AgentStore store, String taskId, Exception error) {
+        if (error instanceof SQLiteDatabaseLockedException) return true;
+        try {
+            if (store.isTaskActive(taskId)) store.markExecutionFailed(taskId);
+            return false;
+        } catch (SQLiteDatabaseLockedException busy) {
+            return true;
+        }
     }
 
     void execute(String taskId, AtomicBoolean stopped) throws Exception {

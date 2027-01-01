@@ -38,6 +38,7 @@ public final class TaskDetailActivity extends Activity {
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
+        if (StoreUpgradeActivity.redirect(this)) return;
         store = new AgentStore(this);
         taskId = getIntent() == null ? null : getIntent().getStringExtra(EXTRA_TASK_ID);
         en = "en".equals(getSharedPreferences("agent_os_prefs", MODE_PRIVATE).getString("app_lang", "zh"));

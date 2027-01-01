@@ -11,8 +11,16 @@
 #include <memory>
 #include <stdexcept>
 
+#if OPENSSL_VERSION_NUMBER < 0x30500000L
+#error "OpenSSL 3.5 or newer is required: older releases have neither the hybrid group nor ML-DSA"
+#endif
+
 // Experimental mutual-TLS adapter. The caller provisions the peer's exact
 // certificate fingerprint; this does not implement real-owner enrollment.
+//
+// One fixed set, no negotiation and no fallback: TLS 1.3, X25519MLKEM768 and ML-DSA-65
+// certificates on both sides. This protects the channel. It does not change the MPC inside it,
+// whose base oblivious transfer is not post-quantum (see README.md).
 class TlsIO : public emp::IOChannel<TlsIO> {
     std::unique_ptr<emp::NetIO> owned;
     struct SocketOwner {
@@ -49,6 +57,12 @@ class TlsIO : public emp::IOChannel<TlsIO> {
     static TlsIO *&primary_channel() {
         static TlsIO *value = nullptr;
         return value;
+    }
+
+    static void require_mldsa(const X509 *certificate) {
+        EVP_PKEY *key = certificate ? X509_get0_pubkey(certificate) : nullptr;
+        if (!key || EVP_PKEY_is_a(key, "ML-DSA-65") != 1)
+            throw std::runtime_error("TLS ML-DSA-65 certificate required");
     }
 
     void open_auxiliary(const char *address, int channel_port, bool quiet, uint32_t channel) {
@@ -93,7 +107,7 @@ class TlsIO : public emp::IOChannel<TlsIO> {
     void bind_channel(uint32_t channel) {
         const auto &values = credentials();
         std::array<unsigned char, 77> frame{};
-        const unsigned char domain[8] = {'T', 'F', 'G', 'W', 0, 0, 0, 2};
+        const unsigned char domain[8] = {'T', 'F', 'G', 'W', 0, 0, 0, 3};
         std::copy(domain, domain + 8, frame.begin());
         const int role = std::stoi(values[6]);
         frame[8] = role;
@@ -114,11 +128,19 @@ class TlsIO : public emp::IOChannel<TlsIO> {
             throw std::runtime_error("exact peer certificate pin required");
         if (!context || SSL_CTX_set_min_proto_version(context.get(), TLS1_3_VERSION) != 1 ||
             SSL_CTX_set_max_proto_version(context.get(), TLS1_3_VERSION) != 1 ||
+            SSL_CTX_set1_groups_list(context.get(), "X25519MLKEM768") != 1 ||
+            SSL_CTX_set1_sigalgs_list(context.get(), "mldsa65") != 1 ||
+            SSL_CTX_set1_client_sigalgs_list(context.get(), "mldsa65") != 1 ||
             SSL_CTX_use_certificate_file(context.get(), certificate, SSL_FILETYPE_PEM) != 1 ||
             SSL_CTX_use_PrivateKey_file(context.get(), key, SSL_FILETYPE_PEM) != 1 ||
             SSL_CTX_check_private_key(context.get()) != 1 ||
             SSL_CTX_load_verify_locations(context.get(), peer_certificate, nullptr) != 1)
             throw std::runtime_error("TLS identity configuration rejected");
+        require_mldsa(SSL_CTX_get0_certificate(context.get()));
+        // Every channel makes its own key exchange and checks the peer again.
+        SSL_CTX_set_session_cache_mode(context.get(), SSL_SESS_CACHE_OFF);
+        SSL_CTX_set_options(context.get(), SSL_OP_NO_TICKET);
+        SSL_CTX_set_num_tickets(context.get(), 0);
         SSL_CTX_set_verify(context.get(), SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT, nullptr);
         connection.reset(SSL_new(context.get()));
         if (!connection || SSL_set_fd(connection.get(), socket_fd) != 1)
@@ -127,6 +149,11 @@ class TlsIO : public emp::IOChannel<TlsIO> {
             throw std::runtime_error(std::string("TLS handshake rejected: ") + ERR_error_string(ERR_get_error(), nullptr));
         if (SSL_get_verify_result(connection.get()) != X509_V_OK)
             throw std::runtime_error("TLS peer authentication rejected");
+        // Check what was negotiated, not only what was configured.
+        const char *group = SSL_get0_group_name(connection.get());
+        if (SSL_version(connection.get()) != TLS1_3_VERSION || SSL_session_reused(connection.get()) ||
+            !group || OPENSSL_strcasecmp(group, "X25519MLKEM768") != 0)
+            throw std::runtime_error("TLS hybrid key exchange required");
         std::unique_ptr<X509, decltype(&X509_free)> peer(SSL_get1_peer_certificate(connection.get()), X509_free);
         unsigned char digest[EVP_MAX_MD_SIZE];
         unsigned int length = 0;
@@ -137,6 +164,7 @@ class TlsIO : public emp::IOChannel<TlsIO> {
             expected[i] = std::stoul(peer_pin.substr(i * 2, 2), nullptr, 16);
         if (CRYPTO_memcmp(digest, expected.data(), expected.size()) != 0)
             throw std::runtime_error("TLS peer certificate pin rejected");
+        require_mldsa(peer.get());
         // Both local pin checks must succeed before Fpre starts opening its
         // auxiliary channels; otherwise NetIO's reconnect loop can hang.
         unsigned char ready = 1, peer_ready = 0;

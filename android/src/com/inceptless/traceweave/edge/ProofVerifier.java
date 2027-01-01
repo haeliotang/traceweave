@@ -6,36 +6,35 @@ package com.inceptless.traceweave.edge;
 import android.content.Context;
 import java.io.File;
 import java.nio.file.Files;
-import java.security.PublicKey;
 import java.util.concurrent.TimeUnit;
 import org.json.JSONObject;
 
 public final class ProofVerifier {
     public static JSONObject computeAndVerify(Context context, File publicPackage, String trustedKeyHash,
-                                               PublicKey[] trustedOwners, String[] command, File circuit,
+                                               byte[][] trustedOwners, String[] command, File circuit,
                                                String trustedCircuitDigest, String privateBits) throws Exception {
         try (AlignmentQueryLease lease = AlignmentQueryLease.acquire(context.getFilesDir())) {
             String output = ApprovedPrivateAlignment.run(command, circuit, context.getCacheDir(), trustedCircuitDigest,
-                publicPackage, trustedKeyHash, trustedOwners, privateBits, new File(context.getFilesDir(), "zk_sessions.bin"));
+                publicPackage, trustedKeyHash, trustedOwners, privateBits, context.getFilesDir(), lease);
             return verifyPrivateAlignment(context, publicPackage, trustedKeyHash, trustedOwners, output);
         }
     }
 
-    public static JSONObject verify(Context context, File publicPackage, String trustedKeyHash, PublicKey[] trustedOwners) throws Exception {
+    public static JSONObject verify(Context context, File publicPackage, String trustedKeyHash, byte[][] trustedOwners) throws Exception {
         return verifyPackage(context, publicPackage, trustedKeyHash, trustedOwners, null);
     }
 
-    public static JSONObject verifyPrivateAlignment(Context context, File publicPackage, String trustedKeyHash, PublicKey[] trustedOwners, String outputBits) throws Exception {
+    public static JSONObject verifyPrivateAlignment(Context context, File publicPackage, String trustedKeyHash, byte[][] trustedOwners, String outputBits) throws Exception {
         if (outputBits == null) throw new SecurityException("private alignment output required");
         return verifyPackage(context, publicPackage, trustedKeyHash, trustedOwners, outputBits);
     }
 
-    private static JSONObject verifyPackage(Context context, File publicPackage, String trustedKeyHash, PublicKey[] trustedOwners, String outputBits) throws Exception {
+    private static JSONObject verifyPackage(Context context, File publicPackage, String trustedKeyHash, byte[][] trustedOwners, String outputBits) throws Exception {
         File snapshot = new File(context.getCacheDir(), "zk-" + java.util.UUID.randomUUID());
         if (!snapshot.mkdir()) throw new IllegalStateException("public snapshot unavailable");
         try {
             for (String name : new String[]{"verifying_key.bin", "proof.bin", "public_inputs.bin", "owner0.sig", "owner1.sig"}) {
-                int maximum = name.equals("verifying_key.bin") ? 4096 : name.equals("proof.bin") ? 192 : name.equals("public_inputs.bin") ? 224 : 128;
+                int maximum = name.equals("verifying_key.bin") ? 4096 : name.equals("proof.bin") ? 192 : name.equals("public_inputs.bin") ? 224 : OwnerAuthentication.MAX_SIGNATURE_BYTES;
                 Files.write(new File(snapshot, name).toPath(), OwnerAuthentication.readBounded(new File(publicPackage, name), maximum));
             }
             OwnerAuthentication.verify(snapshot, trustedKeyHash, trustedOwners);

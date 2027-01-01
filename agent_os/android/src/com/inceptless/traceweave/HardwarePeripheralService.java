@@ -143,13 +143,8 @@ public final class HardwarePeripheralService {
                 for (String c : capabilities) caps.put(c);
             }
             dev.put("capabilities", caps);
-
-            if (NativeAgentCore.isAvailable()) {
-                String resp = NativeAgentCore.registerPeripheral(dev.toString());
-                return new JSONObject(resp);
-            }
         } catch (Exception e) {
-            Log.e(TAG, "registerPeripheral failed", e);
+            Log.e(TAG, "registerPeripheral failed");
         }
 
         JSONObject fb = new JSONObject();
@@ -171,16 +166,10 @@ public final class HardwarePeripheralService {
             event.put("payload", payload != null ? payload : new JSONObject());
             event.put("timestamp_ms", System.currentTimeMillis());
 
-            JSONObject result;
-            if (NativeAgentCore.isAvailable()) {
-                String resp = NativeAgentCore.dispatchHardwareEvent(event.toString());
-                result = new JSONObject(resp);
-            } else {
-                result = new JSONObject();
-                result.put("status", "success");
-                result.put("action", "ptt_pressed".equals(eventType) ? "VOICE_LISTEN_START" : "NOOP");
-                result.put("intercepted", true);
-            }
+            JSONObject result = new JSONObject();
+            result.put("status", "success");
+            result.put("action", "ptt_pressed".equals(eventType) ? "VOICE_LISTEN_START" : "NOOP");
+            result.put("intercepted", true);
 
             // Callback notification
             if (mListener != null) {
@@ -195,7 +184,7 @@ public final class HardwarePeripheralService {
 
             return result;
         } catch (Exception e) {
-            Log.e(TAG, "dispatchEvent failed", e);
+            Log.e(TAG, "dispatchEvent failed");
             JSONObject err = new JSONObject();
             try {
                 err.put("status", "error");
@@ -216,12 +205,12 @@ public final class HardwarePeripheralService {
                 @Override
                 public void onConnectionStateChange(BluetoothGatt gatt, int status, int newState) {
                     if (newState == BluetoothProfile.STATE_CONNECTED) {
-                        Log.i(TAG, "Connected to BLE peripheral: " + gatt.getDevice().getName());
+                        Log.i(TAG, "Connected to a BLE peripheral");
                         registerPeripheral(gatt.getDevice().getAddress(), gatt.getDevice().getName(), "ble",
                                 new String[]{"ptt_button", "heart_rate"});
                         gatt.discoverServices();
                     } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                        Log.w(TAG, "Disconnected from BLE peripheral: " + gatt.getDevice().getAddress());
+                        Log.w(TAG, "Disconnected from a BLE peripheral");
                         try {
                             gatt.close();
                         } catch (Exception ignored) {}
@@ -246,9 +235,9 @@ public final class HardwarePeripheralService {
                 }
             });
         } catch (SecurityException se) {
-            Log.e(TAG, "BLE GATT connect permission not granted", se);
+            Log.e(TAG, "BLE GATT connect permission not granted");
         } catch (Exception e) {
-            Log.e(TAG, "BLE GATT connect failed: " + e.getMessage());
+            Log.e(TAG, "BLE GATT connect failed");
         }
     }
 }

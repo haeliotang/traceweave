@@ -5,6 +5,12 @@ SPDX-License-Identifier: Apache-2.0
 
 # TRPT/1 two-host runbook (not yet executed)
 
+> **Cryptography replaced (2026-12-27).** What this document says about TRPT/1, its commands and
+> expected errors is history. The current design is in
+> [security/CRYPTO-ARCHITECTURE.md](../security/CRYPTO-ARCHITECTURE.md), section 5.4 (TRPT 2). The
+> commands below must be rewritten before anyone runs this. Reviews, tests and sign-offs of the
+> old design do not carry over to the new one.
+
 P1 in the review asks for two **physical** hosts. This runbook is ready, but no second host is
 available in the current environment, so it has not been run and must not be reported as passed.
 

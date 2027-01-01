@@ -33,8 +33,8 @@ Track B 的目标不是继续增加 Android 功能，而是把个人计算核心
 
 | 层 | 当前已有 |
 | :--- | :--- |
-| **PC-0 可移植核心** | canonical 状态 v5、向量时钟记忆与墓碑、任务检查点、effect 记录、策略合并、SHA-256 审计链——39 项测试 |
-| **PC-1 参考节点** | 无界面 CLI、P-256 设备身份、签名/封签 handoff、回环 HTTP serve/sync、设备/身份/链头固定、effect 对账——107 项测试 |
+| **PC-0 可移植核心** | canonical 状态 v6、向量时钟记忆与墓碑、任务检查点、effect 记录、策略合并、SHA-256 审计链——39 项测试 |
+| **PC-1 参考节点** | 无界面 CLI、ML-DSA-65 + P-256 混合设备身份、签名/封签 handoff、回环 HTTP serve/sync、设备/身份/链头固定、effect 对账——107 项测试 |
 | **PC-2 身份与恢复** | 个人身份根与设备密钥分离、设备登记/撤销、保留历史但丢弃授权的加密恢复 |
 | **PC-3 任务连续性** | 检查点可在另一节点恢复且不重放外部 effect；更换模型需要重新授权 |
 | **Proof H** | Android → macOS 连续性已通过（真实 Pixel 档案、Keystore 签名 handoff） |
@@ -52,16 +52,27 @@ Track B 的目标不是继续增加 Android 功能，而是把个人计算核心
 
 1. 打开 [最新 Release](https://github.com/haeliotang/traceweave/releases/latest)。
 2. 从同一个 Release 下载 `traceweave-<版本>.apk` 与 `SHA256SUMS`。
-3. 安装前先校验：
+3. 检查下载是否完整：
 
    ```bash
    shasum -a 256 -c SHA256SUMS --ignore-missing
    ```
 
-4. 用 `adb install -r traceweave-<版本>.apk` 安装，或把 APK 复制到设备后打开。
-   应用由开发密钥 `9effee32f57b35c256529e97cd8db435813e84025d48601c00770b6adf95a6db` 签名；
-   需要精确身份时用 `apksigner verify --print-certs` 比对。
-5. **数据格式只前进，不回退**，对应关系是精确的：
+   这只能发现下载损坏。`SHA256SUMS` 与 APK 在同一页面，能替换其中一个的人也能替换另一个。
+4. **首次安装前必须核对签名证书。** `apksigner` 在 Android build-tools 里：
+
+   ```bash
+   apksigner verify --print-certs traceweave-<版本>.apk
+   ```
+
+   签名者只能有一个，证书的 SHA-256 必须是开发密钥
+   `9effee32f57b35c256529e97cd8db435813e84025d48601c00770b6adf95a6db`；不一致就不要安装。
+   之后的更新由 Android 自己拒绝其他签名者。
+
+   到 0.1.4 为止的版本都**没有签名的发布清单**。证书是来源的唯一证明，它是经典算法，指纹也只公布在本仓库。
+   清单签名工具已经有了，发布密钥还没有创建，见[发布流程](docs/agent_os_release_process.md)。
+5. 用 `adb install -r traceweave-<版本>.apk` 安装，或把 APK 复制到设备后打开。
+6. **数据格式只前进，不回退**，对应关系是精确的：
 
    | 版本 | 数据库 schema |
    | :--- | :--- |
@@ -136,7 +147,7 @@ Traceweave 由「可移植基底 + 可替换适配器」组成，而不是一个
 | 工作线 | 交付 | 是否需要第二台 Android |
 | :--- | :--- | :--- |
 | **PC-0 可移植核心** | 已启动：[`agent_os/portable/`](agent_os/portable) —— 记录、策略、检查点、审计、带身份的状态格式 v5、golden 字节、与现有 Rust 核心的语义对齐、身份/撤销/恢复模拟，39 项测试 | 不需要 |
-| **PC-1 参考节点** | 已启动：[`agent_os/node/`](agent_os/node) —— 无界面一次性节点、P-256 设备身份（文件、macOS Keychain 或经 key agent 的不可导出 Keychain 密钥）、加密状态交换、重启后恢复、恢复密钥重建身份、Agent Session、Linux Secret Service 后端（已在 Linux 验证）、Android 档案提取、加密签名 handoff、任务步骤导出、PC-3 端到端（含 HTTP 副作用与能力协商、剪贴板、提醒事项、日历、本地 Ollama 模型、模型生成计划、计划执行（按步骤 payload）、canonical 状态 v3、Android v3 handoff、Argon2id 封套、已签名受限外部适配器、Android 步骤延续、撤销强制、模型驱动且由步骤 scope 选择模型、可设节点级严格策略的 Android 合成、随状态迁移的策略（v4）、带策略选项的 Android v5 handoff、真实便笺读取、模型白名单、删除 tombstone、双向任务连续性、导入预览、审计链查看、签名审计段、节点摘要、外部审计段去重导入、未核对任务/步骤回退的导入保护与canonical 冲突记录（v5）、外部适配器白名单、策略变更历史、TWPH3 Argon2id handoff、离线封套/handoff 校验、TWPH1 签名、三节点协同、邮箱同步、loopback HTTP 传输、私有口令/token 来源、带标签的多 token 服务、token 绑定设备、签名 HTTP 挑战、服务端超时、请求体上限、并发、共享节点锁、可复现 HTTP 审计与协议版本协商、连接上限与 handoff 恢复校验、加密 HTTP push、明确错误与加密恢复与状态汇总与远端链头固定与适配器拒绝名单、策略撤销、汇总与 effect 对账计数与 HTTP 待处理视图、协议发现、客户端检查与设备/身份指纹区分与预览身份校验与身份根固定、pin 文件、校验、版本与时间戳护栏与 pin 最大时限、签名 pin 文件与整状态固定、隔离安装的 Android TWPH3 真机往返（合成数据）），128 项 CLI 验收测试；**Proof H v1–v12 已通过**：真实 Pixel 档案迁移、Keystore 签名 handoff、真实数据签名、生产设备密钥签名、任务延续与严格合成 Android v5 状态并在 macOS 验签（[记录](docs/proof_h_heterogeneous_2026-11-13.md)） | 不需要 |
+| **PC-1 参考节点** | 已启动：[`agent_os/node/`](agent_os/node) —— 无界面一次性节点、ML-DSA-65 + P-256 混合设备身份（文件、macOS Keychain 或经 key agent 的不可导出 Keychain 密钥）、加密状态交换、重启后恢复、恢复密钥重建身份、Agent Session、Linux Secret Service 后端（已在 Linux 验证）、Android 档案提取、加密签名 handoff、任务步骤导出、PC-3 端到端（含 HTTP 副作用与能力协商、剪贴板、提醒事项、日历、本地 Ollama 模型、模型生成计划、计划执行（按步骤 payload）、canonical 状态 v3、Android v3 handoff、Argon2id 封套、已签名受限外部适配器、Android 步骤延续、撤销强制、模型驱动且由步骤 scope 选择模型、可设节点级严格策略的 Android 合成、随状态迁移的策略（v4）、带策略选项的 Android v5 handoff、真实便笺读取、模型白名单、删除 tombstone、双向任务连续性、导入预览、审计链查看、签名审计段、节点摘要、外部审计段去重导入、未核对任务/步骤回退的导入保护与canonical 冲突记录（v5）、外部适配器白名单、策略变更历史、TWPH3 Argon2id handoff、离线封套/handoff 校验、TWPH1 签名、三节点协同、邮箱同步、loopback HTTP 传输、私有口令/token 来源、带标签的多 token 服务、token 绑定设备、签名 HTTP 挑战、服务端超时、请求体上限、并发、共享节点锁、可复现 HTTP 审计与协议版本协商、连接上限与 handoff 恢复校验、加密 HTTP push、明确错误与加密恢复与状态汇总与远端链头固定与适配器拒绝名单、策略撤销、汇总与 effect 对账计数与 HTTP 待处理视图、协议发现、客户端检查与设备/身份指纹区分与预览身份校验与身份根固定、pin 文件、校验、版本与时间戳护栏与 pin 最大时限、签名 pin 文件与整状态固定、隔离安装的 Android TWPH3 真机往返（合成数据）），128 项 CLI 验收测试；**Proof H v1–v12 已通过**：真实 Pixel 档案迁移、Keystore 签名 handoff、真实数据签名、生产设备密钥签名、任务延续与严格合成 Android v5 状态并在 macOS 验签（[记录](docs/proof_h_heterogeneous_2026-11-13.md)） | 不需要 |
 | **PC-2 身份与恢复** | 设计 + 宿主模拟：[portable_identity_recovery_design_2026-11-13.md](docs/portable_identity_recovery_design_2026-11-13.md) —— PRS 派生个人身份、设备注册/撤销/轮换、恢复清空授权、身份并入规范状态封套（10 项身份/状态测试） | 仅设计与模拟 |
 | **PC-3 任务连续性** | 已启动：[`agent_os/node/`](agent_os/node) 任务命令 —— 跨设备恢复、未知结果先核对、成功副作用不重放、接收设备重新授权；真实 `file.write` **恰好执行一次**，**引擎替换**（native vs openssl）保持任务身份/历史且授权按引擎隔离（[记录](docs/pc3_task_continuity_2026-11-14.md)） | 真实能力 + 引擎替换；LLM 推理仍不在范围 |
 
@@ -178,14 +189,14 @@ PC-0 与 PC-1 要替换的部分：
           v                v               v                v
 +-----------------------------------------------------------------------------------------+
 |                         ANDROID 设备适配器（当前原型）                                  |
-|  Keystore P-256 密钥 | Java AgentStore + Android SQLite | CapabilityBroker + Binder     |
+|  混合设备密钥         | Java AgentStore + Android SQLite | CapabilityBroker + Binder     |
 |  审计哈希链 + Keystore 锚 | JobScheduler 执行 | Android View 界面                         |
 +-----------------------------------------------------------------------------------------+
           |
           | Rust JNI 边界（仅同步传输；agentosd 仍关闭）
           v
 +-----------------------------------------------------------------------------------------+
-|  Rust 组件：libp2p/Noise 同步传输、P-256 验签、任务日志、因果记忆合并、Agent-IR 流水线   |
+|  Rust 组件：后量子 TLS 1.3 同步、混合签名、任务日志、因果记忆合并、Agent-IR 流水线       |
 |  （均为实验代码，不是运行中的守护进程）                                                 |
 +-----------------------------------------------------------------------------------------+
 ```
@@ -309,7 +320,7 @@ python3 agent_os/scripts/release_preflight_android.py \
 ## 9. 社区与问题反馈
 
 - **问题追踪**：[GitHub Issues](https://github.com/haeliotang/traceweave/issues)
-- **缺陷报告**：请附设备型号、系统版本、相关 `adb logcat`（可用标签 `AgentOsValidation`、`SubstrateService`、`AgentOS`、`NativeAgentCore` 过滤）与可复现步骤。
+- **缺陷报告**：请附设备型号、系统版本、相关 `adb logcat`（可用标签 `AgentOsValidation`、`SubstrateService`、`AgentOS` 过滤）与可复现步骤。
 - **安全披露**：请私下发送至 support@inceptless.com，参见 [SECURITY.md](SECURITY.md)。公开 issue 中不要包含凭据或设备隐私数据。
 
 ---

@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: 2026 Inceptless <support@inceptless.com>
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+[package]
+name = "traceweave-crypto-jni"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+authors = ["Inceptless <support@inceptless.com>"]
+license = "AGPL-3.0-or-later"
+description = "Java entry points of the Traceweave crypto layer, shared by the Android apps"
+
+[lib]
+name = "traceweave_crypto_jni"
+path = "src/lib.rs"
+# rlib: the sync library links these entry points into its own .so. cdylib: apps without sync.
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+jni = "0.21"
+traceweave-crypto = { path = "../crypto" }
+zeroize = "1.8"
+
+[profile.dev]
+opt-level = 2
+
+[profile.release]
+strip = "symbols"
+lto = "thin"

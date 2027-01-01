@@ -28,7 +28,13 @@ fn open(path: &Path) -> Result<Received, ImportError> {
 
 #[test]
 fn copied_vectors_match_their_checksums() {
-    let base = vectors().parent().unwrap().to_path_buf();
+    assert!(check_copies(vectors().parent().unwrap()) > 40);
+    let forged = vectors().join("../../hyphaweave-b8f313a");
+    assert_eq!(check_copies(&forged), 12);
+}
+
+/// Every file is listed with its checksum and nothing else is there. Returns their number.
+fn check_copies(base: &Path) -> usize {
     let sums = std::fs::read_to_string(base.join("SHA256SUMS")).unwrap();
     let mut listed = BTreeSet::new();
     for line in sums.lines() {
@@ -37,7 +43,7 @@ fn copied_vectors_match_their_checksums() {
         assert_eq!(traceweave_weave_import::sha256_hex(&bytes), hash, "{path}");
         listed.insert(path.to_string());
     }
-    let present: BTreeSet<String> = tree(&vectors())
+    let present: BTreeSet<String> = tree(&base.join("vectors"))
         .keys()
         .map(|path| format!("vectors/{path}"))
         .collect();
@@ -45,8 +51,8 @@ fn copied_vectors_match_their_checksums() {
         listed, present,
         "SHA256SUMS does not list exactly the copied files"
     );
-    assert!(listed.len() > 40);
     assert!(!present.iter().any(|path| path.ends_with(".seed")));
+    listed.len()
 }
 
 struct Case {

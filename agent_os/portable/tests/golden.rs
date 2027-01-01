@@ -84,11 +84,17 @@ fn golden_canonical_bytes_are_stable() {
     let digest = sha256_hex(&bytes);
     assert_eq!(
         digest,
-        "fd29eb1f884be422a7baf490388a25ac571f711a6b3fecfa604a99866161ff84",
+        "bfaaa346709fcb662a26fc89ffcfefa123a6a67a2bd45a96fb57b86553865708",
         "canonical state format changed; bump STATE_FORMAT_VERSION and document the migration"
     );
+    // Without an identity log, version 6 differs from version 5 in the version number only.
+    let as_v5 = String::from_utf8(bytes.clone()).unwrap().replacen("\"version\":6", "\"version\":5", 1);
+    assert_eq!(
+        sha256_hex(as_v5.as_bytes()),
+        "fd29eb1f884be422a7baf490388a25ac571f711a6b3fecfa604a99866161ff84"
+    );
 
-    let restored = SubstrateState::from_canonical_bytes(&bytes).unwrap();
+    let restored = SubstrateState::from_bytes(&bytes).unwrap();
     assert_eq!(restored.canonical_bytes().unwrap(), bytes);
     assert!(restored.audit.verify());
 }

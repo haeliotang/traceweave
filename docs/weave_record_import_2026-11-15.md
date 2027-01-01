@@ -1,5 +1,11 @@
 # Importing `weave-record/1` containers (J1b) — design
 
+> **Format retired (2027-01-01).** The verifier described here can report forged `weave-record/1`
+> containers as `valid` (Hyphaweave S-01, S-19, S-20). New imports and promotions need
+> `--accept-retired-format true`; stored containers stay readable. Where this document says that `valid` is
+> bound to the keys this node trusts, S-20 disproves it. The rest describes the design of 2026-11-15. Current
+> behaviour: [node README](../agent_os/node/README.md).
+
 Status: implemented on branch `j1b/weave-record-import` (not merged). Scope: the Traceweave
 side of the J1 round trip of the `weave-record/1` v0.1 decision draft (§10): Koinoweave exports,
 Traceweave takes delivery of the bytes unchanged and can verify them. Traceweave writes no

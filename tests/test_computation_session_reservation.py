@@ -7,6 +7,8 @@ import subprocess
 import tempfile
 import unittest
 
+from scripts.owner_approval_fixture import JAVA_SOURCE
+
 
 class TestComputationSessionReservation(unittest.TestCase):
     def test_restart_replay_bounds_and_required_lease(self):
@@ -56,7 +58,7 @@ public class ReservationTest {
 }''')
             compiled = subprocess.run(['javac', '--release', '8', '-d', directory,
                 *[str(root / 'android/src/com/inceptless/traceweave/edge' / (name + '.java')) for name in
-                  ['AlignmentQueryLease', 'OwnerAuthentication', 'ComputationSessions']], str(harness)], capture_output=True)
+                  ['AlignmentQueryLease', 'OwnerAuthentication', 'ComputationSessions']], str(JAVA_SOURCE), str(harness)], capture_output=True)
             self.assertEqual(compiled.returncode, 0, compiled.stderr.decode())
             for phase in ['first', 'restart']:
                 result = subprocess.run(['java', '-cp', directory, 'com.inceptless.traceweave.edge.ReservationTest', directory, phase],

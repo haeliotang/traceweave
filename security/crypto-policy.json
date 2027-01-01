@@ -1,0 +1,111 @@
+{
+  "comment": "Mirror of agent_os/crypto/src/policy.rs, checked by agent_os/crypto/tests/policy.rs.",
+  "suites": [
+    {
+      "id": "0x0001",
+      "name": "ecdsa-p256-sha256",
+      "kind": "signature",
+      "status": "forbidden",
+      "pq_category": 0,
+      "standard": "FIPS 186-5"
+    },
+    {
+      "id": "0x0002",
+      "name": "pbkdf2-hmac-sha256-aes256gcm",
+      "kind": "envelope",
+      "status": "deprecated",
+      "pq_category": 0,
+      "standard": "RFC 8018; SP 800-38D"
+    },
+    {
+      "id": "0x0003",
+      "name": "argon2id-19mib-aes256gcm",
+      "kind": "envelope",
+      "status": "deprecated",
+      "pq_category": 0,
+      "standard": "RFC 9106; SP 800-38D"
+    },
+    {
+      "id": "0x0004",
+      "name": "x25519",
+      "kind": "key-exchange",
+      "status": "forbidden",
+      "pq_category": 0,
+      "standard": "RFC 7748"
+    },
+    {
+      "id": "0x0101",
+      "name": "mldsa65-ecdsa-p256-sha512",
+      "kind": "signature",
+      "status": "approved",
+      "pq_category": 3,
+      "standard": "RFC 10073; FIPS 204; FIPS 186-5"
+    },
+    {
+      "id": "0x0102",
+      "name": "mldsa65-ecdsa-p256-sha512+slhdsa-sha2-192s",
+      "kind": "signature",
+      "status": "approved",
+      "pq_category": 3,
+      "standard": "RFC 10073; FIPS 204; FIPS 205; FIPS 186-5"
+    },
+    {
+      "id": "0x0201",
+      "name": "argon2id-hkdf-sha384-aes256gcm",
+      "kind": "envelope",
+      "status": "approved",
+      "pq_category": 5,
+      "standard": "RFC 9106; RFC 5869; SP 800-38D"
+    },
+    {
+      "id": "0x0202",
+      "name": "hkdf-sha384-aes256gcm",
+      "kind": "envelope",
+      "status": "approved",
+      "pq_category": 5,
+      "standard": "RFC 5869; SP 800-38D"
+    },
+    {
+      "id": "0x0301",
+      "name": "x25519mlkem768",
+      "kind": "key-exchange",
+      "status": "approved",
+      "pq_category": 3,
+      "standard": "RFC 10024; FIPS 203; RFC 7748"
+    }
+  ],
+  "key_usages": {
+    "identity": ["0x0101", "0x0102"],
+    "recovery": ["0x0102"],
+    "device": ["0x0101"],
+    "release": ["0x0101"],
+    "approval": ["0x0101"]
+  },
+  "purposes": [
+    "traceweave/identity/genesis/v2",
+    "traceweave/identity/genesis-recovery/v2",
+    "traceweave/identity/record/v2",
+    "traceweave/identity/possession/v2",
+    "traceweave/identity/recovery/v2",
+    "traceweave/identity/recovery-possession/v2",
+    "traceweave/device/possession/v2",
+    "traceweave/handoff/v4",
+    "traceweave/trpt/request/v2",
+    "traceweave/trpt/response/v2",
+    "traceweave/http/challenge/v2",
+    "traceweave/tls/certificate/v1",
+    "traceweave/audit/segment/v2",
+    "traceweave/audit/anchor/v2",
+    "traceweave/node/channel/v2",
+    "traceweave/sync/channel/v3",
+    "traceweave/pin-file/v2",
+    "traceweave/adapters/v2",
+    "traceweave/release/manifest/v1",
+    "traceweave/approval/compute/v3",
+    "traceweave/approval/proof/v2",
+    "traceweave/sealed/state/v3",
+    "traceweave/sealed/handoff/v4",
+    "traceweave/sealed/key/v1",
+    "traceweave/sealed/memory-archive/v4"
+  ]
+}

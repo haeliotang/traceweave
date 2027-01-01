@@ -1,5 +1,11 @@
 # Portable Identity and Recovery — Design Draft (PC-2)
 
+> **Cryptography replaced (2026-12-27).** What this document says about P-256 and Ed25519 keys,
+> ids derived from keys, enrolment and recovery is history. The current design is in
+> [security/CRYPTO-ARCHITECTURE.md](../security/CRYPTO-ARCHITECTURE.md), section 3; events are in
+> [security/KEY-LIFECYCLE.md](../security/KEY-LIFECYCLE.md). Reviews, tests and sign-offs of the
+> old design do not carry over to the new one.
+
 Status: design draft with a host simulation, 2026-11-13. The record types and the
 enrollment/revocation/rotation/recovery state machine are implemented in
 `agent_os/portable/src/identity.rs` and covered by 6 simulation tests; there is still no

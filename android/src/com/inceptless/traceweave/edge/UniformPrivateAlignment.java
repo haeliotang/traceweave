@@ -6,7 +6,6 @@ package com.inceptless.traceweave.edge;
 import android.app.ActivityManager;
 import android.content.Context;
 import java.io.File;
-import java.security.PublicKey;
 
 public final class UniformPrivateAlignment {
     private static final String CIRCUIT_DIGEST = "fbeaf35131dc63a556067e132f0fb1015fcce5abdd2b3fd2ec47b0474f5dfa03";
@@ -15,8 +14,9 @@ public final class UniformPrivateAlignment {
 
     // The pinned circuit is the accepted six-bit search with exact final loss.
     // Command paths, TLS peers and the complete public statement remain trusted app inputs.
-    public static String run(Context context, String[] command, File circuit,
-                             String privateBits, byte[] publicInputs) throws Exception {
+    // Not public: it checks no approval and spends no session. Only fixtures use it.
+    static String run(Context context, String[] command, File circuit,
+                      String privateBits, byte[] publicInputs) throws Exception {
         Runnable checkResources = admit(context, privateBits);
         return PrivateParticipant.runPinnedCircuit(command, circuit, context.getCacheDir(), CIRCUIT_DIGEST,
             privateBits, publicInputs, 128L * 1024 * 1024, checkResources);
@@ -25,7 +25,7 @@ public final class UniformPrivateAlignment {
     // Owners approve circuit/session/model bindings, without knowing the result score.
     // A reservation persists even if launching or computation subsequently fails.
     public static String computeApproved(Context context, String[] command, File circuit, File request,
-                                         PublicKey[] trustedOwners, String privateBits) throws Exception {
+                                         byte[][] trustedOwners, String privateBits) throws Exception {
         try (AlignmentQueryLease lease = AlignmentQueryLease.acquire(context.getFilesDir())) {
             recoverInterruptedSnapshots(context.getCacheDir(), context.getFilesDir(), lease);
             byte[] bindings = OwnerAuthentication.verifyComputation(request, APPROVED_CIRCUIT_DIGEST, trustedOwners);
