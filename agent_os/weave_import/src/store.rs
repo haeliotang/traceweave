@@ -55,7 +55,10 @@ use crate::assess::{
 use crate::fault;
 use crate::intake::{Form, Received};
 use crate::port::{StoreError, WeavePort};
-use crate::{sha256_hex, ImportError, HYPHAWEAVE_REPOSITORY, HYPHAWEAVE_REV};
+use crate::{
+    sha256_hex, ImportError, HYPHAWEAVE_REPOSITORY, HYPHAWEAVE_REV, RECORD_FORMAT,
+    RECORD_FORMAT_STATUS, RECORD_FORMAT_WARNING,
+};
 
 /// The in-flight transaction journal.
 pub const JOURNAL: &str = ".journal.json";
@@ -242,7 +245,7 @@ pub fn describe(assessment: &Assessment) -> Value {
         "predecessor-not-linked"
     };
     let mut meaning = vec![Value::from(
-        "valid means: under the keys this node trusts locally (weave-trust), every digest and signature matched; it does not mean the content is true",
+        "valid means: every digest and signature matched under version 1 rules; a key that nobody declared can pass them, and it does not mean the content is true",
     )];
     if !summary.unregistered_kinds.is_empty() {
         meaning.push(Value::from(
@@ -263,6 +266,8 @@ pub fn describe(assessment: &Assessment) -> Value {
         "the manifest chain does not detect rollback or truncation",
     ));
     j!({
+        "format": RECORD_FORMAT,
+        "format_status": RECORD_FORMAT_STATUS,
         "verdict": summary.verdict,
         "manifest_digest": assessment.manifest_digest(),
         "previous_manifest_digest": chain.predecessor,
@@ -355,6 +360,8 @@ impl ReverifyOutcome {
     pub fn to_json(&self) -> Value {
         j!({
             "manifest_digest": self.manifest_digest,
+            "format": RECORD_FORMAT,
+            "format_status": RECORD_FORMAT_STATUS,
             "state": self.state.as_str(),
             "checks": self.checks.iter().map(|check| j!({
                 "context_id": check.context_id,
@@ -1385,6 +1392,8 @@ impl<P: WeavePort> Store<P> {
                     "state": state.as_str(),
                     "path": path,
                     "manifest_digest": meta["manifest_digest"],
+                    "format": RECORD_FORMAT,
+                    "format_status": RECORD_FORMAT_STATUS,
                     "origin": meta["origin"],
                     "created_at": meta["created_at"],
                     "previous_manifest_digest": meta["previous_manifest_digest"],
@@ -1456,6 +1465,7 @@ impl<P: WeavePort> Store<P> {
         Ok(j!({
             "format": "traceweave-weave-index/1",
             "h1_rev": HYPHAWEAVE_REV,
+            "format_warning": RECORD_FORMAT_WARNING,
             "containers": containers,
             "rejected": rejected,
             "superseded": superseded,

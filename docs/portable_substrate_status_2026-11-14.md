@@ -109,6 +109,8 @@ handoff formats, and none is two-device evidence.
 
 - `weave-record/1` import: `agent_os/weave_import` embeds the Hyphaweave H1 verifier, pinned at
   v1.0.2, behind the node's `weave-*` commands ([design](weave_record_import_2026-11-15.md)).
+  Retired on 2027-01-01: new imports are refused by default, see the
+  [node README](../agent_os/node/README.md).
 - LAN code pairing (`agent_os/sync`): the listening device now delivers its answer before closing,
   and the pairing nonce is random. Checked with two processes on one host, not on two phones. The
   six-digit code still has no nonce commitment ([limit](sync_protocol_design.md)).

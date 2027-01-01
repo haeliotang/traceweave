@@ -78,6 +78,8 @@ pub fn import(dir: &Path, input: &Path, at: &str) -> Run {
         s(input),
         "--at",
         at,
+        "--accept-retired-format",
+        "true",
     ])
 }
 
@@ -102,6 +104,12 @@ pub fn list(dir: &Path) -> serde_json::Value {
 pub fn vectors() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../weave_import/tests/fixtures/hyphaweave-7353a1f/vectors")
+}
+
+/// The two forged containers of S-20, which the embedded verifier calls valid.
+pub fn forged() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../weave_import/tests/fixtures/hyphaweave-b8f313a/vectors/key-lifecycle")
 }
 
 pub fn human_1() -> PathBuf {

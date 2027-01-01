@@ -50,6 +50,8 @@ fn held_then_trusted_then_promoted() {
         s(&dir),
         "--promote",
         "true",
+        "--accept-retired-format",
+        "true",
         "--at",
         "4000",
     ]);
@@ -552,6 +554,8 @@ fn fifo_swapped_in_during_the_read_never_blocks() {
         let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
             .args([
                 "weave-import",
+                "--accept-retired-format",
+                "true",
                 "--dir",
                 s(&dir),
                 "--in",
@@ -648,4 +652,86 @@ fn unknown_key_rejection_hints_at_trust_then_import_again() {
     let invalid = import(&dir, &copy, "3200");
     assert_eq!(invalid.code, 1, "{} {}", invalid.json, invalid.stderr);
     assert!(invalid.json["hint"].is_null(), "{}", invalid.json);
+}
+
+const FORGED: [&str; 2] = [
+    "s20-rotation-between-undeclared-keys-acts-as-human",
+    "s20-agent-rotates-to-key-acting-as-human",
+];
+
+/// Version 1 is retired: without the option nothing is read and nothing is stored, whoever signed.
+#[test]
+fn a_new_version_1_container_is_refused_by_default() {
+    let sandbox = Sandbox::new("retired");
+    let dir = sandbox.path("node");
+    init(&dir);
+    assert_eq!(trust(&dir, &human_1()).code, 0);
+    let before = tree(&dir);
+    let honest = vectors().join("container/l0-minimal/container");
+    let forged = FORGED.map(|name| forged().join(name).join("container"));
+    let missing = sandbox.path("missing");
+    for input in [&honest, &forged[0], &forged[1], &missing] {
+        let base = ["weave-import", "--dir", s(&dir), "--in", s(input), "--at", "3000"];
+        for option in [&[][..], &["--accept-retired-format", "false"], &["--accept-retired", "true"]] {
+            let run = node(&[&base[..], option].concat());
+            assert_eq!(run.code, 2, "{}", run.json);
+            assert!(run.stderr.contains("weave-record/1 is retired"), "{}", run.stderr);
+            assert!(run.json.is_null());
+        }
+    }
+    assert_eq!(tree(&dir), before, "a refusal leaves no trace");
+    let run = node(&[
+        "weave-import", "--dir", s(&dir), "--in", s(&honest), "--accept-retired-format", "yes",
+    ]);
+    assert!(run.code == 2 && run.stderr.contains("must be true or false"), "{}", run.stderr);
+}
+
+/// Promotion takes a held container, so it asks the same question. Looking at it does not.
+#[test]
+fn a_held_version_1_container_is_not_promoted_by_default() {
+    let sandbox = Sandbox::new("retired-promote");
+    let dir = sandbox.path("node");
+    init(&dir);
+    let input = vectors().join("container/self-attested-root-untrusted/container");
+    assert_eq!(import(&dir, &input, "3000").code, 3);
+    assert_eq!(trust(&dir, &human_1()).code, 0);
+    let before = tree(&dir);
+    let run = node(&["weave-verify", "--dir", s(&dir), "--promote", "true", "--at", "4000"]);
+    assert!(run.code == 2 && run.stderr.contains("is retired"), "{}", run.stderr);
+    assert_eq!(tree(&dir), before);
+    let run = node(&["weave-verify", "--dir", s(&dir), "--at", "4000"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.json["containers"][0]["state"], "pending-trust");
+}
+
+/// The verifier says `valid` to a forgery. With the option it is taken, so every place that shows the
+/// verdict says what it is worth, and the original stays readable without the option.
+#[test]
+fn a_forged_container_is_never_shown_as_valid_without_the_warning() {
+    for name in FORGED {
+        let sandbox = Sandbox::new("forged");
+        let dir = sandbox.path("node");
+        init(&dir);
+        // The node trusts one person, who signed nothing in these containers.
+        assert_eq!(trust(&dir, &human_1()).code, 0);
+        let input = forged().join(name).join("container");
+        let run = import(&dir, &input, "3000");
+        assert_eq!((run.code, &run.json["verdict"]), (0, &"valid".into()), "{}", run.json);
+        let warned = |value: &serde_json::Value| {
+            let warning = value["format_warning"].as_str().unwrap();
+            assert!(warning.contains("S-20") && warning.contains("Do not rely on `valid`"), "{warning}");
+        };
+        warned(&run.json);
+        assert_eq!(run.json["format_status"], "retired");
+        let verified = node(&["weave-verify", "--dir", s(&dir), "--at", "4000"]);
+        assert_eq!(verified.code, 0, "{}", verified.stderr);
+        for shown in [list(&dir), verified.json] {
+            warned(&shown);
+            let containers = shown["containers"].as_array().unwrap();
+            assert_eq!(containers.len(), 1);
+            assert_eq!(containers[0]["format_status"], "retired", "{shown}");
+        }
+        let stored = run.json["stored_at"].as_str().unwrap();
+        assert_eq!(tree(&dir.join("weave").join(stored).join("original")), tree(&input));
+    }
 }

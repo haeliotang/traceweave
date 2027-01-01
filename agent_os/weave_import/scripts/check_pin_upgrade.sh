@@ -50,7 +50,8 @@ for input in \
     l0-minimal/container \
     zip-valid/container.zip; do
     at=$((at + 100))
-    "$old" weave-import --dir "$store" --in "$vectors/container/$input" --at "$at" >/dev/null \
+    "$old" weave-import --dir "$store" --in "$vectors/container/$input" --at "$at" \
+        --accept-retired-format true >/dev/null \
         || fail "weave-import $input at the old pin"
 done
 

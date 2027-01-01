@@ -74,7 +74,7 @@ traceweave-node http-effect      --dir D --task ID --operation OP --url http://1
 traceweave-node resume   --dir D --task ID
 traceweave-node verify  --dir D
 traceweave-node weave-trust  --dir D --declaration OWNER.json [--at MS]
-traceweave-node weave-import --dir D --in CONTAINER_DIR_OR_ZIP [--at MS]
+traceweave-node weave-import --dir D --in CONTAINER_DIR_OR_ZIP --accept-retired-format true [--at MS]
 traceweave-node weave-list   --dir D
 traceweave-node weave-verify --dir D [--manifest-digest sha256:HEX] [--promote true] [--at MS]
 ```
@@ -151,6 +151,20 @@ Reminders and Calendar tests do touch those apps.
 
 ## `weave-record/1` imports (J1b)
 
+**This format is retired.** Its owners found three weaknesses in the design on 2027-01-01 and will not repair
+it ([S-01](https://github.com/haeliotang/hyphaweave/security/advisories/GHSA-25wj-7fmj-8h45),
+[S-19](https://github.com/haeliotang/hyphaweave/security/advisories/GHSA-qvxm-rwvv-wm7v),
+[S-20](https://github.com/haeliotang/hyphaweave/security/advisories/GHSA-4ww9-9rwf-6jww)). The embedded verifier can
+call a forged container `valid`; for S-20 the forger needs no stolen key. So:
+
+- `weave-import`, and `weave-verify --promote true`, refuse unless you add `--accept-retired-format true`.
+  A refusal reads and stores nothing (exit 2).
+- Containers that are already stored stay unchanged. `weave-list` and `weave-verify` still read them
+  and say `"format_status": "retired"` next to each.
+- Do not rely on `valid` or on the actor type of a record. Compare the key id of the actor with one that you
+  know. Nothing imported ever gives a right or enters the state of the node.
+- The successor `weave-record/2` is not supported yet.
+
 The `weave-*` commands take delivery of `weave-record/1` containers (a directory or its zip)
 from another system and keep the received bytes unchanged under `D/weave/`. Verification is the
 embedded Hyphaweave H1 verifier (`agent_os/weave_import`, pinned commit in
@@ -171,8 +185,8 @@ import, trust decision and promotion is one entry. Design and storage layout:
 - `weave-list` lists accepted, held, superseded and rejected containers and checks every stored audit
   payload against the chain. `weave-verify` re-verifies from storage and compares with the
   stored report bytes; `--promote true` moves a held container that is now `valid`.
-- `valid` means: under the keys this node trusts locally, every digest and signature matched.
-  It does not mean the content is true. Unregistered kinds (for example `koinoweave.*`) are
+- `valid` means: every digest and signature matched under the rules of version 1. A key that nobody
+  declared can pass them (S-20). It does not mean the content is true. Unregistered kinds (for example `koinoweave.*`) are
   checked for integrity and authorisation only; their bodies are not validated.
 
 ## Handoffs

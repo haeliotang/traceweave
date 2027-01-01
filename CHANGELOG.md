@@ -50,6 +50,12 @@ What stays classical:
 - anything recorded from older versions: a future quantum computer may read it, and nothing here
   can change that.
 
+### `weave-record/1` is retired
+
+- `weave-import` and `weave-verify --promote true` refuse containers of this format unless
+  `--accept-retired-format true` is given: the embedded verifier can call a forged one `valid` (Hyphaweave S-01,
+  S-19, S-20). Stored containers stay as they are and readable; every output marks them as retired.
+
 ### Other changes
 
 - `native/zk_alignment`: arkworks 0.5 -> 0.6 (ark-crypto-primitives 0.6.1), clearing

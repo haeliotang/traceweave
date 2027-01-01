@@ -64,7 +64,7 @@ draft.
 | Release manifest | not applicable | hybrid by design; **not in effect until the release key exists** |
 | Android app signature | not applicable | **classical**, decided by the platform |
 | Cloud model API, GitHub, app stores | **not controlled here**; assume it can be recorded | **classical** certificates |
-| `weave-record/1` import | not applicable | **classical**; such records grant nothing |
+| `weave-record/1` import, refused by default | not applicable | **classical, and forgeable without any quantum computer** (format retired on 2027-01-01); such records grant nothing |
 
 Everything that was sent before this change stays exposed to a recorder.
 

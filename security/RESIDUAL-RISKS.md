@@ -17,7 +17,7 @@ What remains after the migration. Ordered by consequence. "Owner" is who can cha
 | Cloud model API | the platform's TLS decides the group; the app neither requires nor checks it. Prompts must be treated as recordable | the provider and Android |
 | Edge private computation: base OT of the MPC runtime | elliptic curves inside EMP. The hybrid TLS around it protects against outsiders, not against the other participant | upstream; needs another protocol |
 | Edge proofs: Groth16 over BLS12-381 | not sound against a quantum computer; the parameters come from one local setup | needs another proof system and a ceremony |
-| `weave-record/1` import | the external format has no post-quantum signature; imported records grant nothing | the format's maintainers |
+| `weave-record/1` import | the format is retired: forged containers can verify as `valid`, in one case without a stolen key (Hyphaweave S-20), and it has no post-quantum signature. New imports are refused unless the user insists; imported records grant nothing | its successor `weave-record/2`, not supported here yet |
 
 ## Known limits of the design
 
