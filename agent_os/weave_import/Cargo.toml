@@ -9,7 +9,7 @@ edition = "2021"
 rust-version = "1.88"
 authors = ["Inceptless <support@inceptless.com>"]
 license = "AGPL-3.0-or-later"
-description = "Imports weave-record/1 containers byte-for-byte and verifies them with the embedded Hyphaweave H1 verifier"
+description = "Imports weave-record/1 and weave-record/2 containers byte-for-byte and verifies them with the embedded Hyphaweave verifiers"
 publish = false
 
 [lib]
@@ -23,6 +23,9 @@ path = "src/lib.rs"
 # Only the default features are used: the `test-hooks` feature must never be enabled here
 # (scripts/check_features.sh enforces it).
 hyphaweave-verify = { git = "https://github.com/haeliotang/hyphaweave", rev = "7353a1fa3a38a01b28ea92abecd0821ce3043679", version = "1.0.2" }
+# The verifier for weave-record/2, pinned in the same way (`HYPHAWEAVE_2_REV`). It is a second package
+# and not an upgrade: each format has its own verifier, and no command tries both.
+hyphaweave-verify-2 = { package = "hyphaweave-verify", git = "https://github.com/haeliotang/hyphaweave", rev = "b8f313a13791b89541ceac30b378e8863ac54d73", version = "2.0.0" }
 # Traceweave's own metadata, index and journal only. Received records and manifests are never
 # parsed or written with serde_json.
 serde_json = "1.0"
@@ -38,3 +41,7 @@ nix = { version = "0.30", default-features = false, features = ["fs"] }
 # Test-only: lets the node's fault-injection tests stop the process at a named commit point.
 # Never enabled by a default build (scripts/check_features.sh enforces it).
 fault-injection = []
+
+# The verifiers check thousands of signatures in the tests. This crate itself stays unoptimised.
+[profile.dev.package."*"]
+opt-level = 2

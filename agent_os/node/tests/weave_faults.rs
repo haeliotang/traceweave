@@ -34,19 +34,24 @@ fn rounds() -> usize {
 
 /// Starts `weave-import`, waits until it reaches `point`, and kills it with SIGKILL.
 fn kill_at(dir: &Path, input: &Path, point: &str, signal: &Path) {
+    let args = [
+        "weave-import",
+        "--accept-retired-format",
+        "true",
+        "--dir",
+        s(dir),
+        "--in",
+        s(input),
+        "--at",
+        "5000",
+    ];
+    kill_command_at(&args, point, signal);
+}
+
+fn kill_command_at(args: &[&str], point: &str, signal: &Path) {
     let _ = std::fs::remove_file(signal);
     let mut child = Command::new(env!("CARGO_BIN_EXE_traceweave-node"))
-        .args([
-            "weave-import",
-            "--accept-retired-format",
-            "true",
-            "--dir",
-            s(dir),
-            "--in",
-            s(input),
-            "--at",
-            "5000",
-        ])
+        .args(args)
         .env("TRACEWEAVE_WEAVE_FAULT_AT", point)
         .env("TRACEWEAVE_WEAVE_FAULT_SIGNAL", signal)
         .stdout(Stdio::null())
@@ -167,6 +172,121 @@ fn kill_at_every_commit_point_leaves_all_or_nothing() {
     // Killed before the audit entry: nothing; at or after it: taken.
     assert_eq!(tally.taken + tally.nothing, tally.runs);
     assert_eq!(tally.taken, 2 * 3 * rounds() as u64);
+}
+
+/// The same for `weave-record/2`: an import that is taken, one that is refused but leaves a
+/// recovery as context, and a later judgement. Each is there completely or not at all, and every
+/// stored run is reproduced afterwards.
+#[test]
+fn version_2_kill_at_every_commit_point_leaves_all_or_nothing() {
+    let sandbox = Sandbox::new("faults-v2");
+    let policy = weave2().join("policy.json");
+    let signal = sandbox.path("signal");
+    let (mut runs, mut taken) = (0u64, 0u64);
+    for case in ["taken", "refused", "judged"] {
+        for point in POINTS {
+            // No container is staged for a judgement.
+            if case == "judged" && point == "staged" {
+                continue;
+            }
+            for round in 0..rounds().min(3) {
+                let dir = sandbox.path(&format!("node-{case}-{point}-{round}"));
+                init(&dir);
+                assert_eq!(
+                    import2(&dir, &weave2().join("thief"), &policy, &at2(1)).code,
+                    0
+                );
+                if case == "judged" {
+                    let spoiled = weave2().join("recovery-spoiled");
+                    assert_eq!(import2(&dir, &spoiled, &policy, &at2(2)).code, 1);
+                }
+                let before = list2(&dir);
+                let baseline = before["audit_length"].as_u64().unwrap();
+                let at = at2(3);
+                let input = weave2().join(if case == "taken" {
+                    "granted"
+                } else {
+                    "recovery-spoiled"
+                });
+                let mut args = vec!["--dir", s(&dir), "--policy", s(&policy), "--at", &at];
+                if case == "judged" {
+                    args.insert(0, "weave2-verify");
+                } else {
+                    args.insert(0, "weave2-import");
+                    args.extend(["--in", s(&input)]);
+                }
+                kill_command_at(&args, point, &signal);
+                runs += 1;
+
+                let after = list2(&dir);
+                audit_consistent(&after, before_first(&before));
+                let store = dir.join("weave2");
+                let names: Vec<String> = std::fs::read_dir(&store)
+                    .unwrap()
+                    .map(|entry| entry.unwrap().file_name().to_string_lossy().to_string())
+                    .collect();
+                assert!(!names
+                    .iter()
+                    .any(|name| name.ends_with(".partial") || name == ".journal.json"));
+                let committed = ["audit", "moved", "index"].contains(&point);
+                let context = || {
+                    let mut count = 0;
+                    for name in tree(&store).into_keys() {
+                        count += usize::from(name.starts_with("context/"));
+                    }
+                    count
+                };
+                if committed {
+                    taken += 1;
+                    assert_eq!(after["audit_length"].as_u64().unwrap(), baseline + 1);
+                    match case {
+                        "taken" => {
+                            assert_eq!(after["containers"].as_array().unwrap().len(), 2);
+                            assert_eq!(context(), 5);
+                        }
+                        "refused" => {
+                            assert_eq!(after["rejected"].as_array().unwrap().len(), 1);
+                            assert_eq!(context(), 4);
+                        }
+                        _ => assert_eq!(
+                            after["containers"][0]["last_stored_judgement"]["verdict"],
+                            "invalid"
+                        ),
+                    }
+                } else {
+                    for member in ["containers", "rejected", "policies", "audit_length"] {
+                        assert_eq!(after[member], before[member], "{case} {point} {member}");
+                    }
+                }
+                let again = node(&["weave2-verify", "--dir", s(&dir), "--at", &at2(4)]);
+                assert_eq!(
+                    again.code, 0,
+                    "{case} {point}: {} {}",
+                    again.json, again.stderr
+                );
+                // The same command completes now.
+                let code = node(&args).code;
+                assert_eq!(code, i32::from(case != "taken"), "{case} {point}");
+                audit_consistent(&list2(&dir), before_first(&before));
+                let _ = std::fs::remove_dir_all(&dir);
+            }
+        }
+    }
+    println!("version 2: {runs} kills, {taken} after the commit point");
+    assert_eq!(runs, 20 * rounds().min(3) as u64);
+    assert_eq!(taken, 9 * rounds().min(3) as u64);
+}
+
+/// The audit entries from before the first import.
+fn before_first(listing: &serde_json::Value) -> u64 {
+    listing["audit_refs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|reference| reference["audit"]["seq"].as_u64().unwrap())
+        .min()
+        .unwrap()
+        - 1
 }
 
 #[test]

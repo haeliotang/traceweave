@@ -1,7 +1,7 @@
 # Importing `weave-record/2` containers — design
 
-Status: **design accepted by the project owner on 2027-01-02. Nothing of this is implemented.** It answers the open
-points of [issue 3](https://github.com/haeliotang/traceweave/issues/3). Section 12 lists the decisions. Accepting the
+Status: **design accepted by the project owner on 2027-01-02 and implemented the same day.** Section 13 says what was
+built differently and what was not tested. It answers the open points of [issue 3](https://github.com/haeliotang/traceweave/issues/3). Section 12 lists the decisions. Accepting the
 design is no independent review.
 
 Sources: `spec/weave-record-2.md` and `spec/error-codes-2.md` of Hyphaweave at
@@ -99,7 +99,7 @@ Judged is the staged copy, as in version 1. The first matching row decides.
 | usage error, limit, policy refused, missing context | nothing stored | 2 |
 | verdict `invalid` or `unverifiable` | refused; report, metadata, audit entry and the records of section 5 are kept, the original is not | 1 |
 | verdict `valid`, but the container is not `authenticated`, or a report member we need is missing | refused; should not occur | 1 |
-| manifest digest already accepted | duplicate, nothing written | 0 |
+| manifest digest already accepted | duplicate, nothing written, except the use of a new policy version | 0 |
 | version 2 predecessor not accepted here | refused | 1 |
 | another accepted container names the same predecessor | accepted, fork reported | 4 |
 | otherwise | accepted | 0 |
@@ -114,24 +114,27 @@ starts a chain here and the output says whether that version 1 container is held
 force people to import the retired format.
 
 **Duplicates.** The manifest digest does not cover signatures or time stamps. If the bytes differ from the stored
-copy, the output says so (`same_manifest_other_signatures`, compared by evidence digest and receipts) and nothing is
-replaced. Keeping later time stamps of an accepted container is left for a later step.
+copy, the output says so (`same_manifest_other_files`, compared over all files, so that the zip and the directory form of
+one container are the same) and nothing is replaced. Keeping later time stamps of an accepted container is left for a later step.
 
 ## 7. What is stored
 
 ```text
 weave2/context/<hex>.json                       weave.* records, by file digest
-weave2/policies/<hex>.json                      exact policy bytes of each run
+weave2/context-lists/<sha256>.json              the context of a run, as a list of those digests
+weave2/policies/<sha256>.json                   exact policy bytes of each run
+weave2/policy-log/<seq>.json                    which policy was used, in order; the last one counts
 weave2/containers/<hex>/original/... | original.zip
 weave2/containers/<hex>/traceweave/meta.json
-weave2/containers/<hex>/traceweave/runs/<run>.json         policy, context files, verifier commit, audit entry
+weave2/containers/<hex>/traceweave/runs/<run>.json         policy and context list of a run
 weave2/containers/<hex>/traceweave/reports/<rev>/<run>.json   report bytes
+weave2/containers/<hex>/traceweave/events/<seq>.json       later judgements, with their audit entry
 weave2/rejected/<seq>/traceweave/...            metadata, run and report
 weave2/index.json, .journal.json, .txn-*        as in version 1
 ```
 
-`<hex>` of a container is the SHA-384 part of its manifest digest. `<run>` is a digest over policy, context list,
-predecessor and verifier commit. One transaction at a time, commit point is the audit entry, crash recovery as in
+`<hex>` of a container is the SHA-384 part of its manifest digest. `<run>` is a digest over policy and
+context list. One transaction at a time, commit point is the audit entry, crash recovery as in
 version 1. The audit payload binds decision, verdict, codes, manifest digest, report digest, policy digest and run.
 The store stays on this device; handoff and recovery carry only the audit hashes, as today.
 
@@ -208,3 +211,36 @@ The project owner decided W1 to W5 on 2027-01-02, all as recommended.
 | W5 | Later time stamps for an accepted container | report only, for now | store every copy from the start |
 
 W1 to W3 shape the store and are costly to change later. W4 and W5 can be changed at any time.
+
+## 13. What was built
+
+Code: `agent_os/weave_import/src/v2/`, `src/journal.rs` (the transactions of version 1, now shared), and
+`agent_os/node/src/weave2.rs`. Both verifiers are linked from their pinned commits.
+
+Differences from the design above, already worked into it where it says what is stored:
+
+- A run is named by its policy and its context list only. The predecessor is no input of the verifier, and the verifier
+  commit is in the path of the report, as in version 1.
+- A policy of a new version is recorded even when nothing else changes. Otherwise a later command could go back to
+  the older one.
+- An import whose records would bring the history above the limits of `--context` is refused before it is stored (exit 2).
+  The design only stopped the next command, and the store could not have been used again.
+- The history alone cannot reach the work limit: signatures that fit into 256 MiB are at most about 124,000 of 200,000
+  units. Together with a large container it can.
+- An ended grant makes a record `unverifiable` (`E_GRANT_REVOKED`), not `invalid`; the command still ends with exit 1.
+
+**Tested** on one Mac: all 662 public cases of version 2 (650 reports byte for byte, 12 usage errors); every point of
+the list in section 11; a stop with `SIGKILL` at each commit point for an accepted import, a refused import and a later
+judgement. 35 checks of the import crate were removed or
+weakened one at a time in a copy; each time at least one test failed.
+
+**Not tested, or only by reading:**
+
+- three refusals that the pinned verifier gives no occasion for: `valid` without an authenticated manifest, a report
+  without a needed member, and a context record that is not well-formed although it was judged before;
+- a refused container whose revocation has several signers of whom only some are anchored: the rule asks for all, but no
+  sample has this;
+- a genuine recovery in a container that fails before its records are judged, for example because of one extra file:
+  nothing of it is kept. The report then lists no record, and the operator sees only a refused container;
+- time and memory with large containers or a long history, on a phone in particular. For Android only `cargo check` ran;
+- the code was written and reviewed by the same AI. No other person or program looked at it.

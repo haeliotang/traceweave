@@ -77,6 +77,9 @@ traceweave-node weave-trust  --dir D --declaration OWNER.json [--at MS]
 traceweave-node weave-import --dir D --in CONTAINER_DIR_OR_ZIP --accept-retired-format true [--at MS]
 traceweave-node weave-list   --dir D
 traceweave-node weave-verify --dir D [--manifest-digest sha256:HEX] [--promote true] [--at MS]
+traceweave-node weave2-import --dir D --in CONTAINER_DIR_OR_ZIP --policy POLICY.json [--accept-earlier-time true] [--at MS]
+traceweave-node weave2-list   --dir D
+traceweave-node weave2-verify --dir D [--policy POLICY.json [--accept-earlier-time true]] [--manifest-digest sha384:HEX] [--at MS]
 ```
 
 Most commands take `--at MS`, the time to record. EXPECTATIONS are `--expected-device-id`,
@@ -144,7 +147,7 @@ can come back only as a new device (`key-request --new-device true`).
 - `tests/keys.rs`: key stores and their failures, crashes, two writers at once.
 - `tests/network.rs`: the encrypted channel, tokens, pins and TRPT.
 - `tests/migrate.rs`: old files, written by the version before the post-quantum migration.
-- `tests/weave*.rs`: `weave-record/1` imports.
+- `tests/weave*.rs`: `weave-record/1` and `weave-record/2` imports.
 
 The macOS key tests use a throwaway keychain file, never the login keychain. The clipboard,
 Reminders and Calendar tests do touch those apps.
@@ -163,7 +166,7 @@ call a forged container `valid`; for S-20 the forger needs no stolen key. So:
   and say `"format_status": "retired"` next to each.
 - Do not rely on `valid` or on the actor type of a record. Compare the key id of the actor with one that you
   know. Nothing imported ever gives a right or enters the state of the node.
-- The successor `weave-record/2` is not supported yet.
+- The successor `weave-record/2` has its own commands, below.
 
 The `weave-*` commands take delivery of `weave-record/1` containers (a directory or its zip)
 from another system and keep the received bytes unchanged under `D/weave/`. Verification is the
@@ -188,6 +191,27 @@ import, trust decision and promotion is one entry. Design and storage layout:
 - `valid` means: every digest and signature matched under the rules of version 1. A key that nobody
   declared can pass them (S-20). It does not mean the content is true. Unregistered kinds (for example `koinoweave.*`) are
   checked for integrity and authorisation only; their bodies are not validated.
+
+## `weave-record/2` imports
+
+`weave2-*` takes delivery of containers of the new format and keeps the received bytes under `D/weave2/`. It has
+its own verifier (Hyphaweave 2.0.0, `HYPHAWEAVE_2_REV`) and its own store; the two families of commands never
+read each other's format. Nothing imported enters the state of the node or gives a right. Design, reasons and limits:
+[`docs/weave_record_2_import_2027-01-02.md`](../../docs/weave_record_2_import_2027-01-02.md).
+
+- **Trust is a file you give with every command**: a `weave-policy/1` file with the identities you anchor. Compare
+  identity and inception digest with their owner over a separate channel first. To change the policy, raise its
+  `version`; an older one, or the same number with other content, is refused.
+- `weave2-import`: `valid` is accepted (exit 0, or 4 if another container continues the same predecessor). `invalid`,
+  `unverifiable`, or a predecessor that is not accepted here: refused (exit 1), and only the report is kept.
+  Policy, limit and usage errors store nothing (exit 2). A publisher without an anchor is named; add it and import again.
+- **Identity events and revocations are remembered** and given to every later check, also those from a refused
+  container if an anchored identity signed them. A thief who leaves the recovery of a key out of a container is found
+  out, if the node saw that recovery before. On the first contact it cannot be; pin the head in the policy if you can.
+- `weave2-verify` without a policy repeats every stored check and compares the bytes. With `--policy` it judges all
+  accepted containers as of now, and ends with exit 1 if one is no longer `valid`. Nothing is deleted.
+- In the output, records counted as `only_stated_by_publisher` have no signature of their own. A human named there
+  has signed nothing.
 
 ## Handoffs
 

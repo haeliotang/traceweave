@@ -262,9 +262,10 @@ jobs:
         run: |
           rustup toolchain install 1.94.0 --profile minimal --component rustfmt,clippy
           rustup target add aarch64-linux-android --toolchain 1.94.0
-      - name: Test the weave-record/1 import crate (embedded Hyphaweave H1 verifier)
+      - name: Test the weave-record import crate (embedded Hyphaweave verifiers 1.0.2 and 2.0.0)
         # The J1 Koinoweave samples are not in this repository (ruling F3); their tests are
-        # ignored here and run locally. The public Hyphaweave vectors cover the import path.
+        # ignored here and run locally. The public Hyphaweave vectors cover the import path;
+        # all those of version 2 are read from the checkout that cargo makes of the pinned commit.
         run: rustup run 1.94.0 cargo test --locked
       - name: Format and lint
         run: |

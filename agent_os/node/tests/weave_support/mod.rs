@@ -65,7 +65,15 @@ pub fn s(path: &Path) -> &str {
 }
 
 pub fn init(dir: &Path) {
-    let run = node(&["init", "--dir", s(dir), "--key-files", "true", "--at", "1000"]);
+    let run = node(&[
+        "init",
+        "--dir",
+        s(dir),
+        "--key-files",
+        "true",
+        "--at",
+        "1000",
+    ]);
     assert_eq!(run.code, 0, "init: {}", run.stderr);
 }
 
@@ -314,4 +322,34 @@ pub fn audit_payload(meta_path: &Path, prefix: &str) -> serde_json::Value {
         serde_json::from_slice(&std::fs::read(meta_path).unwrap()).unwrap();
     let payload = meta["audit"]["payload"].as_str().unwrap();
     serde_json::from_str(payload.strip_prefix(prefix).unwrap()).unwrap()
+}
+
+/// Containers of `weave-record/2` and their policy.
+pub fn weave2() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../weave_import/tests/fixtures/weave2")
+}
+
+/// 2027-06-01T00:00:00Z, the time of the fixture policy, `seconds` later.
+pub fn at2(seconds: i64) -> String {
+    (1_811_808_000_000 + seconds * 1000).to_string()
+}
+
+pub fn import2(dir: &Path, input: &Path, policy: &Path, at: &str) -> Run {
+    node(&[
+        "weave2-import",
+        "--dir",
+        s(dir),
+        "--in",
+        s(input),
+        "--policy",
+        s(policy),
+        "--at",
+        at,
+    ])
+}
+
+pub fn list2(dir: &Path) -> serde_json::Value {
+    let run = node(&["weave2-list", "--dir", s(dir)]);
+    assert_eq!(run.code, 0, "weave2-list: {}", run.stderr);
+    run.json
 }
