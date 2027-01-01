@@ -1,0 +1,6 @@
+{
+ "agent": "weave-id:dccd2febdedd0c1be8febad353d0cdca98517397b7c99ab8d9eacfa4e62393d0",
+ "alice": "weave-id:d1391d9fe66341223cbb1c2e584d6313f93b534cfde0cca3fed83b7f13aba5b3",
+ "alice_recovery": "sha384:9be12c7a9f24bdd3d427881bbbeb2587171ff0344a3482eb12f67c838a4512ab9e01519dc6ebc6c83cea6551b4dae9f0",
+ "bob": "weave-id:1a1aa0cd6132b2d567b6ed86b5fe4c08e67c75b5552f20cca6a37c342698dd91"
+}

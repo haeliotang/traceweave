@@ -34,8 +34,8 @@ use traceweave_weave_import::{intake, ImportError, RECORD_FORMAT_WARNING};
 use super::{now_millis, Args, Node};
 
 /// The node's audit chain as the import protocol's commit log.
-struct NodeAudit<'a> {
-    node: &'a mut Node,
+pub(super) struct NodeAudit<'a> {
+    pub(super) node: &'a mut Node,
 }
 
 impl AuditSink for NodeAudit<'_> {
@@ -60,7 +60,7 @@ impl AuditSink for NodeAudit<'_> {
     }
 }
 
-struct Failure {
+pub(super) struct Failure {
     code: u8,
     message: String,
 }
@@ -89,7 +89,7 @@ impl From<StoreError> for Failure {
     }
 }
 
-type Output = Result<(serde_json::Value, u8), Failure>;
+pub(super) type Output = Result<(serde_json::Value, u8), Failure>;
 
 /// Runs a `weave-*` command; `None` for any other command.
 pub(super) fn dispatch(args: &Args) -> Option<ExitCode> {
@@ -100,7 +100,12 @@ pub(super) fn dispatch(args: &Args) -> Option<ExitCode> {
         "weave-list" => command_list(args),
         _ => return None,
     };
-    Some(match result {
+    Some(finish(result))
+}
+
+/// Prints the result of a command.
+pub(super) fn finish(result: Output) -> ExitCode {
+    match result {
         Ok((value, code)) => {
             println!("{}", crate::printable(&value.to_string()));
             ExitCode::from(code)
@@ -109,7 +114,7 @@ pub(super) fn dispatch(args: &Args) -> Option<ExitCode> {
             eprintln!("error: {}", crate::printable_text(&failure.message));
             ExitCode::from(failure.code)
         }
-    })
+    }
 }
 
 fn open_store(dir: &Path) -> Result<(Node, Store<FsPort>), Failure> {
@@ -206,6 +211,13 @@ fn command_list(args: &Args) -> Output {
     let recovery = store.recover(&mut NodeAudit { node: &mut node })?;
     let mut value = store.list()?;
     value["recovery"] = recovery.to_json();
+    compare_audit(&node, &mut value);
+    Ok((value, 0))
+}
+
+/// Adds the audit chain to a listing and checks that every payload kept in the metadata is the one
+/// that the chain has a hash of.
+pub(super) fn compare_audit(node: &Node, value: &mut serde_json::Value) {
     value["audit_length"] = serde_json::Value::from(node.state.audit.len());
     let head: Vec<serde_json::Value> = node
         .state
@@ -253,5 +265,4 @@ fn command_list(args: &Args) -> Output {
     }
     value["audit_refs_matching"] = serde_json::Value::from(matching);
     value["audit_refs_mismatching"] = serde_json::Value::from(mismatching);
-    Ok((value, 0))
 }

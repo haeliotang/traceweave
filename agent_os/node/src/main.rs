@@ -29,6 +29,7 @@ mod policy_files;
 mod secrets;
 mod state;
 mod weave;
+mod weave2;
 
 use files::write_atomic;
 use state::Node;
@@ -2144,7 +2145,7 @@ fn escape(text: &str, acts: impl Fn(char) -> bool) -> String {
 fn main() -> ExitCode {
     let args = Args::parse();
     if let Ok(parsed) = &args {
-        if let Some(code) = weave::dispatch(parsed) {
+        if let Some(code) = weave::dispatch(parsed).or_else(|| weave2::dispatch(parsed)) {
             return code;
         }
     }

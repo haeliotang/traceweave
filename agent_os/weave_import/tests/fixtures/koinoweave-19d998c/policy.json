@@ -1,0 +1,34 @@
+{
+  "anchors": [
+    {
+      "head": null,
+      "identity": "weave-id:7830bb366dcb8008e4213b73d02888a26463f47cb1244b58d135dce81deb2dbb",
+      "inception": "sha384:55f18e0e4c1a8b39fd0f2a35d4ff6365537b3e94291b32b4bb2ddefc8677aefdd771d5eac9656f7ba9a7796df5f92402"
+    },
+    {
+      "head": null,
+      "identity": "weave-id:b08b7dfde390e083cda1f111022ef9be68c3d313a1c67b3a3db79e4a252a0baa",
+      "inception": "sha384:d6f70a1fcd0270fd9f944d1e06d7ce2c466509f28ec7c14f31ece5644e824262f3601b6b77179c374d1e64fd0b697990"
+    },
+    {
+      "head": null,
+      "identity": "weave-id:e8ad484019af0a169885af71ff2d9c811aed3b3a0810c6e28482f581fa4ed33f",
+      "inception": "sha384:f3700c59cc22352940a40ce15314512cf5398ef929cce031110f6378be671a2a33baefa52f2ca1c8488845ba97955d4c"
+    }
+  ],
+  "digest_cutoff": null,
+  "evaluation_time": "2026-11-25T00:00:00.000Z",
+  "format": "weave-policy/1",
+  "suites": {
+    "mldsa65-ed25519-sha512": {
+      "cutoff": null,
+      "state": "approved"
+    },
+    "slhdsa-sha2-192s": {
+      "cutoff": null,
+      "state": "approved"
+    }
+  },
+  "tsa": [],
+  "version": 1
+}

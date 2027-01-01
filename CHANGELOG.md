@@ -56,6 +56,12 @@ What stays classical:
   `--accept-retired-format true` is given: the embedded verifier can call a forged one `valid` (Hyphaweave S-01,
   S-19, S-20). Stored containers stay as they are and readable; every output marks them as retired.
 
+### `weave-record/2` can be imported
+
+- New node commands `weave2-import`, `weave2-verify` and `weave2-list`, with the Hyphaweave 2.0.0 verifier and a store
+  of their own. Trust comes only from a `weave-policy/1` file given with each command. Identity recoveries and
+  revocations seen once are used in every later check. Not in the Android app, and not tested on a phone.
+
 ### Other changes
 
 - `native/zk_alignment`: arkworks 0.5 -> 0.6 (ark-crypto-primitives 0.6.1), clearing

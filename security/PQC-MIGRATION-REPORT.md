@@ -65,6 +65,7 @@ draft.
 | Android app signature | not applicable | **classical**, decided by the platform |
 | Cloud model API, GitHub, app stores | **not controlled here**; assume it can be recorded | **classical** certificates |
 | `weave-record/1` import, refused by default | not applicable | **classical, and forgeable without any quantum computer** (format retired on 2027-01-01); such records grant nothing |
+| `weave-record/2` import | not applicable | hybrid (ML-DSA-65 with Ed25519) or SLH-DSA, checked by its own verifier; time stamps in it are mostly **classical**. Added after this report; such records grant nothing |
 
 Everything that was sent before this change stays exposed to a recorder.
 

@@ -103,6 +103,28 @@ fn usage(message: String) -> ImportError {
 /// # Errors
 /// [`ImportError::Usage`] naming the offending path.
 pub fn open(path: &Path, max_bytes: u64, max_entries: usize) -> Result<Received, ImportError> {
+    open_as(path, max_bytes, max_entries, true)
+}
+
+/// Like [`open`], but a root `readable/` directory is read like any other. `weave-record/2` allows
+/// no unsigned content, so its verifier has to see everything that was received.
+///
+/// # Errors
+/// [`ImportError::Usage`] naming the offending path.
+pub fn open_whole(
+    path: &Path,
+    max_bytes: u64,
+    max_entries: usize,
+) -> Result<Received, ImportError> {
+    open_as(path, max_bytes, max_entries, false)
+}
+
+fn open_as(
+    path: &Path,
+    max_bytes: u64,
+    max_entries: usize,
+    skip_readable: bool,
+) -> Result<Received, ImportError> {
     let metadata = fs::symlink_metadata(path)
         .map_err(|error| usage(format!("{}: {error}", path.display())))?;
     let kind = metadata.file_type();
@@ -112,7 +134,7 @@ pub fn open(path: &Path, max_bytes: u64, max_entries: usize) -> Result<Received,
             path.display()
         )))
     } else if kind.is_dir() {
-        read_directory(path, max_bytes, max_entries).map(Received::Directory)
+        walk(path, max_bytes, max_entries, skip_readable).map(Received::Directory)
     } else if kind.is_file() {
         read_zip(path, max_bytes).map(Received::Zip)
     } else {
@@ -215,6 +237,15 @@ pub fn read_directory(
     max_bytes: u64,
     max_entries: usize,
 ) -> Result<DirectoryIntake, ImportError> {
+    walk(root, max_bytes, max_entries, true)
+}
+
+fn walk(
+    root: &Path,
+    max_bytes: u64,
+    max_entries: usize,
+    skip_readable: bool,
+) -> Result<DirectoryIntake, ImportError> {
     let metadata = fs::symlink_metadata(root)
         .map_err(|error| usage(format!("{}: {error}", root.display())))?;
     if !metadata.file_type().is_dir() {
@@ -257,7 +288,7 @@ pub fn read_directory(
             let child = fs::symlink_metadata(&path)
                 .map_err(|error| usage(format!("{}: {error}", path.display())))?;
             let kind = child.file_type();
-            if relative.is_empty() && name == "readable" && kind.is_dir() {
+            if skip_readable && relative.is_empty() && name == "readable" && kind.is_dir() {
                 // F8: the content of `readable/` is never read or kept. The directory itself is
                 // staged empty so that H1 sees what was received (`N_READABLE_PRESENT`). A
                 // `readable` that is not a directory falls through as an ordinary entry.

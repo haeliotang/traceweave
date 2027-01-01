@@ -54,14 +54,15 @@ use crate::assess::{
 };
 use crate::fault;
 use crate::intake::{Form, Received};
+use crate::journal::{self, audit_record, to_bytes};
 use crate::port::{StoreError, WeavePort};
 use crate::{
     sha256_hex, ImportError, HYPHAWEAVE_REPOSITORY, HYPHAWEAVE_REV, RECORD_FORMAT,
     RECORD_FORMAT_STATUS, RECORD_FORMAT_WARNING,
 };
 
-/// The in-flight transaction journal.
-pub const JOURNAL: &str = ".journal.json";
+pub use crate::journal::{AuditSink, Recovery, VecAudit, ABORTED_DIR, JOURNAL};
+
 /// Derived listing.
 pub const INDEX: &str = "index.json";
 /// Local trust roots.
@@ -76,82 +77,10 @@ pub const PENDING_DIR: &str = "pending";
 pub const REJECTED_DIR: &str = "rejected";
 /// Held bundles superseded by a valid container with the same manifest digest.
 pub const SUPERSEDED_DIR: &str = "superseded";
-/// Aborted transactions.
-pub const ABORTED_DIR: &str = "aborted";
 /// Metadata path inside a bundle.
 pub const META: &str = "traceweave/meta.json";
 
-const META_LIMIT: u64 = 16 * 1024 * 1024;
 const REPORT_LIMIT: u64 = 256 * 1024 * 1024;
-
-/// The host's append-only audit chain. Payloads are stored by the host only as hashes, so
-/// Traceweave keeps every payload's original text in its own metadata.
-pub trait AuditSink {
-    /// The sequence number the next append will get.
-    fn next_seq(&self) -> u64;
-    /// SHA-256 of the payload at `seq`, if that entry exists.
-    fn payload_hash(&self, seq: u64) -> Option<[u8; 32]>;
-    /// Appends a payload and makes it durable; returns its sequence number.
-    ///
-    /// # Errors
-    /// A host storage failure.
-    fn append(&mut self, payload: &[u8]) -> Result<u64, StoreError>;
-}
-
-/// Test double for [`AuditSink`]: keeps the payloads in memory.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct VecAudit {
-    /// Payloads, sequence number = index + 1.
-    pub payloads: Vec<Vec<u8>>,
-}
-
-impl AuditSink for VecAudit {
-    fn next_seq(&self) -> u64 {
-        self.payloads.len() as u64 + 1
-    }
-
-    fn payload_hash(&self, seq: u64) -> Option<[u8; 32]> {
-        let index = usize::try_from(seq.checked_sub(1)?).ok()?;
-        self.payloads
-            .get(index)
-            .map(|payload| digest::sha256(payload))
-    }
-
-    fn append(&mut self, payload: &[u8]) -> Result<u64, StoreError> {
-        self.payloads.push(payload.to_vec());
-        Ok(self.payloads.len() as u64)
-    }
-}
-
-/// What recovery did.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Recovery {
-    /// Transactions rolled back (nothing left of them).
-    pub rolled_back: u64,
-    /// Transactions rolled forward (fully taken).
-    pub rolled_forward: u64,
-    /// Committed transactions that could not be finished; an abort entry was appended.
-    pub aborted: u64,
-    /// `.`-prefixed `.partial` residues removed.
-    pub residues_removed: u64,
-}
-
-impl Recovery {
-    fn changed(&self) -> bool {
-        self.rolled_back + self.rolled_forward + self.aborted + self.residues_removed > 0
-    }
-
-    /// JSON form for command output.
-    #[must_use]
-    pub fn to_json(&self) -> Value {
-        j!({
-            "rolled_back": self.rolled_back,
-            "rolled_forward": self.rolled_forward,
-            "aborted": self.aborted,
-            "residues_removed": self.residues_removed,
-        })
-    }
-}
 
 /// Result of [`Store::import`].
 #[derive(Clone, Debug)]
@@ -405,6 +334,13 @@ fn hex_of(manifest_digest: &str) -> Result<&str, ImportError> {
         })
 }
 
+/// Where the metadata of an accepted container would be, below the storage root.
+#[must_use]
+pub fn accepted_meta(manifest_digest: &str) -> Option<String> {
+    let hex = hex_of(manifest_digest).ok()?;
+    Some(format!("{}/{META}", bundle_dir(EntryState::Accepted, hex)))
+}
+
 fn bundle_dir(state: EntryState, hex: &str) -> String {
     match state {
         EntryState::Accepted => format!("{ACCEPTED_DIR}/{hex}"),
@@ -421,21 +357,6 @@ fn original_name(form: Form) -> &'static str {
 
 fn report_path(context_id: &str) -> String {
     format!("traceweave/reports/{HYPHAWEAVE_REV}/{context_id}.json")
-}
-
-fn to_bytes(value: &Value) -> Result<Vec<u8>, StoreError> {
-    let mut bytes =
-        serde_json::to_vec_pretty(value).map_err(|error| StoreError(format!("encode: {error}")))?;
-    bytes.push(b'\n');
-    Ok(bytes)
-}
-
-fn audit_record(seq: u64, payload: &str) -> Value {
-    j!({
-        "seq": seq,
-        "payload": payload,
-        "payload_sha256": sha256_hex(payload.as_bytes()),
-    })
 }
 
 impl<P: WeavePort> Store<P> {
@@ -455,36 +376,11 @@ impl<P: WeavePort> Store<P> {
     }
 
     fn read_json(&self, path: &str) -> Result<Option<Value>, StoreError> {
-        match self.port.read(path, META_LIMIT)? {
-            Some(bytes) => serde_json::from_slice(&bytes)
-                .map(Some)
-                .map_err(|error| StoreError(format!("{path}: {error}"))),
-            None => Ok(None),
-        }
+        journal::read_json(&self.port, path)
     }
 
-    fn write_journal(&mut self, value: &Value) -> Result<(), StoreError> {
-        let bytes = to_bytes(value)?;
-        self.port.write_atomic(JOURNAL, &bytes)
-    }
-
-    /// Starts a transaction: journal first, then the staging directory.
     fn begin(&mut self, op: &str) -> Result<String, StoreError> {
-        let staging = format!(".txn-{op}.partial");
-        self.write_journal(&j!({
-            "format": "traceweave-weave-journal/1",
-            "op": op,
-            "phase": "staging",
-            "staging": staging,
-        }))?;
-        fault::point("journal");
-        self.port.create_dir_all(&staging)?;
-        Ok(staging)
-    }
-
-    fn abort(&mut self, staging: &str) -> Result<(), StoreError> {
-        self.port.remove_all(staging)?;
-        self.port.remove_all(JOURNAL)
+        journal::begin(&mut self.port, op)
     }
 
     fn commit(
@@ -496,56 +392,10 @@ impl<P: WeavePort> Store<P> {
         payload: &str,
         moves: &[(String, String)],
     ) -> Result<(), StoreError> {
-        if audit.next_seq() != seq {
-            return Err(StoreError(format!(
-                "audit chain moved during the import (expected seq {seq}, next is {})",
-                audit.next_seq()
-            )));
-        }
-        self.port.sync_tree(staging)?;
-        self.write_journal(&j!({
-            "format": "traceweave-weave-journal/1",
-            "op": op,
-            "phase": "committing",
-            "staging": staging,
-            "audit_seq": seq,
-            "audit_payload": payload,
-            "moves": moves.iter().map(|(from, to)| j!([from, to])).collect::<Vec<_>>(),
-        }))?;
-        fault::point("commit-journal");
-        let appended = audit.append(payload.as_bytes())?;
-        if appended != seq {
-            return Err(StoreError(format!(
-                "audit append returned seq {appended}, expected {seq}"
-            )));
-        }
-        fault::point("audit");
-        self.apply_moves(moves)?;
-        fault::point("moved");
+        journal::commit(&mut self.port, audit, op, staging, seq, payload, moves)?;
         self.rebuild_index()?;
         fault::point("index");
-        self.port.remove_all(JOURNAL)?;
-        self.port.remove_all(staging)
-    }
-
-    fn apply_moves(&mut self, moves: &[(String, String)]) -> Result<(), StoreError> {
-        for (from, to) in moves {
-            match (self.port.exists(from)?, self.port.exists(to)?) {
-                (true, false) => self.port.rename(from, to)?,
-                (false, true) => {}
-                (true, true) => {
-                    return Err(StoreError(format!(
-                        "cannot move {from}: {to} already exists"
-                    )))
-                }
-                (false, false) => {
-                    return Err(StoreError(format!(
-                        "cannot move {from} to {to}: source missing"
-                    )))
-                }
-            }
-        }
-        Ok(())
+        journal::finish(&mut self.port, staging)
     }
 
     /// Finishes or undoes an interrupted transaction and removes temporaries.
@@ -553,68 +403,7 @@ impl<P: WeavePort> Store<P> {
     /// # Errors
     /// A storage or audit failure.
     pub fn recover(&mut self, audit: &mut dyn AuditSink) -> Result<Recovery, StoreError> {
-        let mut recovery = Recovery::default();
-        if let Some(journal) = self.read_json(JOURNAL)? {
-            let staging = journal["staging"]
-                .as_str()
-                .filter(|name| name.starts_with(".txn-") && name.ends_with(".partial"))
-                .ok_or_else(|| StoreError("journal: bad staging name".to_string()))?
-                .to_string();
-            match journal["phase"].as_str() {
-                Some("committing") => {
-                    let seq = journal["audit_seq"]
-                        .as_u64()
-                        .ok_or_else(|| StoreError("journal: no audit_seq".to_string()))?;
-                    let payload = journal["audit_payload"]
-                        .as_str()
-                        .ok_or_else(|| StoreError("journal: no audit_payload".to_string()))?
-                        .to_string();
-                    let moves: Vec<(String, String)> = journal["moves"]
-                        .as_array()
-                        .ok_or_else(|| StoreError("journal: no moves".to_string()))?
-                        .iter()
-                        .map(|pair| {
-                            Some((pair[0].as_str()?.to_string(), pair[1].as_str()?.to_string()))
-                        })
-                        .collect::<Option<_>>()
-                        .ok_or_else(|| StoreError("journal: bad moves".to_string()))?;
-                    let expected = digest::sha256(payload.as_bytes());
-                    if audit.payload_hash(seq) == Some(expected) {
-                        if self.apply_moves(&moves).is_ok() {
-                            recovery.rolled_forward += 1;
-                        } else {
-                            let record = format!("{ABORTED_DIR}/{seq}.json");
-                            if !self.port.exists(&record)? {
-                                let abort_payload = format!(
-                                    "weave-txn-aborted:{}",
-                                    j!({"op": journal["op"], "committed_seq": seq})
-                                );
-                                let abort_seq = audit.append(abort_payload.as_bytes())?;
-                                let bytes = to_bytes(&j!({
-                                    "format": "traceweave-weave-aborted/1",
-                                    "committed": audit_record(seq, &payload),
-                                    "abort": audit_record(abort_seq, &abort_payload),
-                                }))?;
-                                self.port.create_dir_all(ABORTED_DIR)?;
-                                self.port.write_atomic(&record, &bytes)?;
-                            }
-                            recovery.aborted += 1;
-                        }
-                    } else {
-                        recovery.rolled_back += 1;
-                    }
-                }
-                _ => recovery.rolled_back += 1,
-            }
-            self.port.remove_all(&staging)?;
-            self.port.remove_all(JOURNAL)?;
-        }
-        for name in self.port.list("")? {
-            if name.starts_with('.') && name.ends_with(".partial") {
-                self.port.remove_all(&name)?;
-                recovery.residues_removed += 1;
-            }
-        }
+        let recovery = journal::recover(&mut self.port, audit)?;
         if recovery.changed() || !self.port.exists(INDEX)? {
             self.rebuild_index()?;
         }
@@ -749,7 +538,7 @@ impl<P: WeavePort> Store<P> {
 
         let destination_state = match assessment.decision {
             Decision::Duplicate(_) => {
-                self.abort(staging)?;
+                journal::finish(&mut self.port, staging)?;
                 return Ok(ImportOutcome {
                     form,
                     assessment,

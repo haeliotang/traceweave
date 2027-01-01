@@ -22,22 +22,30 @@ tree() {
     $CARGO tree --locked -e features "$@" 2>/dev/null
 }
 
-# 1. test-hooks.
-lib=$(tree -i hyphaweave-verify)
+# 1. test-hooks. Version 2.0.0, for weave-record/2, has no such feature; both must be in the tree.
+lib=$(tree -i hyphaweave-verify@1.0.2)
 printf '%s\n' "$lib" | grep -q '^hyphaweave-verify v' || fail "import crate: hyphaweave-verify not found in tree"
 if printf '%s\n' "$lib" | grep -q 'test-hooks'; then
     printf '%s\n' "$lib" >&2
     fail "import crate enables hyphaweave-verify/test-hooks"
 fi
-control=$(tree -i hyphaweave-verify --features hyphaweave-verify/test-hooks)
+control=$(tree -i hyphaweave-verify@1.0.2 --features hyphaweave-verify/test-hooks)
 printf '%s\n' "$control" | grep -q 'feature "test-hooks"' || fail "positive control did not observe test-hooks; check is inert"
 
-node=$(cd ../node && tree -i hyphaweave-verify)
+node=$(cd ../node && tree -i hyphaweave-verify@1.0.2)
 printf '%s\n' "$node" | grep -q '^hyphaweave-verify v' || fail "node: hyphaweave-verify not found in tree"
 if printf '%s\n' "$node" | grep -q 'test-hooks'; then
     printf '%s\n' "$node" >&2
     fail "node enables hyphaweave-verify/test-hooks"
 fi
+
+for crate in . ../node; do
+    second=$(cd "$crate" && tree -i hyphaweave-verify@2.0.0)
+    printf '%s\n' "$second" | grep -q '^hyphaweave-verify v2.0.0' || fail "$crate: hyphaweave-verify 2.0.0 not found in tree"
+    if printf '%s\n' "$second" | grep -q 'hooks\|ablat'; then
+        fail "$crate enables a test feature of hyphaweave-verify 2.0.0"
+    fi
+done
 
 # 2. fault injection.
 node_default=$(cd ../node && tree -i traceweave-weave-import)
